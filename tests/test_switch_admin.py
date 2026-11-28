@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import pytest
 
+from app.display_time import set_zone
 from app.port_changes import ADMIN_RULES, CLOCK_SOURCE_RULES, CONTEXT_DNS_RULES, role_lines
 from app.protocols import Field, check_value
 from app.switch_admin import (
     build_admin_change,
     clock_follows_a_source,
+    clock_in_zone,
     clock_text,
     log_command,
     parse_admin_config,
@@ -353,3 +355,40 @@ def test_log() -> None:
     assert log_command(50) == "show logging last 50"
     with pytest.raises(ValueError):
         log_command(5)
+
+
+def test_switch_clock_is_shown_in_the_zone_chosen_in_settings() -> None:
+    set_zone("America/New_York")
+    utc = "13:27:42.862 UTC Sat Nov 28 2026"
+    assert clock_in_zone(utc, None) == "2026-11-28 08:27:42 EST"
+    # the switch's own zone is turned back to a moment first
+    assert clock_in_zone("08:27:42.1 EST Sat Nov 28 2026", ("EST", "-5", "0")) == (
+        "2026-11-28 08:27:42 EST"
+    )
+    assert clock_in_zone("18:57:42 IST Sat Nov 28 2026", ("IST", "5", "30")) == (
+        "2026-11-28 08:27:42 EST"
+    )
+
+
+def test_switch_clock_text_is_kept_when_it_cannot_be_turned_into_a_moment() -> None:
+    set_zone("America/New_York")
+    summer = "09:27:42 EDT Sat Jun 06 2026"
+    assert clock_in_zone(summer, ("EST", "-5", "0")) == summer
+    assert clock_in_zone("08:27:42 EST Sat Nov 28 2026", ("EST", "-5", "0"), summer_time=True) == (
+        "08:27:42 EST Sat Nov 28 2026"
+    )
+    assert clock_in_zone("unknown", None) == "unknown"
+    assert clock_in_zone("13:27:42 UTC Sat Foo 28 2026", None) == "13:27:42 UTC Sat Foo 28 2026"
+
+
+def test_switch_admin_time_line_follows_the_zone() -> None:
+    set_zone("America/New_York")
+    view = parse_switch_admin(
+        [
+            {"hostname": "x"},
+            {"simple_time": "13:27:42.862 UTC Sat Nov 28 2026\n", "time_source": "NTP"},
+        ],
+        {},
+        "hostname x\n",
+    )
+    assert dict(view.of("system")[0].facts)["Time"] == "2026-11-28 08:27:42 EST (from NTP)"

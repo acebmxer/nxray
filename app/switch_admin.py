@@ -28,10 +28,12 @@ switch; the parsers take what they find and show the rest as unknown.
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.display_time import local_time
 from app.nxapi import DEFAULT_VRF, NxapiClient, NxapiCommandError, validate_show_command
 from app.protocols import (
     Field,
@@ -706,10 +708,56 @@ def clock_text(body: dict[str, Any]) -> tuple[str, str]:
     return time or "unknown", text(body.get("time_source"))
 
 
+_CLOCK_TEXT = re.compile(
+    r"(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?\s+(\S+)\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})"
+)
+_MONTHS = {name: number for number, name in enumerate(calendar.month_abbr) if name}
+
+
+def clock_in_zone(
+    switch_time: str, zone: tuple[str, str, str] | None, *, summer_time: bool = False
+) -> str:
+    """The switch's ``show clock`` text written on the clock of the zone chosen under
+    Settings (``2026-11-28 08:27:42 EST``). The text is returned as it is when it cannot be
+    turned into a moment safely: a zone name other than UTC or the one the switch is set to,
+    or a summer-time rule on the switch (the text does not say whether it is in force)."""
+    found = _CLOCK_TEXT.fullmatch(switch_time.strip())
+    if not found or found.group(5) not in _MONTHS:
+        return switch_time
+    hour, minute, second, abbreviation, month, day, year = found.groups()
+    if abbreviation.upper() == "UTC":
+        offset = 0
+    elif zone and abbreviation == zone[0] and not summer_time:
+        hours, minutes = zone[1], zone[2]
+        if not hours.lstrip("+-").isdigit() or not minutes.isdigit():
+            return switch_time
+        sign = -1 if hours.startswith("-") else 1
+        offset = int(hours) * 3600 + sign * int(minutes) * 60
+    else:
+        return switch_time
+    try:
+        local = calendar.timegm(
+            (int(year), _MONTHS[month], int(day), int(hour), int(minute), int(second))
+        )
+    except (ValueError, OverflowError):
+        return switch_time
+    return local_time(local - offset)
+
+
 def clock_follows_a_source(source: str) -> bool:
     """True when ``show clock`` says the time comes from NTP or PTP, the two sources
     that make the switch refuse ``clock set``."""
     return any(word in source.lower() for word in ("ntp", "ptp"))
+
+
+def _time_fact(time: str, source: str, config: AdminConfig | None) -> str:
+    """The Time line: the switch's clock on the zone chosen under Settings, and where the
+    switch gets it from."""
+    if config is None:
+        shown = clock_in_zone(time, None)
+    else:
+        shown = clock_in_zone(time, config.timezone, summer_time=bool(config.summer_time))
+    return shown + (f" (from {source})" if source else "")
 
 
 def _level_words(level: str | None, default: str) -> str:
@@ -769,7 +817,7 @@ def parse_switch_admin(
 
     facts: list[tuple[str, str]] = [
         ("Hostname", hostname or "unknown"),
-        ("Time", time + (f" (from {source})" if source else "")),
+        ("Time", _time_fact(time, source, config)),
     ]
     if config is not None:
         facts += [

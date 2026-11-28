@@ -104,7 +104,7 @@ def test_page_reads_the_switch(logged_in: TestClient, switch: FakeSwitch) -> Non
     assert page.status_code == 200, _text(page.text)
     text = _text(page.text)
     assert "Switch admin" in text and "Hostname nexus-lab" in text
-    assert "18:42:07.512 UTC Sat Oct 31 2026 (from NTP)" in text
+    assert "2026-10-31 18:42:07 UTC (from NTP)" in text
     # NTP servers in use, from show ntp peer-status.
     assert "192.0.2.123" in text and "the clock follows it" in text
     assert "not reached yet" in text

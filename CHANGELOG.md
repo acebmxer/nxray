@@ -38,6 +38,12 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **Switch admin showed the switch's clock in the switch's own zone, not the one chosen under
+  Settings (#121).** The Time line under Whole switch read, for example, `13:27:42 UTC` while the
+  graphs read 08:27 in the chosen zone. It now shows the switch's clock in that zone, like the
+  other pages (`2026-11-28 08:27:42 EST`). When the switch's own text cannot be turned into a
+  moment safely (a summer-time rule on the switch, or a zone other than UTC and the one the
+  switch is set to), the page keeps the switch's own text.
 - **An NTP server added by name showed "Done" though the switch dropped it (#118).** The switch
   answers the command and then discards a name it cannot resolve in that VRF, so NXray reported
   success for a server that was never kept. After adding an NTP server NXray now reads the
