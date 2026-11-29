@@ -22,7 +22,9 @@ from app.display_time import (
     moment_of,
     offset_at,
     save_zone,
+    set_clock_format,
     set_zone,
+    time_of_day,
     zone_choices,
     zone_name,
 )
@@ -159,7 +161,7 @@ def test_the_settings_page_offers_the_choice_and_saves_it(
         "/settings/time-zone", data={"csrf": _csrf(logged_in), "time_zone": "America/New_York"}
     )
     assert response.status_code == 200
-    assert "Times are now shown in America/New_York." in _text(response.text)
+    assert "Times are now shown in America/New_York, on a 24-hour clock." in _text(response.text)
     assert '<option value="America/New_York" selected>' in response.text
     assert zone_name() == "America/New_York"
     with open_db(settings.db_path) as conn:
@@ -226,3 +228,59 @@ def test_the_next_start_uses_the_stored_zone(settings: Settings, make_client) ->
     set_zone("UTC")
     make_client(settings)  # starting the app loads the stored choice
     assert zone_name() == "Europe/London"
+
+
+def test_a_12_hour_clock_writes_am_and_pm_without_a_leading_zero() -> None:
+    set_zone("America/New_York")
+    set_clock_format("12")
+    assert time_of_day(WINTER) == "7:38 AM"
+    assert time_of_day(WINTER, seconds=True) == "7:38:55 AM"
+    assert local_time(WINTER) == "2026-11-26 7:38:55 AM EST"
+    assert local_time(WINTER + 5 * 3600, seconds=False) == "2026-11-26 12:38 PM EST"
+    assert local_time(WINTER - 7 * 3600 - 38 * 60) == "2026-11-26 12:00:55 AM EST"
+
+
+def test_graph_labels_follow_the_clock_format() -> None:
+    set_zone("America/New_York")
+    assert time_label(WINTER, 3600) == "07:38"
+    set_clock_format("12")
+    assert time_label(WINTER, 3600) == "7:38 AM"
+
+
+def test_an_unknown_clock_format_is_refused() -> None:
+    with pytest.raises(ValueError):
+        set_clock_format("13")
+    assert time_of_day(WINTER) == "12:38"
+
+
+def test_the_clock_format_is_stored_loaded_and_chosen_on_settings(
+    logged_in: TestClient, settings: Settings
+) -> None:
+    page = logged_in.get("/settings").text
+    assert '<option value="24" selected>' in page
+    response = logged_in.post(
+        "/settings/time-zone",
+        data={"csrf": _csrf(logged_in), "time_zone": "America/New_York", "clock_format": "12"},
+    )
+    assert response.status_code == 200
+    assert "on a 12-hour clock" in _text(response.text)
+    assert '<option value="12" selected>' in response.text
+    with open_db(settings.db_path) as conn:
+        assert conn.execute("SELECT clock_format FROM display_settings").fetchone()[0] == "12"
+        set_clock_format("24")
+        load_zone(conn)
+    assert time_of_day(WINTER) == "7:38 AM"
+    # the live "Updated" time uses the same zone and clock
+    assert (
+        'data-time-zone="America/New_York" data-clock-format="12"'
+        in logged_in.get("/settings").text
+    )
+
+
+def test_a_bad_clock_format_is_refused_by_the_page(logged_in: TestClient) -> None:
+    response = logged_in.post(
+        "/settings/time-zone",
+        data={"csrf": _csrf(logged_in), "time_zone": "UTC", "clock_format": "7"},
+    )
+    assert response.status_code == 400
+    assert "Choose a 12-hour or a 24-hour clock." in _text(response.text)

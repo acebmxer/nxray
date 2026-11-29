@@ -28,6 +28,19 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   Live there, even for a browser set to Off); the health figures are then read at most every 10
   seconds, and the list of port-channels once a minute.
 
+- **A 12-hour or 24-hour clock for every time NXray shows (#123).** **Settings** now has a
+  **Clock** choice next to the time zone: 24-hour (18:30) or 12-hour (6:30 PM). The graph
+  labels, the pages, the activity log, the alert messages and the "Updated" time at the top
+  of a page all follow it and the chosen zone. The "Updated" time used the browser's own
+  clock and zone before.
+- **Buttons on Switch admin to set the switch's time zone and time from NXray (#124).** Under
+  **Clock**, **Use NXray's time zone** sets the switch's `clock timezone` and `clock summer-time`
+  to the zone chosen under Settings (for America/New_York: `clock timezone EST -5 0` and the
+  US March-to-November rule), and **Set the time from NXray** sets the switch's clock from
+  NXray's clock, written in the switch's own zone. Both show the lines on the confirm page. A zone
+  whose summer-time dates change from year to year, or that the switch cannot name (`-03`), is
+  refused with a message to use the Time zone and Summer time forms.
+
 ### Changed
 
 - **The Dashboard explains Intake and Exhaust (#111).** With the fans blowing back-to-front, the
@@ -38,6 +51,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **An NTP server added by name was dropped by the switch even with a DNS server set (#118).**
+  On the Nexus 9300 here the name resolves, the line is taken and the switch then removes it,
+  also with the DNS server set inside the management VRF and with **Preferred** ticked. After
+  adding a name NXray now reads the configuration back and, when the name is gone, adds the
+  IPv4 address it finds for the name (same VRF, same Preferred setting) and says so on the page.
+- **The Time line on Switch admin fell back to the switch's own text once the switch had a
+  summer-time rule (#124).** Its clock text then ends in the summer-time name; NXray now reads
+  that name too and shows the time in the chosen zone.
 - **Switch admin showed the switch's clock in the switch's own zone, not the one chosen under
   Settings (#121).** The Time line under Whole switch read, for example, `13:27:42 UTC` while the
   graphs read 08:27 in the chosen zone. It now shows the switch's clock in that zone, like the
@@ -61,9 +82,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   version 22, which uses the last of the 256 rule numbers a role takes); the broad role needs
   nothing.
 - **The NTP servers card said only "type its address" (#120).** It now says the Server box takes
-  an IP address or a name, shows an example of each, and says a name needs a DNS server the
-  switch can reach in the same VRF, and that a name with an IPv6 address can make the switch
-  pick one that never syncs.
+  an IP address or a name, shows an example of each, and says the switch drops a name, so NXray
+  adds the IPv4 address it finds for the name instead (#118).
 - **"Set the time now" was refused with no way forward (#117).** The switch refuses `clock set`
   while its clock follows NTP or PTP, which is its default even with no NTP server set, and
   NXray only repeated the switch's message. The Switch admin page now says in plain words, above

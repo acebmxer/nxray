@@ -391,6 +391,10 @@ _MIGRATIONS: list[str] = [
     );
     INSERT INTO display_settings (id) VALUES (1);
     """,
+    # 16 -> 17: the clock format, 24 (18:27) or 12 (6:27 PM), kept with the time zone.
+    """
+    ALTER TABLE display_settings ADD COLUMN clock_format TEXT NOT NULL DEFAULT '24';
+    """,
 ]
 
 

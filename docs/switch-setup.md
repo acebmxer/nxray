@@ -911,8 +911,10 @@ each after a confirm page that shows the lines:
 - **Name and banner**: the hostname (NXray stores the new name too) and a
   one-line login banner (`banner motd #...#`, so the text may not contain
   `#`), or put back the switch's own banner.
-- **Clock**: the time zone (`clock timezone`), summer time (`clock
-  summer-time`), setting the time now (`clock set`, which changes no
+- **Clock**: **Use NXray's time zone** (the switch's `clock timezone` and `clock
+  summer-time` from the zone chosen under Settings, one confirm), **Set the time from
+  NXray** (`clock set` with NXray's clock in the switch's zone), the time zone (`clock
+  timezone`), summer time (`clock summer-time`), setting the time by hand (`clock set`, which changes no
   configuration; NTP moves it back when servers are set) and the clock source
   (`clock protocol none|ntp|ptp vdc 1`). The switch refuses `clock set` while its
   clock follows NTP or PTP, which is its default (`show clock` says "Time source is
@@ -921,11 +923,12 @@ each after a confirm page that shows the lines:
   role version 21 (Update on the Switch page); the broad role already allows it.
 - **NTP servers**: add one (an IP address or a name, preferred or not, in the
   default VRF, management or another) and delete one. NXray reads a server back
-  after adding it: the switch answers "ok" and then drops a name it cannot
-  resolve, and NXray then says so instead of "Done". A name needs a DNS server
-  the switch can reach in that VRF, set inside the VRF (see DNS); a name that
-  has an IPv6 address can make the switch pick it, which never syncs when the
-  VRF has no IPv6 route, so use the IPv4 address then.
+  after adding it: the switch answers "ok" and then drops a name (also with a
+  DNS server set inside the VRF, on the Nexus 9300 tried), so NXray adds the IPv4
+  address it finds for the name instead and says so; with no address found it says
+  the switch did not keep the server instead of "Done". A name that has an IPv6
+  address can make the switch pick it, which never syncs when the VRF has no IPv6
+  route, which is one more reason the address is added.
 - **DNS**: the domain name, lookups on or off, and the name servers: those
   added with `use-vrf` (they answer lookups made from the default VRF) and
   those set inside a VRF's own configuration (`vrf context <vrf>` then `ip

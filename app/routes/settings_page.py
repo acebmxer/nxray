@@ -9,7 +9,16 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.db import open_db
 from app.dependencies import admin_required, note_activity, require_csrf, templates
-from app.display_time import DEFAULT_ZONE, local_time, save_zone, zone_choices, zone_name
+from app.display_time import (
+    CLOCK_FORMATS,
+    DEFAULT_ZONE,
+    clock_format,
+    local_time,
+    save_clock_format,
+    save_zone,
+    zone_choices,
+    zone_name,
+)
 from app.security import csrf_token
 from app.tls import MAX_PEM_BYTES, CertificateError, current_certificate, install_certificate
 from app.update import (
@@ -64,6 +73,7 @@ def _render(
             "running_beta": is_beta(running_version()),
             "time_zone": zone_name(),
             "time_zone_choices": zone_choices(),
+            "clock_choice": clock_format(),
             "enable_https": settings.enable_https,
             "https_port": settings.https_port,
             "certificate": current_certificate(settings.tls_dir) if settings.enable_https else None,
@@ -86,19 +96,31 @@ def settings_time_zone(
     username: str = Depends(admin_required),
     csrf: str = Form(""),
     time_zone: str = Form(DEFAULT_ZONE),
+    clock_format_choice: str = Form("", alias="clock_format"),
 ) -> Response:
-    """Choose the time zone every page, graph and alert message shows times in."""
+    """Choose the time zone and the 12-hour or 24-hour clock every page, graph and alert
+    message shows times in."""
     require_csrf(request, csrf)
     settings = request.app.state.settings
     if time_zone not in zone_choices():
         return _render(
             request, username, error="Choose a time zone from the list.", status_code=400
         )
+    chosen_format = clock_format_choice or clock_format()
+    if chosen_format not in CLOCK_FORMATS:
+        return _render(
+            request, username, error="Choose a 12-hour or a 24-hour clock.", status_code=400
+        )
+    changed_format = chosen_format != clock_format()
     with open_db(settings.db_path) as conn:
         save_zone(conn, time_zone)
-    log.info("%s set the time zone to %s", username, time_zone)
+        save_clock_format(conn, chosen_format)
+    words = "a 12-hour clock" if chosen_format == "12" else "a 24-hour clock"
+    log.info("%s set the time zone to %s, %s", username, time_zone, words)
     note_activity(request, username, "Settings", f"Set the time zone to {time_zone}")
-    return _render(request, username, notice=f"Times are now shown in {time_zone}.")
+    if changed_format:
+        note_activity(request, username, "Settings", f"Set the clock to {words[2:]}")
+    return _render(request, username, notice=f"Times are now shown in {time_zone}, on {words}.")
 
 
 @router.post("/settings/certificate", response_class=HTMLResponse)

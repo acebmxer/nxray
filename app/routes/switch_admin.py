@@ -10,6 +10,7 @@ setting, action, ``id_<name>``, ``v_<name>``) and a confirm page first.
 from __future__ import annotations
 
 import ipaddress
+import socket
 import time
 from collections.abc import Mapping
 
@@ -91,7 +92,10 @@ def _send(
     try:
         client.configure_switch_admin(change.scope, change.setting, change.action, ident, values)
     except NxapiCommandError as exc:
-        if change.setting == "clock_set" and "not allowed in this vdc" in str(exc).lower():
+        if (
+            change.setting in ("clock_set", "clock_now")
+            and "not allowed in this vdc" in str(exc).lower()
+        ):
             raise NxapiCommandError(CLOCK_SET_REFUSED.format(said=exc)) from exc
         raise
 
@@ -101,10 +105,13 @@ def _send(
 _KEEP_PAUSE_SECONDS = 1.0
 
 NTP_NOT_KEPT = (
-    "The switch took the line but did not keep NTP server {address}, so nothing changed. "
-    "A name only works when the switch has a DNS server it can reach in the {vrf} VRF: for "
-    "the management VRF, add one under DNS servers set inside a VRF first. Or use the "
-    "server's IPv4 address."
+    "The switch took the line but did not keep NTP server {address}, so nothing changed, and "
+    "NXray could not find an IPv4 address for the name to add instead. Use the server's IPv4 "
+    "address."
+)
+NTP_KEPT_AS_ADDRESS = (
+    "The switch drops an NTP server given by name, so NXray added {address} instead, the "
+    "IPv4 address {name} has now. The switch keeps the address, not the name."
 )
 
 
@@ -116,20 +123,39 @@ def _is_address(text: str) -> bool:
     return True
 
 
+def _ipv4_of(name: str) -> str | None:
+    """An IPv4 address for ``name`` from NXray's own resolver, None when it has none."""
+    try:
+        found = socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError:
+        return None
+    return str(found[0][4][0]) if found else None
+
+
 def _verify(
     client: NxapiClient, change: ProtocolChange, ident: dict[str, str], values: dict[str, str]
-) -> str:
+) -> tuple[str, str]:
     """Read an NTP server back after it was added: the switch says nothing when it drops one
-    (#118). "" when it is there, or when NXray's role may not read the configuration."""
+    (#118). The switch drops a name even with DNS set up (checked on a Nexus 9300 running
+    NX-OS 9.3(16): the name resolves, the line is taken and then gone), so a dropped name is
+    added again as the IPv4 address NXray finds for it. Returns (what went wrong, a note on
+    what was done instead); both "" when the server is there, or when NXray's role may not
+    read the configuration."""
     if change.scope != "ntp" or change.action != "set":
-        return ""
+        return "", ""
     address = ident.get("address", "").strip()
     vrf = values.get("vrf", "").strip() or DEFAULT_VRF
     if not _is_address(address):
         time.sleep(_KEEP_PAUSE_SECONDS)
-    if ntp_server_kept(client, address, vrf) is False:
-        return NTP_NOT_KEPT.format(address=address, vrf=vrf)
-    return ""
+    if ntp_server_kept(client, address, vrf) is not False:
+        return "", ""
+    resolved = None if _is_address(address) else _ipv4_of(address)
+    if resolved is None:
+        return NTP_NOT_KEPT.format(address=address), ""
+    client.configure_switch_admin("ntp", "server", "set", {"address": resolved}, values)
+    if ntp_server_kept(client, resolved, vrf) is False:
+        return NTP_NOT_KEPT.format(address=address), ""
+    return "", NTP_KEPT_AS_ADDRESS.format(address=resolved, name=address)
 
 
 def _after(request: Request, change: ProtocolChange) -> None:

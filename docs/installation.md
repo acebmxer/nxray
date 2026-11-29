@@ -234,14 +234,18 @@ The certificate and its key are kept in `/data/tls` on the data volume. To
 go back to plain HTTP, set `NXRAY_ENABLE_HTTPS=false` and run `docker compose
 up -d` again.
 
-## Time zone
+## Time zone and clock
 
-NXray shows every time in UTC until an admin picks a zone: **Settings**, **Time zone**, choose
-the zone from the list (`America/New_York`, `Europe/Berlin` and so on; summer time follows
-by itself) and **Save time zone**. It applies to everyone, to the graph labels, the activity log,
-the alert history, the times in alert e-mails and messages, and the other times the pages show;
-it does not change the switch's own clock (that is on the Switch page). The activity CSV's
-`time_utc` column and the alert webhooks' times stay UTC.
+NXray shows every time in UTC on a 24-hour clock until an admin picks otherwise: **Settings**,
+**Time zone and clock**, choose the zone from the list (`America/New_York`, `Europe/Berlin` and
+so on; summer time follows by itself), 24-hour (18:30) or 12-hour (6:30 PM), and **Save**. It
+applies to everyone, to the graph labels, the activity log, the alert history, the times in alert
+e-mails and messages, the "Updated" time at the top of a page, and the other times the pages
+show. The activity CSV's `time_utc` column and the alert webhooks' times stay UTC.
+
+The switch keeps its own zone and clock. On the **Switch admin** page, under **Clock**, **Use
+NXray's time zone** sets the switch's zone and summer time to the zone chosen here, and **Set
+the time from NXray** sets the switch's clock from NXray's.
 
 ## Self-update
 

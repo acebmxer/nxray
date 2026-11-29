@@ -316,16 +316,33 @@ def test_an_ntp_name_the_switch_drops_is_not_reported_as_done(
 ) -> None:
     """The switch answers "ok" and then drops a name it cannot resolve in that VRF (#118)."""
     monkeypatch.setattr("app.routes.switch_admin._KEEP_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.routes.switch_admin._ipv4_of", lambda name: None)
     named = {"scope": "ntp", "setting": "server", "action": "set",
              "id_address": "time.google.com", "v_vrf": "management"}  # fmt: skip
     refused = _change(logged_in, **named)
     assert refused.status_code == 400
     text = _text(refused.text)
     assert "did not keep NTP server time.google.com" in text and "Done" not in text
-    assert "DNS servers set inside a VRF" in text and "IPv4 address" in text
+    assert "IPv4 address" in text
     assert "ntp server time.google.com" not in enabled.admin_lines
     # Not a change, so nothing is waiting to be saved.
     assert "Not saved yet" not in text
+
+
+def test_an_ntp_name_the_switch_drops_is_added_again_as_its_address(
+    logged_in: TestClient, enabled: FakeSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On cisco-25gb a name is dropped even with DNS set inside the VRF, so the address NXray
+    finds for it is added, preferred and in the same VRF as asked."""
+    monkeypatch.setattr("app.routes.switch_admin._KEEP_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.routes.switch_admin._ipv4_of", lambda name: "216.239.35.0")
+    done = _change(logged_in, scope="ntp", setting="server", action="set",
+                   id_address="time.google.com", v_prefer="yes", v_vrf="management")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    text = _text(done.text)
+    assert "Done" in text and "added 216.239.35.0 instead" in text
+    assert "ntp server 216.239.35.0 prefer use-vrf management" in enabled.admin_lines
+    assert "ntp server time.google.com prefer use-vrf management" not in enabled.admin_lines
 
 
 def test_an_ntp_name_is_kept_once_a_dns_server_is_set_inside_the_vrf(
@@ -341,6 +358,46 @@ def test_an_ntp_name_is_kept_once_a_dns_server_is_set_inside_the_vrf(
     assert done.status_code == 200, _text(done.text)
     assert "Done" in _text(done.text)
     assert "ntp server time.google.com use-vrf management" in enabled.admin_lines
+
+
+def test_the_switch_zone_button_sends_the_settings_zone(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    from app.display_time import set_zone
+
+    set_zone("America/New_York")
+    asked = _change(logged_in, confirm=False, scope="system", setting="zone_match", action="set")
+    assert asked.status_code == 200
+    text = _text(asked.text)
+    assert "clock timezone EST -5 0" in text and "clock summer-time EDT 2 Sunday March" in text
+    enabled.requests.clear()
+    done = _change(logged_in, scope="system", setting="zone_match", action="set")
+    assert done.status_code == 200, _text(done.text)
+    assert _config_requests(enabled) == [
+        [
+            "clock timezone EST -5 0",
+            "clock summer-time EDT 2 Sunday March 02:00 1 Sunday November 02:00 60",
+        ]
+    ]
+    page = _text(done.text)
+    assert "Time zone EST, UTC -5:00" in page and "Summer time EDT 2 Sunday March" in page
+
+
+def test_the_set_time_button_sends_nxrays_clock_in_the_switchs_zone(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    enabled.admin_lines.append("clock protocol none vdc 1")
+    page = logged_in.get("/switch-admin").text
+    offset = re.search(r'name="v_offset" value="(\d+)"', page)
+    assert offset, "the page carries the switch's offset for the button"
+    # the hidden value is not a setting the switch has, so the form has no "set" badge
+    assert "Set the time from NXray <span" not in re.sub(r"\s+", " ", page)
+    done = _change(logged_in, scope="system", setting="clock_now", action="set",
+                   v_offset=offset.group(1))  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    # no zone is set on the switch, so its clock is UTC: HH:MM:SS day Month year
+    assert re.fullmatch(r"\d\d:\d\d:\d\d \d{1,2} [A-Z][a-z]+ \d{4}", enabled.clock_sets[0])
+    assert "Not saved yet" not in _text(done.text)
 
 
 def test_an_ntp_address_is_kept_without_a_wait(

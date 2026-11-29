@@ -29,11 +29,13 @@ switch; the parsers take what they find and show the rest as unknown.
 from __future__ import annotations
 
 import calendar
+import dataclasses
 import re
+import time as _time
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.display_time import local_time
+from app.display_time import local_time, zone_name
 from app.nxapi import DEFAULT_VRF, NxapiClient, NxapiCommandError, validate_show_command
 from app.protocols import (
     Field,
@@ -45,10 +47,12 @@ from app.protocols import (
     Setting,
     Table,
     build_change,
+    check_value,
     table_rows,
 )
 from app.routing import parse_vrfs
 from app.switch import text
+from app.switch_zone import zone_for_switch
 
 # ---- fields ---------------------------------------------------------------------
 
@@ -74,6 +78,13 @@ MONTHS = (
     "November",
     "December",
 )
+ZONE_MATCH_WARNING = (
+    "The switch's log lines and its clock then read in that zone. The time itself stays "
+    "right: only how it is written changes. Save the configuration to keep it after a restart."
+)
+# "Set the time from NXray" carries the switch zone's minutes from UTC plus this, since a form
+# value is a whole number and the zone can be west of UTC.
+_OFFSET_SHIFT = 1440
 # The banner's delimiter: the text may not contain it.
 BANNER_DELIMITER = "#"
 BANNER_MAX = 200
@@ -202,6 +213,40 @@ SYSTEM = Scope(
             help="When the clock moves forward and back each year (US: week 2 Sunday March "
             "02:00 to week 1 Sunday November 02:00, 60)",
             group="Clock",
+        ),
+        Setting(
+            "zone_match",
+            "Use NXray's time zone",
+            # Worked out when it is built (build_admin_change), from the zone chosen under
+            # Settings: ``clock timezone`` and ``clock summer-time`` lines.
+            "clock timezone",
+            (),
+            removable=False,
+            help="Sets the switch's time zone and summer-time rule to the zone chosen under "
+            "Settings (Show times in), so the switch's own clock, log and messages read the "
+            "same as NXray. The confirm page shows the lines the switch gets",
+            warning=ZONE_MATCH_WARNING,
+            button="Set the switch's zone",
+            group="Clock",
+        ),
+        Setting(
+            "clock_now",
+            "Set the time from NXray",
+            # Worked out when it is built (build_admin_change): ``clock set`` with NXray's own
+            # time in the switch's zone. ``offset`` is that zone's minutes from UTC plus 1440
+            # (a form value is a whole number), worked out from the switch's clock when the
+            # page is read.
+            "clock set {offset}",
+            (Field("offset", "Offset", "int", 0, 2879, optional=True, hidden=True),),
+            removable=False,
+            help="Sets the switch's clock to NXray's own clock, written in the switch's time "
+            "zone. Changes no configuration, so there is nothing to save. The switch refuses it "
+            "while its clock follows NTP or PTP (the Time line says which): choose the clock "
+            "source none below first",
+            warning="With NTP servers set, NTP moves the clock back to their time.",
+            button="Set the time",
+            group="Clock",
+            config=False,
         ),
         Setting(
             "clock_set",
@@ -363,8 +408,8 @@ NTP_SERVER = Scope(
             "Server",
             "host",
             placeholder="192.0.2.123 or ntp.example.net",
-            hint="An IP address, or a name when the switch has a DNS server it can reach in "
-            "the VRF below",
+            hint="An IP address, or a name: the switch drops a name, so NXray adds the IPv4 "
+            "address it finds for the name instead",
         ),
     ),
     (),
@@ -383,10 +428,10 @@ NTP_SERVER = Scope(
     ),
     delete=("no ntp server {address}",),
     help="The servers the switch sets its clock from. To add one, open the form below and "
-    "type its IP address or its name. A name needs a DNS server the switch can reach in the "
-    "same VRF: for the management VRF, add one under DNS servers set inside a VRF. A name "
-    "that has an IPv6 address can make the switch pick that address, which never syncs when "
-    "the VRF has no IPv6 route; use the IPv4 address then.",
+    "type its IP address or its name. The switch drops a server given by name (checked on a "
+    "Nexus 9300 with NX-OS 9.3(16), even with a DNS server set), so for a name NXray reads the "
+    "switch back and, when the name is gone, adds the IPv4 address it finds for it and says so. "
+    "Preferred marks the one the clock follows first.",
 )
 
 NAME_SERVER = Scope(
@@ -714,34 +759,65 @@ _CLOCK_TEXT = re.compile(
 _MONTHS = {name: number for number, name in enumerate(calendar.month_abbr) if name}
 
 
-def clock_in_zone(
-    switch_time: str, zone: tuple[str, str, str] | None, *, summer_time: bool = False
-) -> str:
-    """The switch's ``show clock`` text written on the clock of the zone chosen under
-    Settings (``2026-11-28 08:27:42 EST``). The text is returned as it is when it cannot be
-    turned into a moment safely: a zone name other than UTC or the one the switch is set to,
-    or a summer-time rule on the switch (the text does not say whether it is in force)."""
+def switch_clock_offset(
+    switch_time: str,
+    zone: tuple[str, str, str] | None,
+    summer: list[str] | None = None,
+) -> int | None:
+    """Seconds the switch's clock is ahead of UTC at the moment its ``show clock`` text
+    names, from the zone name that text ends its time with: UTC, the zone the switch is set
+    to (``zone``: name, hours, minutes) or its summer-time name (``summer``: the ten words
+    after ``clock summer-time``). None when the text names another zone or does not parse."""
     found = _CLOCK_TEXT.fullmatch(switch_time.strip())
-    if not found or found.group(5) not in _MONTHS:
-        return switch_time
-    hour, minute, second, abbreviation, month, day, year = found.groups()
-    if abbreviation.upper() == "UTC":
-        offset = 0
-    elif zone and abbreviation == zone[0] and not summer_time:
+    if not found:
+        return None
+    abbreviation = found.group(4)
+    standard = 0
+    if zone:
         hours, minutes = zone[1], zone[2]
         if not hours.lstrip("+-").isdigit() or not minutes.isdigit():
-            return switch_time
+            return None
         sign = -1 if hours.startswith("-") else 1
-        offset = int(hours) * 3600 + sign * int(minutes) * 60
-    else:
-        return switch_time
+        standard = int(hours) * 3600 + sign * int(minutes) * 60
+    if zone and abbreviation == zone[0]:
+        return standard
+    if summer and len(summer) >= 10 and abbreviation == summer[0] and summer[9].isdigit():
+        return standard + int(summer[9]) * 60
+    return 0 if abbreviation.upper() == "UTC" else None
+
+
+def switch_clock_moment(
+    switch_time: str,
+    zone: tuple[str, str, str] | None,
+    summer: list[str] | None = None,
+) -> float | None:
+    """The Unix time the switch's ``show clock`` text names, None when its zone cannot be
+    told (see ``switch_clock_offset``) or the text does not parse."""
+    found = _CLOCK_TEXT.fullmatch(switch_time.strip())
+    offset = switch_clock_offset(switch_time, zone, summer)
+    if not found or offset is None or found.group(5) not in _MONTHS:
+        return None
+    hour, minute, second, _zone, month, day, year = found.groups()
     try:
         local = calendar.timegm(
             (int(year), _MONTHS[month], int(day), int(hour), int(minute), int(second))
         )
     except (ValueError, OverflowError):
-        return switch_time
-    return local_time(local - offset)
+        return None
+    return local - offset
+
+
+def clock_in_zone(
+    switch_time: str,
+    zone: tuple[str, str, str] | None,
+    summer: list[str] | None = None,
+) -> str:
+    """The switch's ``show clock`` text written on the clock of the zone chosen under
+    Settings (``2026-11-28 08:27:42 EST``). The text is returned as it is when it cannot be
+    turned into a moment: a zone name other than UTC, the zone the switch is set to or its
+    summer-time name."""
+    moment = switch_clock_moment(switch_time, zone, summer)
+    return switch_time if moment is None else local_time(moment)
 
 
 def clock_follows_a_source(source: str) -> bool:
@@ -756,7 +832,7 @@ def _time_fact(time: str, source: str, config: AdminConfig | None) -> str:
     if config is None:
         shown = clock_in_zone(time, None)
     else:
-        shown = clock_in_zone(time, config.timezone, summer_time=bool(config.summer_time))
+        shown = clock_in_zone(time, config.timezone, config.summer_time)
     return shown + (f" (from {source})" if source else "")
 
 
@@ -766,8 +842,17 @@ def _level_words(level: str | None, default: str) -> str:
     return "off" if level == "off" else f"level {level}"
 
 
-def _system_values(config: AdminConfig) -> dict[str, dict[str, str]]:
-    values: dict[str, dict[str, str]] = {}
+def _clock_now_values(switch_time: str, config: AdminConfig | None) -> dict[str, dict[str, str]]:
+    """The hidden value of "Set the time from NXray": how far the switch's zone is from UTC,
+    read from the clock text; nothing when the text names a zone NXray cannot place."""
+    zone = config.timezone if config else None
+    summer = config.summer_time if config else None
+    offset = switch_clock_offset(switch_time, zone, summer)
+    return {} if offset is None else {"clock_now": {"offset": str(offset // 60 + _OFFSET_SHIFT)}}
+
+
+def _system_values(config: AdminConfig, switch_time: str = "") -> dict[str, dict[str, str]]:
+    values = _clock_now_values(switch_time, config)
     if config.hostname:
         values["hostname"] = {"name": config.hostname}
     if config.banner is not None and "\n" not in config.banner:
@@ -854,7 +939,7 @@ def parse_switch_admin(
             {},
             "This switch",
             tuple(facts),
-            _system_values(config) if config is not None else {},
+            _system_values(config, time) if config is not None else _clock_now_values(time, None),
         )
     ]
 
@@ -1065,10 +1150,81 @@ def load_switch_admin_page(client: NxapiClient) -> SwitchAdminPage:
     return SwitchAdminPage(SWITCH_ADMIN, view, vrf_choices(bodies[2]))
 
 
+def _zone_match_change() -> ProtocolChange:
+    """The switch's zone and summer-time lines for the zone chosen under Settings."""
+    chosen = zone_name()
+    plan = zone_for_switch(chosen, _time.gmtime().tm_year)
+    parts = [
+        build_change(
+            SWITCH_ADMIN,
+            "system",
+            "timezone",
+            "set",
+            {},
+            {"zone": plan.zone, "hours": str(plan.hours), "minutes": str(plan.minutes)},
+        ),
+        build_change(SWITCH_ADMIN, "system", "summer_time", "set", {}, plan.summer.values())
+        if plan.summer
+        else build_change(SWITCH_ADMIN, "system", "summer_time", "remove", {}, {}),
+    ]
+    first = parts[0]
+    return ProtocolChange(
+        first.protocol,
+        first.scope,
+        "zone_match",
+        "set",
+        tuple(line for part in parts for line in part.lines),
+        tuple(label for part in parts for label in part.labels),
+        f"{SWITCH_ADMIN.name}: set the switch to the time zone {chosen}"
+        + (f", with summer time ({plan.summer.zone})" if plan.summer else ", no summer time")
+        + ".",
+        ZONE_MATCH_WARNING,
+    )
+
+
+def _clock_now_change(values: dict[str, str]) -> ProtocolChange:
+    """``clock set`` with NXray's own time, written in the switch's zone."""
+    raw = values.get("offset", "").strip()
+    if not raw:
+        raise ValueError(
+            "NXray cannot tell the switch's time zone from its clock (it names a zone "
+            "that is not the one set on the switch). Set the time by hand with the form below"
+        )
+    minutes = int(check_value(Field("offset", "Offset", "int", 0, 2879), raw)) - _OFFSET_SHIFT
+    stamp = _time.gmtime(_time.time() + minutes * 60)
+    change = build_change(
+        SWITCH_ADMIN,
+        "system",
+        "clock_set",
+        "set",
+        {},
+        {
+            "time": _time.strftime("%H:%M:%S", stamp),
+            "day": str(stamp.tm_mday),
+            "month": MONTHS[stamp.tm_mon - 1],
+            "year": str(stamp.tm_year),
+        },
+    )
+    return dataclasses.replace(
+        change,
+        setting="clock_now",
+        describe=f"{SWITCH_ADMIN.name}: set the switch's clock from NXray's clock "
+        f"({stamp.tm_mday} {MONTHS[stamp.tm_mon - 1]} {_time.strftime('%H:%M:%S', stamp)}, "
+        "the switch's own zone).",
+        warning="The time sent is NXray's clock at the moment you confirm. " + change.warning,
+    )
+
+
 def build_admin_change(
     scope: str, setting: str, action: str, ident: dict[str, str], values: dict[str, str]
 ) -> ProtocolChange:
-    """``build_change`` for the Switch admin page."""
+    """``build_change`` for the Switch admin page. Two buttons are worked out here instead of
+    typed: the switch's zone from the zone chosen under Settings, and the time from NXray's
+    own clock."""
+    if scope == "system" and action == "set" and setting == "zone_match":
+        return _zone_match_change()
+    if scope == "system" and action == "set" and setting == "clock_now":
+        return _clock_now_change(values)
     return build_change(SWITCH_ADMIN, scope, setting, action, ident, values)
 
 

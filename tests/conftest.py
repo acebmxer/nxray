@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.display_time import set_zone
+from app.display_time import set_clock_format, set_zone
 from app.main import create_app
 from app.security import hash_password
 
@@ -49,10 +49,13 @@ def inventory_body(description: str, product_id: str) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def _times_in_utc() -> Iterator[None]:
-    """The shown time zone is held in the process; every test starts and ends on UTC."""
+    """The shown time zone and clock format are held in the process; every test starts and
+    ends on UTC and the 24-hour clock."""
     set_zone("UTC")
+    set_clock_format("24")
     yield
     set_zone("UTC")
+    set_clock_format("24")
 
 
 @pytest.fixture

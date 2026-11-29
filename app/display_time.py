@@ -5,10 +5,11 @@ This module turns one into the clock time the pages, graphs and alert messages
 show, in the zone an admin picked on the Settings page; ``UTC`` until they pick
 one. Summer time follows the zone by itself.
 
-The choice is one value for the whole install, kept in the database and also held
-here, so a graph label or a log line needs no database read. NXray runs as one
-process, so the held value is the only copy that matters; ``load_zone`` fills it at
-start-up and ``save_zone`` keeps it and the database together.
+The zone and the clock format (24-hour or 12-hour with AM/PM) are each one value for
+the whole install, kept in the database and also held here, so a graph label or a log
+line needs no database read. NXray runs as one process, so the held value is the only
+copy that matters; ``load_zone`` fills both at start-up and ``save_zone`` and
+``save_clock_format`` keep them and the database together.
 
 Only what people read follows the zone. Machine-readable times (the activity CSV's
 ``time_utc`` column, the alert webhook's ISO times, file-name stamps) stay UTC.
@@ -23,6 +24,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 DEFAULT_ZONE = "UTC"
 
+# How a time of day is written: "24" gives 18:27, "12" gives 6:27 PM.
+CLOCK_FORMATS = ("24", "12")
+DEFAULT_CLOCK_FORMAT = "24"
+
 # Names that are in the time zone database but would only confuse a pick list:
 # copies under another folder, and the Etc/GMT+5 style whose sign is the opposite
 # of what people expect.
@@ -31,6 +36,7 @@ _HIDDEN_PREFIXES = ("posix/", "right/", "Etc/", "SystemV/")
 # (name, the zone, or None for UTC). One tuple, replaced whole, so a reader never
 # sees a name from one choice and a zone from another.
 _current: tuple[str, ZoneInfo | None] = (DEFAULT_ZONE, None)
+_clock_format: str = DEFAULT_CLOCK_FORMAT
 
 
 def _find(name: str) -> ZoneInfo | None:
@@ -66,17 +72,37 @@ def set_zone(name: str) -> None:
         _current = (name, _find(name))
 
 
+def clock_format() -> str:
+    """How a time of day is written: ``24`` (18:27) or ``12`` (6:27 PM)."""
+    return _clock_format
+
+
+def set_clock_format(value: str) -> None:
+    """Write times of day in ``value`` from now on (``ValueError`` for anything but 24 or 12)."""
+    global _clock_format
+    if value not in CLOCK_FORMATS:
+        raise ValueError("choose a 24-hour or a 12-hour clock")
+    _clock_format = value
+
+
 def load_zone(conn: sqlite3.Connection) -> str:
-    """Take the stored choice into use (start-up). A stored name this machine's time zone
-    database no longer has falls back to UTC rather than stopping NXray.
+    """Take the stored choices into use (start-up): the zone and the clock format. A stored
+    name this machine's time zone database no longer has falls back to UTC rather than
+    stopping NXray.
 
     Returns the zone now in use.
     """
-    row = conn.execute("SELECT time_zone FROM display_settings WHERE id = 1").fetchone()
+    row = conn.execute(
+        "SELECT time_zone, clock_format FROM display_settings WHERE id = 1"
+    ).fetchone()
     try:
         set_zone(row["time_zone"] if row else DEFAULT_ZONE)
     except ValueError:
         set_zone(DEFAULT_ZONE)
+    try:
+        set_clock_format(row["clock_format"] if row else DEFAULT_CLOCK_FORMAT)
+    except ValueError:
+        set_clock_format(DEFAULT_CLOCK_FORMAT)
     return zone_name()
 
 
@@ -84,6 +110,13 @@ def save_zone(conn: sqlite3.Connection, name: str) -> None:
     """Store the choice and use it. ``ValueError`` (nothing stored) for an unknown name."""
     set_zone(name)
     conn.execute("UPDATE display_settings SET time_zone = ? WHERE id = 1", (zone_name(),))
+    conn.commit()
+
+
+def save_clock_format(conn: sqlite3.Connection, value: str) -> None:
+    """Store the choice and use it. ``ValueError`` (nothing stored) for an unknown format."""
+    set_clock_format(value)
+    conn.execute("UPDATE display_settings SET clock_format = ? WHERE id = 1", (_clock_format,))
     conn.commit()
 
 
@@ -121,10 +154,21 @@ def abbreviation(moment: float) -> str:
     return datetime.fromtimestamp(moment, zone).tzname() or zone_name()
 
 
+def time_of_day(moment: float, *, seconds: bool = False) -> str:
+    """The time of day on the zone's clock in the chosen format: ``18:27`` or ``6:27 PM``
+    (with ``seconds=True``: ``18:27:05`` or ``6:27:05 PM``)."""
+    parts = time.gmtime(local_seconds(moment))
+    tail = f":{parts.tm_sec:02d}" if seconds else ""
+    if _clock_format == "24":
+        return f"{parts.tm_hour:02d}:{parts.tm_min:02d}{tail}"
+    hour = parts.tm_hour % 12 or 12
+    return f"{hour}:{parts.tm_min:02d}{tail} {'AM' if parts.tm_hour < 12 else 'PM'}"
+
+
 def local_time(at: float, *, seconds: bool = True) -> str:
-    """A stored time as the pages show it: ``2026-11-01 14:30:05 EST`` (UTC by default).
+    """A stored time as the pages show it: ``2026-11-01 14:30:05 EST`` (UTC by default;
+    ``2026-11-01 2:30:05 PM EST`` on a 12-hour clock).
 
     ``seconds=False`` drops the seconds. Also the ``local_time`` template filter.
     """
-    pattern = "%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M"
-    return f"{clock(at, pattern)} {abbreviation(at)}"
+    return f"{clock(at, '%Y-%m-%d')} {time_of_day(at, seconds=seconds)} {abbreviation(at)}"

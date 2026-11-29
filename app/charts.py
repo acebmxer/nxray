@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from markupsafe import Markup
 
-from app.display_time import clock, local_seconds, moment_of
+from app.display_time import clock, local_seconds, moment_of, time_of_day
 
 WIDTH = 720
 HEIGHT = 240
@@ -90,7 +90,7 @@ def time_label(moment: float, step: int) -> str:
     """A clock time, or the date when the labels are a day or more apart or at midnight."""
     if step >= 86400 or local_seconds(moment) % 86400 == 0:
         return clock(moment, "%b %d")
-    return clock(moment, "%H:%M")
+    return time_of_day(moment)
 
 
 def _segments(points: Sequence[Point], bucket: float) -> list[list[Point]]:

@@ -159,6 +159,7 @@ class Field:
     optional: bool = False
     hint: str = ""
     placeholder: str = ""
+    hidden: bool = False  # sent with the form, not shown (a value the page itself works out)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
