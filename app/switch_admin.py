@@ -35,7 +35,7 @@ import time as _time
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.display_time import local_time, zone_name
+from app.display_time import local_time, zone_choices, zone_name
 from app.nxapi import DEFAULT_VRF, NxapiClient, NxapiCommandError, validate_show_command
 from app.protocols import (
     Field,
@@ -77,6 +77,13 @@ MONTHS = (
     "October",
     "November",
     "December",
+)
+ZONE_FIELD = Field(
+    "zone",
+    "Zone",
+    "choice",
+    choices=zone_choices(),
+    hint="Starts as the zone NXray shows times in (Settings)",
 )
 ZONE_MATCH_WARNING = (
     "The switch's log lines and its clock then read in that zone. The time itself stays "
@@ -186,47 +193,19 @@ SYSTEM = Scope(
             group="Name and banner",
         ),
         Setting(
-            "timezone",
-            "Time zone",
-            "clock timezone {zone} {hours} {minutes}",
-            (
-                Field("zone", "Zone name", "name", maximum=8, placeholder="EST"),
-                Field(
-                    "hours",
-                    "Hours from UTC",
-                    "choice",
-                    choices=tuple(str(n) for n in range(-23, 24)),
-                ),
-                Field("minutes", "And minutes", "int", 0, 59, placeholder="0"),
-            ),
-            no_line="no clock timezone",
-            help="How far the switch's clock is from UTC. Remove: UTC",
-            group="Clock",
-        ),
-        Setting(
-            "summer_time",
-            "Summer time",
-            "clock summer-time {zone} {start_week} {start_day} {start_month} {start_time} "
-            "{end_week} {end_day} {end_month} {end_time} {offset}",
-            _summer_fields(),
-            no_line="no clock summer-time",
-            help="When the clock moves forward and back each year (US: week 2 Sunday March "
-            "02:00 to week 1 Sunday November 02:00, 60)",
-            group="Clock",
-        ),
-        Setting(
             "zone_match",
-            "Use NXray's time zone",
-            # Worked out when it is built (build_admin_change), from the zone chosen under
-            # Settings: ``clock timezone`` and ``clock summer-time`` lines.
-            "clock timezone",
-            (),
+            "Time zone",
+            # Worked out when it is built (build_admin_change): the ``clock timezone`` and
+            # ``clock summer-time`` lines for the zone picked from the list.
+            "clock timezone {zone}",
+            (ZONE_FIELD,),
             removable=False,
-            help="Sets the switch's time zone and summer-time rule to the zone chosen under "
-            "Settings (Show times in), so the switch's own clock, log and messages read the "
-            "same as NXray. The confirm page shows the lines the switch gets",
+            help="The switch's own time zone and summer time, picked from the list like "
+            "NXray's. NXray's own zone (Settings) only changes how NXray writes times; this "
+            "changes what the switch itself uses for its clock, log and messages. Pick the "
+            "same zone to make them agree. The confirm page shows the lines the switch gets",
             warning=ZONE_MATCH_WARNING,
-            button="Set the switch's zone",
+            suggested=True,
             group="Clock",
         ),
         Setting(
@@ -280,6 +259,36 @@ SYSTEM = Scope(
             "hand is replaced by theirs. The switch's own configuration is changed, so save "
             "it to keep this after a restart.",
             group="Clock",
+        ),
+        Setting(
+            "timezone",
+            "Time zone",
+            "clock timezone {zone} {hours} {minutes}",
+            (
+                Field("zone", "Zone name", "name", maximum=8, placeholder="EST"),
+                Field(
+                    "hours",
+                    "Hours from UTC",
+                    "choice",
+                    choices=tuple(str(n) for n in range(-23, 24)),
+                ),
+                Field("minutes", "And minutes", "int", 0, 59, placeholder="0"),
+            ),
+            no_line="no clock timezone",
+            help="Only for a zone the list above cannot give the switch. How far the switch's "
+            "clock is from UTC. Remove: UTC",
+            group="Zone and summer time, typed in",
+        ),
+        Setting(
+            "summer_time",
+            "Summer time",
+            "clock summer-time {zone} {start_week} {start_day} {start_month} {start_time} "
+            "{end_week} {end_day} {end_month} {end_time} {offset}",
+            _summer_fields(),
+            no_line="no clock summer-time",
+            help="When the clock moves forward and back each year (US: week 2 Sunday March "
+            "02:00 to week 1 Sunday November 02:00, 60)",
+            group="Zone and summer time, typed in",
         ),
         Setting(
             "domain",
@@ -853,6 +862,7 @@ def _clock_now_values(switch_time: str, config: AdminConfig | None) -> dict[str,
 
 def _system_values(config: AdminConfig, switch_time: str = "") -> dict[str, dict[str, str]]:
     values = _clock_now_values(switch_time, config)
+    values["zone_match"] = {"zone": zone_name()}
     if config.hostname:
         values["hostname"] = {"name": config.hostname}
     if config.banner is not None and "\n" not in config.banner:
@@ -939,7 +949,9 @@ def parse_switch_admin(
             {},
             "This switch",
             tuple(facts),
-            _system_values(config, time) if config is not None else _clock_now_values(time, None),
+            _system_values(config, time)
+            if config is not None
+            else {**_clock_now_values(time, None), "zone_match": {"zone": zone_name()}},
         )
     ]
 
@@ -1150,9 +1162,9 @@ def load_switch_admin_page(client: NxapiClient) -> SwitchAdminPage:
     return SwitchAdminPage(SWITCH_ADMIN, view, vrf_choices(bodies[2]))
 
 
-def _zone_match_change() -> ProtocolChange:
-    """The switch's zone and summer-time lines for the zone chosen under Settings."""
-    chosen = zone_name()
+def _zone_match_change(values: dict[str, str]) -> ProtocolChange:
+    """The switch's zone and summer-time lines for the zone picked from the list."""
+    chosen = check_value(ZONE_FIELD, values.get("zone", ""))
     plan = zone_for_switch(chosen, _time.gmtime().tm_year)
     parts = [
         build_change(
@@ -1222,7 +1234,7 @@ def build_admin_change(
     typed: the switch's zone from the zone chosen under Settings, and the time from NXray's
     own clock."""
     if scope == "system" and action == "set" and setting == "zone_match":
-        return _zone_match_change()
+        return _zone_match_change(values)
     if scope == "system" and action == "set" and setting == "clock_now":
         return _clock_now_change(values)
     return build_change(SWITCH_ADMIN, scope, setting, action, ident, values)

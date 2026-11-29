@@ -33,13 +33,15 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   labels, the pages, the activity log, the alert messages and the "Updated" time at the top
   of a page all follow it and the chosen zone. The "Updated" time used the browser's own
   clock and zone before.
-- **Buttons on Switch admin to set the switch's time zone and time from NXray (#124).** Under
-  **Clock**, **Use NXray's time zone** sets the switch's `clock timezone` and `clock summer-time`
-  to the zone chosen under Settings (for America/New_York: `clock timezone EST -5 0` and the
-  US March-to-November rule), and **Set the time from NXray** sets the switch's clock from
-  NXray's clock, written in the switch's own zone. Both show the lines on the confirm page. A zone
-  whose summer-time dates change from year to year, or that the switch cannot name (`-03`), is
-  refused with a message to use the Time zone and Summer time forms.
+- **The switch's time zone is a drop-down, and its time can be set from NXray (#124).** Settings
+  only changes how NXray writes times; the switch keeps its own zone. On Switch admin, under
+  **Clock**, **Time zone** is now a list of zone names like the Settings one (starting at NXray's
+  zone) that sets the switch's `clock timezone` and `clock summer-time` (for America/New_York:
+  `clock timezone EST -5 0` and the US March-to-November rule), and **Set the time from NXray**
+  sets the switch's clock from NXray's clock, written in the switch's own zone. Both show the
+  lines on the confirm page. The old typed-in forms moved into **Zone and summer time, typed
+  in**, for a zone the list cannot give the switch (one whose summer-time dates change from year
+  to year, or that has no letters for a name, such as `-03`).
 
 ### Changed
 

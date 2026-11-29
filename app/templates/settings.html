@@ -20,9 +20,8 @@
   <p>NXray shows every time in <strong>{{ time_zone }}</strong>, on a
   <strong>{{ "12-hour" if clock_choice == "12" else "24-hour" }}</strong> clock: the graphs, the
   activity log, the alert history, the "Updated" time at the top and the times in alert
-  messages. Summer time follows the zone by itself. The switch keeps its own clock and zone; on
-  the Switch page, under Clock, one button sets the switch's zone to this one and another sets
-  its time.</p>
+  messages. Summer time follows the zone by itself. This only changes how NXray writes times:
+  the switch keeps its own time zone and clock, which you set on Switch admin, under Clock.</p>
   <form method="post" action="/settings/time-zone" class="stack form-narrow">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <label for="time_zone">Show times in</label>

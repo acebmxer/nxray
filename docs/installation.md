@@ -243,9 +243,9 @@ applies to everyone, to the graph labels, the activity log, the alert history, t
 e-mails and messages, the "Updated" time at the top of a page, and the other times the pages
 show. The activity CSV's `time_utc` column and the alert webhooks' times stay UTC.
 
-The switch keeps its own zone and clock. On the **Switch admin** page, under **Clock**, **Use
-NXray's time zone** sets the switch's zone and summer time to the zone chosen here, and **Set
-the time from NXray** sets the switch's clock from NXray's.
+The switch keeps its own zone and clock. On the **Switch admin** page, under **Clock**, **Time
+zone** is a list like this one and sets the switch's zone and summer time (it shows the lines
+first), and **Set the time from NXray** sets the switch's clock from NXray's.
 
 ## Self-update
 

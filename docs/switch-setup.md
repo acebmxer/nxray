@@ -911,16 +911,18 @@ each after a confirm page that shows the lines:
 - **Name and banner**: the hostname (NXray stores the new name too) and a
   one-line login banner (`banner motd #...#`, so the text may not contain
   `#`), or put back the switch's own banner.
-- **Clock**: **Use NXray's time zone** (the switch's `clock timezone` and `clock
-  summer-time` from the zone chosen under Settings, one confirm), **Set the time from
-  NXray** (`clock set` with NXray's clock in the switch's zone), the time zone (`clock
-  timezone`), summer time (`clock summer-time`), setting the time by hand (`clock set`, which changes no
+- **Clock**: **Set the time from NXray** (`clock set` with NXray's clock in the switch's
+  zone), setting the time by hand (`clock set`, which changes no
   configuration; NTP moves it back when servers are set) and the clock source
   (`clock protocol none|ntp|ptp vdc 1`). The switch refuses `clock set` while its
   clock follows NTP or PTP, which is its default (`show clock` says "Time source is
   NTP", even with no NTP server set): choose the clock source `none` first, and
   NTP and PTP then no longer set the clock. The limited role gets this line from
   role version 21 (Update on the Switch page); the broad role already allows it.
+  The switch's time zone (`clock timezone`) and summer time (`clock summer-time`) are set from
+  the **Time zone** list under Clock (one confirm; it starts at the zone chosen under Settings);
+  **Zone and summer time, typed in** sets them by typing, for a zone the list cannot give the
+  switch.
 - **NTP servers**: add one (an IP address or a name, preferred or not, in the
   default VRF, management or another) and delete one. NXray reads a server back
   after adding it: the switch answers "ok" and then drops a name (also with a

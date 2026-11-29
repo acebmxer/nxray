@@ -153,7 +153,7 @@ def zone_for_switch(name: str, year: int) -> SwitchZone:
     if not _NAME.match(zone_name):
         raise ValueError(
             f"{name} has no letters for a name ({zone_name}), which the switch needs: "
-            "use the Time zone form below"
+            "use Time zone, by hand, on the Switch admin page"
         )
     sign = -1 if seconds < 0 else 1
     hours, minutes = divmod(abs(seconds) // 60, 60)
@@ -168,7 +168,7 @@ def zone_for_switch(name: str, year: int) -> SwitchZone:
     if not _NAME.match(first_name):
         raise ValueError(
             f"{name} has no letters for its summer name ({first_name}), which the switch "
-            "needs: use the Time zone and Summer time forms below"
+            "needs: use Time zone, by hand, on the Switch admin page"
         )
     try:
         start, end = _rule(zone, year)
@@ -178,7 +178,7 @@ def zone_for_switch(name: str, year: int) -> SwitchZone:
     except ValueError as exc:
         raise ValueError(
             f"{name}: {exc}, so NXray cannot give the switch one rule for it. "
-            "Use the Time zone and Summer time forms below"
+            "Use Time zone, by hand, on the Switch admin page"
         ) from exc
     summer_minutes = int((first.after.dst() or timedelta(0)).total_seconds() // 60)
     return SwitchZone(

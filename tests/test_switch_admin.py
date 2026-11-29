@@ -260,9 +260,8 @@ def test_removing_the_hostname_or_log_file_is_refused() -> None:
             build_admin_change("system", setting, "remove", {}, {})
 
 
-def test_zone_match_sends_the_zone_and_summer_time_of_the_settings_zone() -> None:
-    set_zone("America/New_York")
-    change = build_admin_change("system", "zone_match", "set", {}, {})
+def test_zone_match_sends_the_zone_and_summer_time_of_the_picked_zone() -> None:
+    change = build_admin_change("system", "zone_match", "set", {}, {"zone": "America/New_York"})
     assert change.setting == "zone_match" and change.config is True
     assert change.lines == (
         "clock timezone EST -5 0",
@@ -272,14 +271,15 @@ def test_zone_match_sends_the_zone_and_summer_time_of_the_settings_zone() -> Non
 
 
 def test_zone_match_for_utc_removes_the_summer_time_rule() -> None:
-    change = build_admin_change("system", "zone_match", "set", {}, {})
+    change = build_admin_change("system", "zone_match", "set", {}, {"zone": "UTC"})
     assert change.lines == ("clock timezone UTC 0 0", "no clock summer-time")
 
 
 def test_zone_match_refuses_a_zone_the_switch_cannot_hold() -> None:
-    set_zone("America/Sao_Paulo")
     with pytest.raises(ValueError, match="no letters for a name"):
-        build_admin_change("system", "zone_match", "set", {}, {})
+        build_admin_change("system", "zone_match", "set", {}, {"zone": "America/Sao_Paulo"})
+    with pytest.raises(ValueError, match="one of"):
+        build_admin_change("system", "zone_match", "set", {}, {"zone": "Mars/Base"})
 
 
 def test_clock_now_sets_nxrays_time_in_the_switchs_zone(monkeypatch: pytest.MonkeyPatch) -> None:

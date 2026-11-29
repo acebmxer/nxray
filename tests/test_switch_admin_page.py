@@ -360,18 +360,25 @@ def test_an_ntp_name_is_kept_once_a_dns_server_is_set_inside_the_vrf(
     assert "ntp server time.google.com use-vrf management" in enabled.admin_lines
 
 
-def test_the_switch_zone_button_sends_the_settings_zone(
+def test_the_switch_zone_is_picked_from_a_list_like_the_settings_one(
     logged_in: TestClient, enabled: FakeSwitch
 ) -> None:
     from app.display_time import set_zone
 
     set_zone("America/New_York")
-    asked = _change(logged_in, confirm=False, scope="system", setting="zone_match", action="set")
+    page = logged_in.get("/switch-admin").text
+    # a drop-down of zone names, starting at NXray's zone, and no "set" badge on it
+    assert re.search(r'name="v_zone"[^>]*>(?:\s*<option[^>]*>[^<]*</option>)*', page)
+    assert '<option value="America/New_York" selected>' in page
+    assert "Time zone <span" not in re.sub(r"\s+", " ", page)
+    asked = _change(logged_in, confirm=False, scope="system", setting="zone_match",
+                    action="set", v_zone="America/New_York")  # fmt: skip
     assert asked.status_code == 200
     text = _text(asked.text)
     assert "clock timezone EST -5 0" in text and "clock summer-time EDT 2 Sunday March" in text
     enabled.requests.clear()
-    done = _change(logged_in, scope="system", setting="zone_match", action="set")
+    done = _change(logged_in, scope="system", setting="zone_match", action="set",
+                   v_zone="America/New_York")  # fmt: skip
     assert done.status_code == 200, _text(done.text)
     assert _config_requests(enabled) == [
         [
@@ -381,6 +388,13 @@ def test_the_switch_zone_button_sends_the_settings_zone(
     ]
     page = _text(done.text)
     assert "Time zone EST, UTC -5:00" in page and "Summer time EDT 2 Sunday March" in page
+
+
+def test_settings_has_no_second_switch_button(logged_in: TestClient, enabled: FakeSwitch) -> None:
+    """Settings is how NXray writes times; the switch's own zone is on Switch admin."""
+    settings = logged_in.get("/settings").text
+    assert "/switch-admin/change" not in settings
+    assert "which you set on Switch admin" in _text(settings)
 
 
 def test_the_set_time_button_sends_nxrays_clock_in_the_switchs_zone(
