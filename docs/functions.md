@@ -1004,7 +1004,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `main` | `() -> int` | Entrypoint helper: prints `http`, or prepares the certificate and nginx's config and prints `https` | `docker/entrypoint.sh` (`python -m app.tls`) | v0.1.0 |
 | `reload_nginx` | `(pid_file=NGINX_PID_FILE) -> bool` | Sends nginx SIGHUP so it loads the new certificate | `install_certificate` | v0.1.0 |
 | `validate_certificate_pair` | `(cert_pem, key_pem) -> CertificateInfo` | Raises `CertificateError` unless the certificate (chain allowed) and unencrypted key match and are in date | `install_certificate` | v0.1.0 |
-| `write_nginx_config` | `(https_port, tls_dir, template, target) -> None` | nginx's config from `docker/nginx.conf.template` | `tls.main` | v0.1.0 |
+| `write_nginx_config` | `(https_port, tls_dir, template, target, listen_address="") -> None` | nginx's config from `docker/nginx.conf.template`, its two ports on `listen_address` only (every address when empty) | `tls.main` | v0.1.0 |
 
 ## `app/healthcheck.py` — the container health check
 
@@ -1247,7 +1247,7 @@ from the device's side (it *sends* what comes in on the port).
 | `purge_sflow` | `(conn, now, keep_days) -> int` | Deletes rows older than `NXRAY_SFLOW_KEEP_DAYS` | `run_collector` | v0.2.0 |
 | `run_collector` | `(sock, collector, db_path, keep_days, stop, clock=time.time) -> None` | The listener's loop: receive, write the minutes that are over every 10 s, look the switches up again every 30 s, purge hourly; writes what is left when stopped | `start_collector` | v0.2.0 |
 | `sflow_charts` | `(conn, switch_id, key, now, mac="") -> list[ChartView]` | One device's sends and receives over a range when `mac` is given, else none | `routes/traffic` | v0.2.0 |
-| `start_collector` | `(port, collector, db_path, keep_days) -> Event \| None` | Listens on UDP `port` on a thread; None when the port is 0 or cannot be opened (logged) | `main.lifespan` | v0.2.0 |
+| `start_collector` | `(port, collector, db_path, keep_days, address="") -> Event \| None` | Listens on UDP `port` on a thread, on `address` only (every address when empty); None when the port is 0 or cannot be opened (logged) | `main.lifespan` | v0.2.0 |
 | `store_rows` | `(conn, rows) -> None` | Adds rows to `sflow_traffic`; a minute written twice adds up | `run_collector` | v0.2.0 |
 | `top_items` | `(conn, switch_id, kind, *, start, end, limit=20) -> list[TopItem]` | The busiest VLANs or devices over a range, with their average in bits per second | `sflow_charts`, `vlan_cards`, `routes/traffic` | v0.2.0 |
 | `vlan_cards` | `(conn, switch_id, key, now, collector=None) -> list[VlanCard]` | A card per busiest VLAN over a range, busiest first: latest, highest and average figures and a filled-area chart; the Live window is drawn from `collector.recent_vlans` with the stored minutes before it | `routes/traffic`, `routes/live.live_traffic` | v0.2.0 |

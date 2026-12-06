@@ -8,6 +8,7 @@ a setting is called, what it defaults to, and what validates it.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -92,6 +93,10 @@ class Settings:
     # off, and how many days of measured traffic it keeps.
     sflow_port: int = 0
     sflow_keep_days: int = 7
+    # The one IPv4 address the web page and the sFlow listener answer on; empty answers on every
+    # address of the machine (what a container wants). The on-switch install sets it to the
+    # address it was installed on.
+    listen_address: str = ""
 
     @property
     def update_enabled(self) -> bool:
@@ -188,6 +193,15 @@ def load_settings() -> Settings:
     live_clients_min_interval = _env_int("NXRAY_LIVE_CLIENTS_MIN_INTERVAL", 10, 1, 300)
     page_read_seconds = _env_int("NXRAY_PAGE_READ_SECONDS", 15, 0, 120)
     sflow_port = _env_int("NXRAY_SFLOW_PORT", 0, 0, 65535)
+    listen_address = _env_str("NXRAY_LISTEN_ADDRESS")
+    if listen_address:
+        try:
+            ipaddress.IPv4Address(listen_address)
+        except ValueError as exc:
+            raise ConfigError(
+                f"NXRAY_LISTEN_ADDRESS must be an IPv4 address such as 10.0.0.252, "
+                f"got {listen_address!r}"
+            ) from exc
 
     return Settings(
         data_dir=data_dir,
@@ -210,4 +224,5 @@ def load_settings() -> Settings:
         page_read_seconds=page_read_seconds,
         sflow_port=sflow_port,
         sflow_keep_days=_env_int("NXRAY_SFLOW_KEEP_DAYS", 7, 1, 90),
+        listen_address=listen_address,
     )

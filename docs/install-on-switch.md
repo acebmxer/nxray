@@ -46,7 +46,9 @@ Read this before you start, especially on a switch other people depend on.
   use the new address. The install tells you which VRF NX-API answers in now.
 - **A new address.** NXray is reached on an address you give a VLAN interface
   in the default VRF, plus a default route in that VRF (an existing one is
-  kept). The management address does not serve NXray.
+  kept). The management address does not serve NXray, and neither does any
+  other address the switch has: the sign-in page and the sFlow port answer on
+  the address you gave only (`NXRAY_LISTEN_ADDRESS` in the settings file).
 - **Memory and disk.** NXray used about 120 to 160 MB of the switch's 16 GB, and
   its package is about 60 MB on bootflash (unpacked, about 220 MB in the memory
   disk `/volatile`, which a reload empties; NXray unpacks itself at every

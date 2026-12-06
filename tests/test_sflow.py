@@ -508,6 +508,57 @@ def test_the_settings(tmp_path, monkeypatch) -> None:
         load_settings()
 
 
+def test_the_listen_address_is_empty_unless_set_and_must_be_an_ipv4_address(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("NXRAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("NXRAY_ADMIN_PASSWORD_HASH", "$argon2id$v=19$m=65536,t=3,p=4$x$y")
+    monkeypatch.delenv("NXRAY_LISTEN_ADDRESS", raising=False)
+    assert load_settings().listen_address == ""
+    monkeypatch.setenv("NXRAY_LISTEN_ADDRESS", " 10.0.0.252 ")
+    assert load_settings().listen_address == "10.0.0.252"
+    for bad in ("10.0.0.252/24", "switch", "::1", "10.0.0.256"):
+        monkeypatch.setenv("NXRAY_LISTEN_ADDRESS", bad)
+        with pytest.raises(ConfigError, match="NXRAY_LISTEN_ADDRESS"):
+            load_settings()
+
+
+def test_the_listener_answers_on_the_given_address_only(tmp_path) -> None:
+    """Bound to 127.0.0.1 the port is still free on 127.0.0.2; bound to every address it is not."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    stop = start_collector(port, SflowCollector(), tmp_path / "x.db", 7, "127.0.0.1")
+    assert stop is not None
+    other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        other.bind(("127.0.0.2", port))
+    finally:
+        other.close()
+        stop.set()
+
+
+def test_the_listener_without_an_address_takes_every_address(tmp_path) -> None:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    stop = start_collector(port, SflowCollector(), tmp_path / "x.db", 7)
+    assert stop is not None
+    other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        with pytest.raises(OSError):
+            other.bind(("127.0.0.2", port))
+    finally:
+        other.close()
+        stop.set()
+
+
+def test_an_address_the_machine_does_not_have_turns_the_listener_off(tmp_path) -> None:
+    assert start_collector(46343, SflowCollector(), tmp_path / "x.db", 7, "192.0.2.77") is None
+
+
 # ---- the switch side ----------------------------------------------------------
 
 
@@ -974,7 +1025,7 @@ def on_the_switch(
     seen: dict = {"started": [], "saved": [], "save_result": None, "port_free": True}
     collector = logged_in.app.state.sflow_collector  # type: ignore[attr-defined]
 
-    def fake_start(port, coll, db_path, keep_days):
+    def fake_start(port, coll, db_path, keep_days, address=""):
         seen["started"].append(port)
         if not seen["port_free"]:
             return None

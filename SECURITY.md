@@ -134,8 +134,9 @@ that user can run `sudo` without a password (the start rule after a reload and
 **Update now** use it), so anyone who takes over the NXray process has the
 switch's `admin` shell, which is more than NXray's own switch account allows:
 the container's user on a Docker host has no such reach. Its web page answers
-on an address you give a VLAN interface in the default VRF, so who can reach it
-is decided by who can reach that VLAN; use the built-in HTTPS and keep it off
+on an address you give a VLAN interface in the default VRF, and on no other
+address of the switch (`NXRAY_LISTEN_ADDRESS`), so who can reach it is decided
+by who can reach that VLAN; use the built-in HTTPS and keep it off
 networks you do not trust. NX-API is moved to the default VRF for it (see the
 page above), which changes who can reach NX-API. Its settings file, which holds
 the sign-in password's hash, is readable only by `admin` and root. There is no

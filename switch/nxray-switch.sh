@@ -459,6 +459,9 @@ write_settings() {
         [ "$SFLOW" = yes ] && say "NXRAY_SFLOW_PORT=6343"
         say "NXRAY_LOG_LEVEL=INFO"
         say "NXRAY_ON_SWITCH=true"
+        # The web page and the sFlow listener answer on this address only, not on every
+        # address the switch has in the default VRF.
+        say "NXRAY_LISTEN_ADDRESS=${ADDR%/*}"
     } > "$SETTINGS"
     chmod 600 "$SETTINGS"
     chown "$RUN_USER" "$SETTINGS" 2> /dev/null
@@ -472,7 +475,9 @@ app_running() { ps -eo args 2> /dev/null | grep -qE '[u]vicorn app\.main'; }
 # page shows 502 until then), so listening alone is not enough.
 web_ready() {
     command -v curl > /dev/null 2>&1 || { web_up; return; }
-    if grep -qx 'NXRAY_ENABLE_HTTPS=true' "$SETTINGS" 2> /dev/null; then url=https://127.0.0.1:8443/healthz; else url=http://127.0.0.1:8080/healthz; fi
+    host=$(sed -n 's/^NXRAY_LISTEN_ADDRESS=//p' "$SETTINGS" 2> /dev/null | head -n 1)
+    [ -n "$host" ] || host=127.0.0.1
+    if grep -qx 'NXRAY_ENABLE_HTTPS=true' "$SETTINGS" 2> /dev/null; then url=https://$host:8443/healthz; else url=http://$host:8080/healthz; fi
     [ "$(curl -sk -m 5 -o /dev/null -w '%{http_code}' "$url" 2> /dev/null)" = 200 ]
 }
 
@@ -500,6 +505,13 @@ start_python() {
     # An install made before NXray knew it runs on a switch: tell it, so its Settings page
     # checks for new versions and updates through this tool.
     if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_ON_SWITCH=' "$SETTINGS"; then say "NXRAY_ON_SWITCH=true" >> "$SETTINGS"; fi
+    # Likewise an install made before NXray answered on its own address only: it listened on every
+    # address. The address it was installed on is in the state file. A line that is there, even
+    # an empty one, is left alone.
+    if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_LISTEN_ADDRESS=' "$SETTINGS"; then
+        listen=$(get address)
+        [ -n "$listen" ] && say "NXRAY_LISTEN_ADDRESS=${listen%/*}" >> "$SETTINGS"
+    fi
     mkdir -p "$DATA" "$ETC/nxray" "$ETC/nginx" /tmp/nginx
     cp "$R/nginx/etc/nginx.conf.template" "$ETC/nxray/nginx.conf.template"
     [ -f "$ETC/nginx/mime.types" ] || cp "$R/nginx/etc/mime.types" "$ETC/nginx/mime.types"
@@ -528,7 +540,7 @@ run_foreground() {
     PY=$R/python/bin/python3
     mode=$($PY -m app.tls) || exit 1
     if [ "$mode" != https ]; then
-        exec $PY -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --no-proxy-headers
+        exec $PY -m uvicorn app.main:app --host "${NXRAY_LISTEN_ADDRESS:-0.0.0.0}" --port 8080 --no-proxy-headers
     fi
     $PY -m uvicorn app.main:app --host 127.0.0.1 --port 8081 --proxy-headers --forwarded-allow-ips 127.0.0.1 &
     app_pid=$!

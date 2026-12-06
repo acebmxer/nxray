@@ -115,6 +115,15 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **NXray on the switch answers on the address it was installed on only (#135).** Its sign-in
+  page (plain HTTP and the built-in HTTPS) and the sFlow listener answered on every address the
+  switch has in the default VRF, so every other VLAN interface and loopback was one more place to
+  reach the sign-in page. The install tool now writes `NXRAY_LISTEN_ADDRESS` to the settings file;
+  the web page, nginx and the sFlow listener bind to that address only, and the tool's own
+  readiness check asks that address. An install made before this starts with its address from the
+  tool's state file at its next start (set the line to nothing to go back to every address).
+  Docker installs are unchanged: the setting is empty there. Not tried on a switch.
+
 - **The package built for the switch is built and checked as carefully as the Docker image
   (#133).** Its nginx libraries were copied from a Debian image that was never upgraded, so the
   switch ran OpenSSL 3.5.9 where the image had 3.5.10; the build now runs the image's

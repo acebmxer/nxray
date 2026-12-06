@@ -130,7 +130,7 @@ FAKES = {
             case "$1" in -o) out=$2; shift 2 ;; -*) shift; case "$1" in [0-9]*) shift ;; esac ;; *) url=$1; shift ;; esac
         done
         case "$url" in
-        *healthz*) if [ -f "$FAKE/listening" ]; then printf 200; else printf 000; exit 7; fi ;;
+        *healthz*) echo "$url" > "$FAKE/healthz-url"; if [ -f "$FAKE/listening" ]; then printf 200; else printf 000; exit 7; fi ;;
         *api*) echo '{"tag_name": "v9.9.9"}' ;;
         *) f="$FAKE/web/${url##*/}"; [ -f "$f" ] || exit 22; if [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi ;;
         esac
@@ -145,6 +145,7 @@ case "$*" in
 *app.tls*) echo http ;;
 *app.hashpw*) echo; echo "NXRAY_ADMIN_PASSWORD_HASH=made-hash" ;;
 *uvicorn*)
+    echo "$*" > "$FAKE/uvicorn-args"
     touch "$FAKE/listening"
     trap 'rm -f "$FAKE/listening"; exit 0' TERM INT
     while :; do sleep 1; done ;;
@@ -472,6 +473,48 @@ def test_start_adds_that_to_settings_made_before_it_existed(production: Switch) 
     assert settings.read_text().count("NXRAY_ON_SWITCH=true") == 1
     production.run("start")
     assert settings.read_text().count("NXRAY_ON_SWITCH=true") == 1, "once, not on every start"
+    production.stop()
+
+
+def test_install_makes_nxray_answer_on_its_own_address_only(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    assert "NXRAY_LISTEN_ADDRESS=10.0.250.1\n" in (production.home / "settings").read_text()
+    args = (production.fake / "uvicorn-args").read_text()
+    assert "--host 10.0.250.1 --port 8080" in args, args
+    assert "0.0.0.0" not in args
+    assert (production.fake / "healthz-url").read_text().strip() == "http://10.0.250.1:8080/healthz"
+    production.stop()
+
+
+def test_start_gives_an_older_install_the_address_it_was_installed_on(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    settings = production.home / "settings"
+    settings.write_text(settings.read_text().replace("NXRAY_LISTEN_ADDRESS=10.0.250.1\n", ""))
+    result = production.run("start")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert settings.read_text().count("NXRAY_LISTEN_ADDRESS=10.0.250.1\n") == 1
+    assert "--host 10.0.250.1 " in (production.fake / "uvicorn-args").read_text()
+    production.stop()
+    production.run("start")
+    assert settings.read_text().count("NXRAY_LISTEN_ADDRESS=") == 1, "once, not on every start"
+    production.stop()
+
+
+def test_a_listen_address_that_was_emptied_by_hand_is_left_alone(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    settings = production.home / "settings"
+    settings.write_text(
+        settings.read_text().replace("NXRAY_LISTEN_ADDRESS=10.0.250.1", "NXRAY_LISTEN_ADDRESS=")
+    )
+    production.run("start")
+    assert "NXRAY_LISTEN_ADDRESS=\n" in settings.read_text()
+    assert "NXRAY_LISTEN_ADDRESS=10" not in settings.read_text()
+    assert "--host 0.0.0.0 " in (production.fake / "uvicorn-args").read_text()
     production.stop()
 
 

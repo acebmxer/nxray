@@ -233,10 +233,14 @@ def reload_nginx(pid_file: Path = NGINX_PID_FILE) -> bool:
     return True
 
 
-def write_nginx_config(https_port: int, tls_dir: Path, template: Path, target: Path) -> None:
-    """nginx's config from the image's template, with the redirect port and TLS paths."""
+def write_nginx_config(
+    https_port: int, tls_dir: Path, template: Path, target: Path, listen_address: str = ""
+) -> None:
+    """nginx's config from the image's template, with the redirect port and TLS paths, and its
+    two ports on ``listen_address`` only (every address when it is empty)."""
     text = template.read_text(encoding="utf-8")
     text = text.replace("@HTTPS_PORT@", str(https_port)).replace("@TLS_DIR@", str(tls_dir))
+    text = text.replace("@LISTEN@", f"{listen_address}:" if listen_address else "")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
 
@@ -261,7 +265,13 @@ def main() -> int:
         )
     for sub in ("run", "logs", "client_temp", "proxy_temp"):
         (NGINX_DIR / sub).mkdir(parents=True, exist_ok=True)
-    write_nginx_config(settings.https_port, settings.tls_dir, NGINX_TEMPLATE, NGINX_CONFIG)
+    write_nginx_config(
+        settings.https_port,
+        settings.tls_dir,
+        NGINX_TEMPLATE,
+        NGINX_CONFIG,
+        settings.listen_address,
+    )
     print("https")
     return 0
 

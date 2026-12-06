@@ -178,7 +178,11 @@ async def lifespan(app: FastAPI):
     # On app.state because the Traffic page can start the collector later (an install on the
     # switch), and it is stopped here either way.
     app.state.sflow_stop = start_collector(
-        settings.sflow_port, app.state.sflow_collector, settings.db_path, settings.sflow_keep_days
+        settings.sflow_port,
+        app.state.sflow_collector,
+        settings.db_path,
+        settings.sflow_keep_days,
+        settings.listen_address,
     )
 
     yield

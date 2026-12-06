@@ -893,18 +893,25 @@ def _flush(
 
 
 def start_collector(
-    port: int, collector: SflowCollector, db_path: Path, keep_days: int
+    port: int, collector: SflowCollector, db_path: Path, keep_days: int, address: str = ""
 ) -> threading.Event | None:
-    """Listen for sFlow on UDP ``port`` on a thread; None when ``port`` is 0
-    (off) or cannot be opened (logged, and NXray runs on without it)."""
+    """Listen for sFlow on UDP ``port`` on a thread, on ``address`` only (every address when it
+    is empty); None when ``port`` is 0 (off) or cannot be opened (logged, and NXray runs on
+    without it)."""
     if not port:
         return None
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.bind(("0.0.0.0", port))  # noqa: S104 - the switch sends from its own address
+        # Every address unless one is given (NXRAY_LISTEN_ADDRESS, set on the switch).
+        sock.bind((address or "0.0.0.0", port))  # noqa: S104
     except OSError as exc:
         sock.close()
-        log.error("sFlow: cannot listen on UDP port %d: %s; the collector is off", port, exc)
+        log.error(
+            "sFlow: cannot listen on %s, UDP port %d: %s; the collector is off",
+            address or "all addresses",
+            port,
+            exc,
+        )
         return None
     sock.settimeout(1.0)
     collector.listening_port = port
@@ -916,5 +923,5 @@ def start_collector(
         daemon=True,
     )
     thread.start()
-    log.info("sFlow collector listening on UDP port %d", port)
+    log.info("sFlow collector listening on %s, UDP port %d", address or "all addresses", port)
     return stop

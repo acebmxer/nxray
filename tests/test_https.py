@@ -219,6 +219,21 @@ def test_the_nginx_config_gets_the_port_and_the_tls_folder(tmp_path: Path) -> No
     assert "proxy_add_x_forwarded_for" not in text
 
 
+def test_the_nginx_ports_answer_on_every_address_unless_one_is_given(tmp_path: Path) -> None:
+    every = tmp_path / "every.conf"
+    tls.write_nginx_config(8443, Path("/data/tls"), TEMPLATE, every)
+    text = re.sub(r"#.*", "", every.read_text())
+    assert "listen 8080;" in text and "listen 8443 ssl;" in text
+    assert "@" not in text
+
+    one = tmp_path / "one.conf"
+    tls.write_nginx_config(8443, Path("/data/tls"), TEMPLATE, one, "10.0.250.1")
+    text = re.sub(r"#.*", "", one.read_text())
+    assert "listen 10.0.250.1:8080;" in text and "listen 10.0.250.1:8443 ssl;" in text
+    assert re.findall(r"listen ", text) == ["listen "] * 2, "no other listen line"
+    assert "@" not in text
+
+
 def _run_main(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settings: Settings
 ) -> str:
@@ -245,6 +260,16 @@ def test_the_entrypoint_helper_prepares_https(
     assert (on.tls_dir / "cert.pem").is_file() and (on.tls_dir / "key.pem").is_file()
     config = (on.data_dir / "nginx" / "nginx.conf").read_text()
     assert "https://$host:8453" in config and f"{on.tls_dir}/cert.pem" in config
+    assert "listen 8443 ssl;" in config, "every address unless a listen address is set"
+
+
+def test_the_entrypoint_helper_gives_nginx_the_listen_address(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settings: Settings
+) -> None:
+    on = with_settings(settings, enable_https=True, listen_address="10.0.250.1")
+    assert _run_main(monkeypatch, capsys, on) == "https"
+    config = (on.data_dir / "nginx" / "nginx.conf").read_text()
+    assert "listen 10.0.250.1:8443 ssl;" in config and "listen 10.0.250.1:8080;" in config
 
 
 @pytest.mark.parametrize(("value", "on"), [("true", True), ("ON", True), ("", False), ("0", False)])

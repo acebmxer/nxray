@@ -254,7 +254,9 @@ def _collector_words(request: Request, port: int) -> str:
     with _collector_lock:
         if collector.listening_port:
             return ""
-        stop = start_collector(port, collector, settings.db_path, settings.sflow_keep_days)
+        stop = start_collector(
+            port, collector, settings.db_path, settings.sflow_keep_days, settings.listen_address
+        )
         if stop is None:
             return (
                 f" NXray could not listen on UDP port {port} (another program may use it; "

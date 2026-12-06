@@ -2,7 +2,8 @@
 #
 # docker/entrypoint.sh starts it only when that setting is on; app/tls.py
 # writes the real config from this template first, filling in @HTTPS_PORT@
-# (NXRAY_HTTPS_PORT, where plain-HTTP visits are sent) and @TLS_DIR@.
+# (NXRAY_HTTPS_PORT, where plain-HTTP visits are sent), @TLS_DIR@ and @LISTEN@
+# (empty, or "<NXRAY_LISTEN_ADDRESS>:" so both ports answer on that address only).
 #
 # It runs as the same non-root user as the app: 8080 and 8443 are
 # unprivileged ports, and all of nginx's own files are under /tmp/nginx
@@ -37,7 +38,7 @@ http {
   # Plain HTTP only ever redirects, so a bookmark or a typed http:// address
   # still arrives, but nothing is served unencrypted.
   server {
-    listen 8080;
+    listen @LISTEN@8080;
     server_name _;
     location / {
       return 301 https://$host:@HTTPS_PORT@$request_uri;
@@ -45,7 +46,7 @@ http {
   }
 
   server {
-    listen 8443 ssl;
+    listen @LISTEN@8443 ssl;
     server_name _;
 
     ssl_certificate @TLS_DIR@/cert.pem;
