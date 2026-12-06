@@ -172,7 +172,9 @@ start without one and has no default password. Further accounts get one of
 three roles (admin, operator, viewer), checked on every request that changes
 something, and a disabled account or a new password signs that account out
 at once. Sessions are stored server-side so logout invalidates them
-immediately. Failed logins are throttled per address. Optional two-factor
+immediately, and a sign-in has a longest life however much it is used
+(`NXRAY_SESSION_MAX_HOURS`, 7 days unless changed), after which the person
+signs in again. Failed logins are throttled per address. Optional two-factor
 sign-in (TOTP) per account: once on, a correct password alone opens nothing;
 the six-digit code is accepted once only, wrong codes count towards the same
 throttle, the key is stored AES-GCM encrypted and the ten backup codes only

@@ -13,6 +13,8 @@
 
   {% if error %}
   <p class="alert alert-error" role="alert">{{ error }}</p>
+  {% elif notice %}
+  <p class="alert alert-warn" role="status">{{ notice }}</p>
   {% endif %}
 
   <form method="post" action="/login" class="stack">

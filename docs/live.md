@@ -83,7 +83,7 @@ devices) at the slower pace too.
 
 Refreshing does not count as using NXray: it does not extend your sign-in, so
 a page left open on **Live** is signed out after `NXRAY_SESSION_HOURS` like any
-other.
+other, and after `NXRAY_SESSION_MAX_HOURS` at the latest, as every sign-in is.
 
 ## What "In" and "Out" mean
 

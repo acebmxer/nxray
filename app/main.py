@@ -101,7 +101,12 @@ from app.routes import (
     vtp,
     vxlan,
 )
-from app.security import current_user, purge_expired_sessions, purge_old_login_attempts
+from app.security import (
+    TOO_OLD_QUERY,
+    current_user,
+    purge_expired_sessions,
+    purge_old_login_attempts,
+)
 from app.sflow import SflowCollector, start_collector
 from app.switch_jobs import Jobs
 from app.switch_local import open_local_session, open_local_shell
@@ -232,7 +237,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RedirectToLogin)
     async def _redirect_to_login(request: Request, exc: RedirectToLogin) -> RedirectResponse:
-        return RedirectResponse(url=f"/login?next={quote(exc.next_url, safe='/')}", status_code=303)
+        url = f"/login?next={quote(exc.next_url, safe='/')}"
+        if getattr(request.state, "session_too_old", False):
+            url += f"&{TOO_OLD_QUERY}"
+        return RedirectResponse(url=url, status_code=303)
 
     @app.exception_handler(CsrfFailed)
     async def _csrf_failed(request: Request, exc: CsrfFailed) -> Response:

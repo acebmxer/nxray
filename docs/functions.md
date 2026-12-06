@@ -167,7 +167,7 @@ behind.
 | `current_user` | `(request, *, touch=True) -> str \| None` | Resolves the cookie to a username and slides the expiry (not with `touch=False`) | `dependencies.login_required`, `routes/auth.login_form` | v0.1.0 |
 | `destroy_session` | `(conn, session_id: str) -> None` | Deletes a session immediately | `routes/auth.logout`, `security.get_session_user` | v0.1.0 |
 | `destroy_user_sessions` | `(conn, username, *, keep=None) -> int` | Signs an account out everywhere except one session | `users.set_password`, `users.set_disabled` | v0.1.0 |
-| `get_session_user` | `(conn, session_id: str) -> str \| None` | Username for a live session; ends one that expired or whose account is gone or disabled | `security.current_user` | v0.1.0 |
+| `get_session_user` | `(conn, session_id: str, max_hours: int \| None = None) -> str \| None` | Username for a live session; ends one that expired or whose account is gone or disabled; raises `SessionTooOld` (after ending it) when it is older than `max_hours` | `security.current_user` | v0.1.0 |
 | `hash_password` | `(plain: str) -> str` | Argon2id hash for storage | `hashpw.main`, `users.create_user`, `users.set_password` | v0.1.0 |
 | `is_rate_limited` | `(conn, ip, max_attempts, window_minutes) -> bool` | True when an address has failed too often | `routes/auth.login_submit` | v0.1.0 |
 | `pending_matches` | `(mark: str, password_hash: str) -> bool` | True when a pending-2FA cookie belongs to this password hash | `routes/auth` | v0.1.0 |

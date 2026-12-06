@@ -11,6 +11,16 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **A sign-in has a longest life (#137).** A sign-in used to last as long as it was used: every
+  click moved its end forward, so a copied session cookie stayed good for months for anyone who
+  kept using it. A sign-in now also ends `NXRAY_SESSION_MAX_HOURS` after it began (default 168,
+  7 days; 1 to 8760), however much it is used, and the sign-in page says why: "You were signed
+  out because a sign-in lasts at most 7 days, however much it is used." The browser's cookie is
+  kept no longer than that either. Sessions already open when this version starts count from
+  the time they were signed in, so one older than the setting ends at its next click.
+  `NXRAY_SESSION_HOURS` (idle time) is unchanged. Described in `SECURITY.md`,
+  `docs/configuration.md` and `nxray.env.example`.
+
 - **The switch package and the install tool are signed by the release build (#134).** An update
   on the switch runs as root and was checked only against a checksum published next to the
   package, so anyone who could replace a release's files could replace the checksum too. The

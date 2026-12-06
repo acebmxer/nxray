@@ -23,6 +23,8 @@ from app.db import open_db
 from app.switch_choice import selected_switch_id
 
 SESSION_COOKIE = "nxray_session"
+# Added to the sign-in page's address when a sign-in reached its longest life.
+TOO_OLD_QUERY = "reason=too_old"
 # The header value app/static/live.js sends with every refresh it asks for.
 LIVE_REQUEST = "nxray-live"
 
@@ -128,21 +130,35 @@ def create_session(conn: sqlite3.Connection, username: str, session_hours: int) 
     return session_id
 
 
-def get_session_user(conn: sqlite3.Connection, session_id: str) -> str | None:
+class SessionTooOld(Exception):
+    """A sign-in reached its longest life; ``get_session_user`` has already ended it."""
+
+
+def get_session_user(
+    conn: sqlite3.Connection, session_id: str, max_hours: int | None = None
+) -> str | None:
     """Return the username of a live session.
 
     None, and the session ended, when it expired or its account no longer
     exists or is disabled: disabling an account signs it out on its next
     click, not when its session runs out hours later.
+
+    With ``max_hours``, a session older than that since it was created ends
+    too, however recently it was used: raises SessionTooOld (after ending it)
+    so the caller can tell the person why they must sign in again.
     """
     row = conn.execute(
-        "SELECT username, expires_at FROM sessions WHERE id = ?", (session_id,)
+        "SELECT username, created_at, expires_at FROM sessions WHERE id = ?", (session_id,)
     ).fetchone()
     if row is None:
         return None
-    if row["expires_at"] < time.time():
+    now = time.time()
+    if row["expires_at"] < now:
         destroy_session(conn, session_id)
         return None
+    if max_hours is not None and row["created_at"] + max_hours * 3600 < now:
+        destroy_session(conn, session_id)
+        raise SessionTooOld
     account = conn.execute(
         "SELECT username, disabled FROM users WHERE username = ?", (row["username"],)
     ).fetchone()
@@ -302,7 +318,12 @@ def current_user(request: Request, *, touch: bool = True) -> str | None:
         return None
 
     with open_db(settings.db_path) as conn:
-        username = get_session_user(conn, session_id)
+        try:
+            username = get_session_user(conn, session_id, settings.session_max_hours)
+        except SessionTooOld:
+            # Told to the sign-in page, which says why (main.py, routes/auth.py).
+            request.state.session_too_old = True
+            return None
         if username is None:
             return None
         if touch:

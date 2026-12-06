@@ -57,7 +57,7 @@ def _set_session_cookie(response: Response, request: Request, session_id: str) -
     response.set_cookie(
         key=SESSION_COOKIE,
         value=sign_session_id(session_id, settings.secret_key),
-        max_age=settings.session_hours * 3600,
+        max_age=min(settings.session_hours, settings.session_max_hours) * 3600,
         httponly=True,
         samesite="lax",
         secure=settings.https_only,
@@ -65,12 +65,28 @@ def _set_session_cookie(response: Response, request: Request, session_id: str) -
     )
 
 
+def _life_text(hours: int) -> str:
+    """A session's longest life in the words a person reads: "7 days", "36 hours"."""
+    if hours >= 24 and hours % 24 == 0:
+        days = hours // 24
+        return f"{days} day{'s' if days != 1 else ''}"
+    return f"{hours} hour{'s' if hours != 1 else ''}"
+
+
 @router.get("/login", response_class=HTMLResponse)
-def login_form(request: Request, next: str = "/") -> Response:
+def login_form(request: Request, next: str = "/", reason: str = "") -> Response:
     # Already signed in: no reason to show the form again.
     if current_user(request) is not None:
         return redirect(safe_next(next))
-    return templates.TemplateResponse(request, "login.html", {"next_url": safe_next(next)})
+    context: dict[str, object] = {"next_url": safe_next(next)}
+    # Only this one fixed reason is known, so a made-up address shows nothing else.
+    if reason == "too_old" or getattr(request.state, "session_too_old", False):
+        context["notice"] = (
+            f"You were signed out because a sign-in lasts at most "
+            f"{_life_text(request.app.state.settings.session_max_hours)}, "
+            "however much it is used. Sign in again to carry on."
+        )
+    return templates.TemplateResponse(request, "login.html", context)
 
 
 @router.post("/login", response_class=HTMLResponse)

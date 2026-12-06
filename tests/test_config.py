@@ -23,6 +23,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "NXRAY_ENABLE_HTTPS",
         "NXRAY_HTTPS_PORT",
         "NXRAY_SESSION_HOURS",
+        "NXRAY_SESSION_MAX_HOURS",
         "NXRAY_LOGIN_MAX_ATTEMPTS",
         "NXRAY_LOGIN_LOCKOUT_MINUTES",
         "NXRAY_LOG_LEVEL",
@@ -52,6 +53,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert settings.admin_user == "admin"
     assert settings.https_only is False
     assert settings.session_hours == 12
+    assert settings.session_max_hours == 168
     assert settings.login_max_attempts == 5
     assert settings.login_lockout_minutes == 15
     assert settings.log_level == "INFO"
@@ -105,6 +107,8 @@ def test_explicit_secret_key_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     [
         ("NXRAY_SESSION_HOURS", "twelve"),
         ("NXRAY_SESSION_HOURS", "0"),
+        ("NXRAY_SESSION_MAX_HOURS", "0"),
+        ("NXRAY_SESSION_MAX_HOURS", "9000"),
         ("NXRAY_LOGIN_MAX_ATTEMPTS", "1000"),
         ("NXRAY_HTTPS", "maybe"),
         ("NXRAY_LOG_LEVEL", "LOUD"),

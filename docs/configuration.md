@@ -43,6 +43,7 @@ message naming the setting; see the log.
 | `NXRAY_SFLOW_KEEP_DAYS` | `7` | How many days of measured sFlow traffic are kept, 1 to 90. Each minute keeps every VLAN and the 100 busiest devices each way. |
 | `NXRAY_DEV_BUILD` | empty | Set by `docker-compose.dev.yml` when the image is built from a clone, never by hand. An image built from source is not compared with the published one. |
 | `NXRAY_SESSION_HOURS` | `12` | How long a session lasts without use, 1 to 720 hours. |
+| `NXRAY_SESSION_MAX_HOURS` | `168` | The longest a session lasts however much it is used, 1 to 8760 hours (`168` is 7 days). When it is reached, the next click goes to the sign-in page, which says why, and the person signs in again. Sessions already open when this is first set count from the time they were signed in. |
 | `NXRAY_LOGIN_MAX_ATTEMPTS` | `5` | Failed sign-ins from one address before it is blocked, 1 to 100. |
 | `NXRAY_LOGIN_LOCKOUT_MINUTES` | `15` | How long that block lasts, and the window failures are counted in, 1 to 1440 minutes. |
 | `NXRAY_DATA_DIR` | `/data` | Where the database, session key and certificate live inside the container. Normally left alone; change the volume in the compose file instead. On the switch the install sets it to `/bootflash/nxray-switch/data`. |

@@ -62,6 +62,8 @@ class Settings:
     login_max_attempts: int
     login_lockout_minutes: int
     log_level: str
+    # The longest a sign-in lives however much it is used (security.get_session_user).
+    session_max_hours: int = 168
     # Built-in HTTPS (docker/entrypoint.sh starts nginx in front of the app).
     enable_https: bool = False
     # The port browsers reach HTTPS on: the left number of the 8443 mapping in
@@ -210,6 +212,7 @@ def load_settings() -> Settings:
         secret_key=_load_or_create_secret_key(data_dir),
         https_only=env_bool("NXRAY_HTTPS", enable_https),
         session_hours=_env_int("NXRAY_SESSION_HOURS", 12, 1, 720),
+        session_max_hours=_env_int("NXRAY_SESSION_MAX_HOURS", 168, 1, 8760),
         login_max_attempts=_env_int("NXRAY_LOGIN_MAX_ATTEMPTS", 5, 1, 100),
         login_lockout_minutes=_env_int("NXRAY_LOGIN_LOCKOUT_MINUTES", 15, 1, 1440),
         log_level=log_level,
