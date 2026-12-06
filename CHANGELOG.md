@@ -101,6 +101,19 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **The package built for the switch is built and checked as carefully as the Docker image
+  (#133).** Its nginx libraries were copied from a Debian image that was never upgraded, so the
+  switch ran OpenSSL 3.5.9 where the image had 3.5.10; the build now runs the image's
+  `apt-get upgrade` first. The standalone Python it carries is refused unless it matches a
+  pinned SHA-256, and the libraries come from `switch/requirements.txt`, exact versions with the
+  checksum of each file (made for the switch's older C library), so two builds of one version
+  carry the same libraries and a changed download stops the build. pip is left out of the
+  package after the install, as in the image. CI now scans the package's Python and libraries
+  and nginx's Debian packages with Trivy (high and critical, same exceptions as the image), and
+  Dependabot watches `switch/Dockerfile.package`, which it skipped, so its base images follow the
+  image's. A weekly check opens an issue when the pinned Python or the library list is behind.
+  Built and scanned in containers; the weekly check and Dependabot's new entry have not run yet.
+
 - **On the switch install, the switch admin login typed to restart the switch was never checked.**
   The switch's own command line, which an NXray on the switch uses instead of SSH, never asks for
   a login, so **Config > Restart the switch** restarted the switch for any username and password

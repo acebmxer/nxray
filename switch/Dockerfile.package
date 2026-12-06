@@ -7,12 +7,13 @@
 # old C library (switch/build-python.py), and nginx comes with the C library it was built for.
 
 FROM python:3.13-slim AS python
-COPY pyproject.toml switch/build-python.py /build/
-RUN python /build/build-python.py /build/pyproject.toml /out
+COPY switch/requirements.txt switch/build-python.py /build/
+RUN python /build/build-python.py /build/requirements.txt /out
 
-# The same nginx the container image carries (Dockerfile: python:3.15-slim, Debian's nginx).
+# The same nginx the container image carries (Dockerfile: python:3.15-slim, Debian's nginx),
+# with the same security upgrade first, so the libraries copied below are the patched ones.
 FROM python:3.15-slim AS nginx
-RUN apt-get update && apt-get install -y --no-install-recommends nginx \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends nginx \
     && mkdir -p /out/sbin /out/lib /out/etc \
     && cp /usr/sbin/nginx /out/sbin/ \
     && ldd /usr/sbin/nginx | awk '/=>/ { print $3 }' | while read -r f; do cp -L "$f" /out/lib/; done \

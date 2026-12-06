@@ -214,3 +214,36 @@ jobs:
           done
           (cd switch/out && sha256sum -c nxray-switch.tgz.sha256)
 
+      # The same scan as the image's, with the same exceptions, on what the package carries:
+      # the library wheels and the standalone Python.
+      - name: Unpack the package for the scan
+        run: mkdir switch/out/scan && tar -xzf switch/out/nxray-switch.tgz -C switch/out/scan
+
+      - name: Scan the package's Python and libraries
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: rootfs
+          scan-ref: switch/out/scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+
+      # nginx's libraries are copied out of this stage of switch/Dockerfile.package, so its
+      # Debian packages are what the switch runs. Only those are scanned: the stage's own
+      # Python tools are not in the package.
+      - name: Build the nginx stage
+        run: docker build -f switch/Dockerfile.package --target nginx -t nxray-switch-nginx:ci .
+
+      - name: Scan the Debian packages nginx's libraries come from
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: nxray-switch-nginx:ci
+          vuln-type: os
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+

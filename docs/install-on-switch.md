@@ -357,10 +357,15 @@ version of your own), on a PC with Docker or Podman and internet access:
 (`CONTAINER_ENGINE=podman` for Podman.) Nothing is installed on the PC: the
 work happens in containers, and the result is `switch/out/nxray-switch.tgz`
 with its checksum and the tool. The package carries NXray's own Python
-(python-build-standalone 3.15.2, with the libraries installed as wheels the
-switch's older C library accepts) and its own nginx 1.26 for HTTPS, because the
-switch has Python 3.4, glibc 2.22 and an nginx 1.7 that belongs to NX-API and
-is left alone.
+(python-build-standalone 3.15.2, checked against its published checksum, with
+the libraries installed as wheels the switch's older C library accepts) and its
+own nginx 1.26 for HTTPS, because the switch has Python 3.4, glibc 2.22 and an
+nginx 1.7 that belongs to NX-API and is left alone. The libraries are the exact
+versions listed, with their checksums, in `switch/requirements.txt`, so two
+builds of one version carry the same libraries; nginx's libraries get the same
+Debian security upgrade as the container image. Each build in CI is scanned for
+known vulnerabilities (high and critical) before it counts as good, and a weekly
+check opens an issue when the pinned Python or libraries are behind.
 
 ## Way 3: Docker on the switch
 
