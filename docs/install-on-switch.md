@@ -46,6 +46,16 @@ Read this before you start, especially on a switch other people depend on.
   NXray replaces any collector already set. The install notes an existing one.
 - **NXray runs as `admin`, not root.** The switch's bash user `admin` runs the
   program; only the install tool itself runs as root.
+- **Admin steps use the switch's own command line, not SSH.** The switch refuses
+  a password SSH sign-in from itself, so NXray on the switch types the lines that
+  need the admin login (turning on port changes, updating the port list, the
+  Switch admin and Config steps that need it, switch accounts, file copies, a
+  pasted CA certificate and restarting the switch) into the switch's command
+  line directly, as the `admin` user it runs as. It does this only for the
+  switch whose address is the switch NXray runs on (`127.0.0.1` or its own
+  address); another switch added to this NXray is still reached over SSH. The
+  admin password you type on those pages is not used on this route (the pages
+  are for NXray's admin role, and NXray itself runs as the switch's `admin`).
 
 ## Requirements
 
@@ -352,10 +362,14 @@ Tried on a real Nexus N9K-C92160YC-X, NX-OS 9.3(16), in production: `plan`,
 `install` (with a throwaway VLAN, address and start rule, from a package copied
 to the switch), start, stop, update, `undo`, and a configuration identical to
 the one before afterwards; NXray on the switch answering on its own address with
-HTTPS; a real reload with the by-hand version of the start rule.
+HTTPS; a real reload with the by-hand version of the start rule; the admin steps
+through the switch's own command line (configuration lines in one session with a
+throwaway VLAN, a refused line, a pasted CA certificate on a throwaway trust
+point, a file written to and read from bootflash, a command's output).
 
 Not tried: a factory-default switch; other models or NX-OS releases; the
 download from GitHub (a release with the package files is needed first); a
 reload after an install made by the tool; the password prompt; the NXray page
-against a real switch; Docker on the switch started by a script (it ended in a kernel
+against a real switch; the Switch page's Turn on button and a restart from the
+Config page on the switch itself; Docker on the switch started by a script (it ended in a kernel
 panic and a restart of the switch).

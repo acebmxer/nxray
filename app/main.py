@@ -104,6 +104,7 @@ from app.routes import (
 from app.security import current_user, purge_expired_sessions, purge_old_login_attempts
 from app.sflow import SflowCollector, start_collector
 from app.switch_jobs import Jobs
+from app.switch_local import open_local_session, open_local_shell
 from app.update import finish_pending_update, start_background_checker, switch_update_log
 from app.users import bootstrap_admin
 
@@ -211,9 +212,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # only with NXRAY_SFLOW_PORT set.
     app.state.sflow_collector = SflowCollector()
     # ...and a pretend SSH shell opener here (app/switch_ssh.py), and a pretend SSH
-    # session opener for the switch file pages' commands and copies.
-    app.state.ssh_opener = None
-    app.state.ssh_session_opener = None
+    # session opener for the switch file pages' commands and copies. An NXray on the switch
+    # uses the switch's own command line for the switch it runs on: the switch refuses an SSH
+    # password sign-in from itself (app/switch_local.py).
+    app.state.ssh_opener = open_local_shell if app.state.settings.on_switch else None
+    app.state.ssh_session_opener = open_local_session if app.state.settings.on_switch else None
     # The switch file pages' slow work (app/switch_jobs.py); tests run it at once.
     app.state.jobs = Jobs()
     # ...and an httpx.MockTransport for webhooks here (app/alerts.py), and set

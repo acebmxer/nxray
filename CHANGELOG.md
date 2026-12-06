@@ -87,6 +87,21 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **An NXray on the switch could not turn on port changes or do any other step that needs the
+  admin login (#129).** Those steps type configuration lines into the switch over SSH, and the
+  switch refuses a password SSH sign-in from itself, so **Turn on** on the Switch page stopped
+  at "The switch refused the admin username or password over SSH" with the right password.
+  An NXray that runs on the switch now types those lines into the switch's own command line
+  instead, as the `admin` user it runs as, for the switch whose address is the one it runs on
+  (`127.0.0.1` or its own address). That covers turning on port changes and the role upgrade at
+  start, the Config page's restart, a pasted CA certificate, and the file copies, install
+  checks and `show tech-support` of the Files and Software pages; the password typed on those
+  pages is not used on this route. Another switch added to the same NXray is still reached
+  over SSH. Tried on one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)) with a throwaway VLAN, a
+  throwaway trust point with a pasted certificate, and a test file on bootflash, all removed
+  afterwards; not tried: the Switch page's button itself, which would rewrite the role other
+  installs use, and a real restart.
+
 - **An NTP server added by name was dropped by the switch even with a DNS server set (#118).**
   On the Nexus 9300 here the name resolves, the line is taken and the switch then removes it,
   also with the DNS server set inside the management VRF and with **Preferred** ticked. After

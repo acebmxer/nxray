@@ -28,7 +28,7 @@ import contextlib
 import re
 import time
 from collections.abc import Callable, Iterator
-from typing import BinaryIO, Protocol
+from typing import Any, BinaryIO, Protocol
 
 import paramiko
 
@@ -39,7 +39,7 @@ _PROMPT = re.compile(r"(?:^|[\r\n])[A-Za-z0-9._-]+(?:\([A-Za-z0-9._-]+\))?# ?$")
 _ERROR_STARTS = ("%", "ERROR", "Error", "Syntax error", "Invalid")
 
 # A pseudo-terminal this wide never wraps a command line NXray sends.
-_TERMINAL_WIDTH = 511
+TERMINAL_WIDTH = 511
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -90,13 +90,18 @@ class _AcceptHostKey(paramiko.MissingHostKeyPolicy):
         return None
 
 
-class ParamikoShell:
-    """An interactive NX-OS shell over a paramiko SSH connection."""
+class ChannelShell:
+    """An interactive NX-OS command line over a byte channel: anything with ``recv``,
+    ``sendall``, ``settimeout`` and ``close`` as paramiko's channel has. ``ParamikoShell`` is
+    one over SSH; ``app/switch_local.py`` gives one over a pseudo-terminal on the switch itself."""
 
-    def __init__(self, client: paramiko.SSHClient, timeout: float) -> None:
-        self._client = client
+    # What the two messages below call the way in, for the person reading them.
+    _way = " over SSH"
+    _session = "SSH session"
+
+    def __init__(self, channel: Any, timeout: float) -> None:
         self._timeout = timeout
-        self._channel = client.invoke_shell(term="vt100", width=_TERMINAL_WIDTH, height=200)
+        self._channel = channel
         self._channel.settimeout(timeout)
         self._read_until_prompt()
         self.run("terminal length 0")
@@ -109,16 +114,16 @@ class ParamikoShell:
                 return received
             if time.monotonic() > deadline:
                 raise SshUnreachable(
-                    f"the switch stopped answering over SSH within {self._timeout:g} seconds"
+                    f"the switch stopped answering{self._way} within {self._timeout:g} seconds"
                 )
             try:
                 chunk = self._channel.recv(65536)
             except TimeoutError as exc:
                 raise SshUnreachable(
-                    f"the switch stopped answering over SSH within {self._timeout:g} seconds"
+                    f"the switch stopped answering{self._way} within {self._timeout:g} seconds"
                 ) from exc
             if not chunk:
-                raise SshUnreachable("the switch closed the SSH session")
+                raise SshUnreachable(f"the switch closed the {self._session}")
             received += _ANSI.sub("", chunk.decode("utf-8", errors="replace"))
 
     def run(self, line: str) -> str:
@@ -139,8 +144,21 @@ class ParamikoShell:
             self._channel.sendall((line + "\n").encode())
 
     def close(self) -> None:
+        self._channel.close()
+
+
+class ParamikoShell(ChannelShell):
+    """An interactive NX-OS shell over a paramiko SSH connection."""
+
+    def __init__(self, client: paramiko.SSHClient, timeout: float) -> None:
+        self._client = client
+        super().__init__(
+            client.invoke_shell(term="vt100", width=TERMINAL_WIDTH, height=200), timeout
+        )
+
+    def close(self) -> None:
         try:
-            self._channel.close()
+            super().close()
         finally:
             self._client.close()
 
