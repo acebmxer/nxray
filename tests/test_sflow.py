@@ -62,7 +62,14 @@ from app.sflow import (
     vlan_cards,
 )
 from app.sflow_ports import parse_port_vlans
-from app.sflow_switch import SflowConfig, parse_sflow_text, plan_sflow, sflow_form
+from app.sflow_switch import (
+    SflowConfig,
+    load_sflow_config,
+    management_address,
+    parse_sflow_text,
+    plan_sflow,
+    sflow_form,
+)
 from app.switch_connection import delete_connection
 from tests.conftest import load_fixture
 from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
@@ -761,6 +768,120 @@ def test_the_form_starts_from_the_switch_or_from_guesses() -> None:
     assert whole["scope"] == "all" and whole["ports"] == ""
 
 
+# NXray on the switch: its own address is the VLAN address, mgmt0 is the one the samples leave from.
+VLAN_ADDRESS = "192.0.2.20"
+MGMT_ADDRESS = "192.0.2.21"
+ON_SWITCH = {"collector": VLAN_ADDRESS, "agent": VLAN_ADDRESS, "port": 6343, "on_switch": True}
+
+
+def _sending_to(collector: str, vrf: str, agent: str) -> SflowConfig:
+    return SflowConfig(
+        feature_on=True,
+        sampling_rate=4096,
+        collector=collector,
+        collector_vrf=vrf,
+        collector_port=6343,
+        agent=agent,
+        data_sources=("Ethernet1/1",),
+        management_address=MGMT_ADDRESS,
+    )
+
+
+def test_mgmt0s_address_is_read_from_show_ip_interface() -> None:
+    assert management_address(load_fixture("show_ip_interface_vrf_all")) == "192.0.2.10"
+    assert management_address({}) == ""
+
+
+@pytest.mark.parametrize(
+    "collector, vrf, agent",
+    [
+        (VLAN_ADDRESS, "default", VLAN_ADDRESS),  # to itself in VRF default: never arrives
+        (MGMT_ADDRESS, "management", MGMT_ADDRESS),  # to mgmt0's own address: never arrives
+        (VLAN_ADDRESS, "management", VLAN_ADDRESS),  # arrives, but from mgmt0, not the agent
+    ],
+)
+def test_on_the_switch_the_form_shows_the_setup_that_reaches_nxray(
+    collector: str, vrf: str, agent: str
+) -> None:
+    form = sflow_form(_sending_to(collector, vrf, agent), front=["Ethernet1/1"], **ON_SWITCH)
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        VLAN_ADDRESS,
+        "management",
+        MGMT_ADDRESS,
+    )
+    assert form["collector_port"] == "6343" and form["sampling_rate"] == "4096"
+    fresh = sflow_form(SflowConfig(feature_on=False, management_address=MGMT_ADDRESS), **ON_SWITCH)
+    assert (fresh["collector"], fresh["vrf"], fresh["agent"]) == (
+        VLAN_ADDRESS,
+        "management",
+        MGMT_ADDRESS,
+    )
+
+
+def test_on_the_switch_a_collector_on_another_machine_is_left_alone() -> None:
+    elsewhere = _sending_to("192.0.2.77", "default", VLAN_ADDRESS)
+    form = sflow_form(elsewhere, **ON_SWITCH)
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        "192.0.2.77",
+        "default",
+        VLAN_ADDRESS,
+    )
+
+
+def test_off_the_switch_the_form_is_as_before() -> None:
+    current = _sending_to(VLAN_ADDRESS, "default", VLAN_ADDRESS)
+    form = sflow_form(current, **{**ON_SWITCH, "on_switch": False})
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        VLAN_ADDRESS,
+        "default",
+        VLAN_ADDRESS,
+    )
+    # An install on the switch that could not read mgmt0 keeps what the switch has, too.
+    unknown = dataclasses.replace(current, management_address="")
+    assert sflow_form(unknown, **ON_SWITCH)["vrf"] == "default"
+
+
+def test_the_switch_that_sent_to_itself_has_a_change_to_make() -> None:
+    current = _sending_to(VLAN_ADDRESS, "default", VLAN_ADDRESS)
+    form = sflow_form(current, front=["Ethernet1/1"], **ON_SWITCH)
+    form["scope"] = "list"
+    form["ports"] = "Ethernet1/1"
+    plan = plan_sflow(
+        current,
+        _front(),
+        form,
+        own_addresses=(VLAN_ADDRESS, MGMT_ADDRESS),
+    )
+    assert not plan.empty
+    assert (plan.collector, plan.vrf, plan.agent) == (VLAN_ADDRESS, "management", MGMT_ADDRESS)
+    done = _sending_to(VLAN_ADDRESS, "management", MGMT_ADDRESS)
+    assert plan_sflow(done, _front(), form, own_addresses=(VLAN_ADDRESS, MGMT_ADDRESS)).empty
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        ({"vrf": "default"}, "does not send sFlow to an address of its own"),
+        ({"collector": MGMT_ADDRESS}, "management port, which NXray does not listen on"),
+        ({"agent": VLAN_ADDRESS}, f"Set the agent address to {MGMT_ADDRESS}"),
+    ],
+)
+def test_on_the_switch_a_setup_that_cannot_reach_nxray_is_refused(change: dict, words: str) -> None:
+    form = {
+        **FORM,
+        "collector": VLAN_ADDRESS,
+        "vrf": "management",
+        "agent": MGMT_ADDRESS,
+        **change,
+    }
+    current = SflowConfig(feature_on=False, management_address=MGMT_ADDRESS)
+    own = (VLAN_ADDRESS, MGMT_ADDRESS)
+    with pytest.raises(ValueError, match=words):
+        plan_sflow(current, _front(), form, own_addresses=own)
+    # Off the switch the same form is sent as it stands.
+    assert not plan_sflow(current, _front(), form).empty
+
+
 # ---- the Traffic page ---------------------------------------------------------
 
 
@@ -926,6 +1047,39 @@ def test_a_settings_file_that_cannot_be_written_is_said(
     done = _text(_setup(logged_in, confirm=True).text)
     assert "NXray now listens on UDP port 6343, but could not keep that" in done
     assert "Permission denied" in done and "NXRAY_SFLOW_PORT=6343" in done
+
+
+def _form_values(html: str) -> dict[str, str]:
+    return dict(re.findall(r'<input id="(\w+)" name="\w+" type="text" value="([^"]*)"', html))
+
+
+def test_the_page_on_the_switch_sets_sflow_up_through_the_management_port(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict, monkeypatch
+) -> None:
+    real = load_sflow_config
+
+    def with_mgmt0(client, *, management=False):
+        assert management, "an NXray on the switch reads mgmt0's address"
+        return dataclasses.replace(real(client, management=True), management_address="192.0.2.99")
+
+    monkeypatch.setattr("app.routes.traffic.load_sflow_config", with_mgmt0)
+    values = _form_values(logged_in.get("/traffic").text)
+    assert (values["collector"], values["vrf"], values["agent"]) == (
+        AGENT,  # the address the switch is reached at, which is where NXray runs
+        "management",
+        "192.0.2.99",
+    )
+    wrong = _setup(logged_in, confirm=True, collector=AGENT, vrf="default", agent=AGENT)
+    assert wrong.status_code == 400
+    assert "does not send sFlow to an address of its own" in _text(wrong.text)
+    assert _config_requests(enabled) == []
+
+    right = _setup(logged_in, confirm=True, collector=AGENT, vrf="management", agent="192.0.2.99")
+    assert right.status_code == 200, _text(right.text)
+    assert enabled.sflow["collector"] == AGENT and enabled.sflow["vrf"] == "management"
+    assert enabled.sflow["agent"] == "192.0.2.99"
+    text = _text(logged_in.get("/traffic").text)
+    assert "samples leave through the management port" in text
 
 
 def test_the_port_is_kept_in_the_settings_file(tmp_path) -> None:

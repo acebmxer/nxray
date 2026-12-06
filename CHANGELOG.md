@@ -101,6 +101,24 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **On the switch install, sFlow never reached NXray, and the page said it was already set up
+  (#132).** A switch does not deliver sFlow to an address it has itself: with the collector set to
+  the switch's own address in VRF default the switch counted the datagrams as sent, and none
+  arrived (tried with the VLAN address, another VLAN address and 127.0.0.1 in VRF default, and
+  the management port's address and 127.0.0.1 in VRF management). What does arrive is the setup
+  where the collector is the address NXray is opened at, reached in VRF **management**: the
+  samples leave through the management port and come back in over the network, from the
+  management port's address, so that address also has to be the **agent address** or NXray
+  ignores the samples. On an NXray that runs on the switch, **Send sFlow to NXray** now fills the
+  form with that setup (the management port's address is read from the switch), also when the
+  switch already sends to itself, so the page offers the change instead of "Nothing to change".
+  A setup that cannot arrive (the switch's own address in a VRF other than management, the
+  management port's address as the collector, or another agent address) is refused with the
+  reason. A collector on another machine is left as it is. The hints under the form say why. The
+  management port has to be on the same network as the switch's address. NXray on another
+  machine is unchanged. Tried on one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)): the setup
+  made from the Traffic page filled the VLAN and device charts.
+
 - **An NXray on the switch did not listen for sFlow, and the Traffic page told it to do Docker
   steps (#131).** On the Python install on the Nexus switch, **Send sFlow to NXray** set the
   switch up but NXray's collector stayed **Off**, and the page, the hint under **UDP port** and the

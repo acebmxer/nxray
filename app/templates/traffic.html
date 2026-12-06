@@ -14,10 +14,18 @@
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <label for="collector">NXray's address, as the switch reaches it</label>
     <input id="collector" name="collector" type="text" value="{{ form.collector }}" inputmode="decimal" spellcheck="false" required>
+    {% if on_switch %}
+    <p class="hint">The address NXray is opened at on the switch (the one on its VLAN interface, not the management port's).</p>
+    {% else %}
     <p class="hint">An IPv4 address of the machine NXray runs on. Filled in from the address your browser used, which is often right.</p>
+    {% endif %}
     <label for="vrf">VRF the switch reaches it in</label>
     <input id="vrf" name="vrf" type="text" value="{{ form.vrf }}" spellcheck="false">
+    {% if on_switch %}
+    <p class="hint"><code>management</code>: a switch does not send sFlow to an address of its own, so the samples leave through the management port (mgmt0) and come back in over your network. The management port and the switch's address must be on the same network.</p>
+    {% else %}
     <p class="hint"><code>management</code> when NXray is on the same network as the switch's management port (mgmt0), <code>default</code> when it is reached through the front ports.</p>
+    {% endif %}
     <label for="collector_port">UDP port</label>
     <input id="collector_port" name="collector_port" type="text" inputmode="numeric" value="{{ form.collector_port }}">
     {% if on_switch %}
@@ -27,7 +35,11 @@
     {% endif %}
     <label for="agent">The switch's agent address</label>
     <input id="agent" name="agent" type="text" value="{{ form.agent }}" inputmode="decimal" spellcheck="false" required>
+    {% if on_switch %}
+    <p class="hint">The management port's address: the samples leave from it, and NXray ignores samples from any other address.</p>
+    {% else %}
     <p class="hint">One of the switch's own IPv4 addresses; every datagram carries it, and NXray uses it to tell which switch sent it. Its management address is the usual choice.</p>
+    {% endif %}
     <label for="sampling_rate">Sample one frame in</label>
     <select id="sampling_rate" name="sampling_rate">
       {% for rate in rates %}<option value="{{ rate }}" {% if form.sampling_rate == rate|string %}selected{% endif %}>{{ rate }}{% if loop.first %} (the switch's default){% endif %}</option>{% endfor %}

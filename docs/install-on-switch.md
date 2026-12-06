@@ -56,6 +56,11 @@ Read this before you start, especially on a switch other people depend on.
 - **One sFlow collector.** The Traffic page's sFlow listener (`--sflow`) works
   on the switch, but a switch takes one sFlow collector, so pointing it at
   NXray replaces any collector already set. The install notes an existing one.
+  A switch does not deliver sFlow to an address it has itself, so **Send sFlow
+  to NXray** on the Traffic page sends it out of the management port (VRF
+  management) and back in over the network to NXray's address, with the
+  management port's address as the agent address; it fills this in. The
+  management port must be on the same network as the switch's address.
 - **NXray runs as `admin`, not root.** The switch's bash user `admin` runs the
   program; only the install tool itself runs as root.
 - **Admin steps use the switch's own command line, not SSH.** The switch refuses

@@ -1274,10 +1274,11 @@ seconds up to it, as `RecentVlans(since, series)`.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `load_sflow_config` | `(client) -> SflowConfig` | `show feature` and `show port-channel summary`, then `show sflow` as text while the feature is on | `routes/traffic._read` | v0.2.0 |
+| `load_sflow_config` | `(client, *, management=False) -> SflowConfig` | `show feature` and `show port-channel summary`, then `show sflow` as text while the feature is on; with `management` also mgmt0's address from `show ip interface vrf all` (an NXray on the switch) | `routes/traffic._read` | v0.2.0 |
+| `management_address` | `(body) -> str` | mgmt0's IPv4 address from `show ip interface vrf all`, "" when it has none | `load_sflow_config` | v0.4.0 |
 | `parse_sflow_text` | `(text, port_channels=()) -> SflowConfig` | `show sflow`'s sampling rate, collector and VRF, port, agent and sampled ports and port-channels (ranges expanded); 0.0.0.0 reads as not set | `load_sflow_config` | v0.2.0 |
-| `plan_sflow` | `(current, ports, form) -> SflowPlan` | Checks the setup form (addresses, VRF, port, rate, which ports) and keeps only what changes, with the confirm page's lines and warnings; a port in a port-channel is sampled through its port-channel | `routes/traffic.traffic_sflow_setup` | v0.2.0 |
-| `sflow_form` | `(current, *, collector, agent, port, front=()) -> dict` | The setup form filled with what the switch has, else with NXray's guesses; every front port sampled reads as "every front port" | `routes/traffic._render` | v0.2.0 |
+| `plan_sflow` | `(current, ports, form, *, own_addresses=()) -> SflowPlan` | Checks the setup form (addresses, VRF, port, rate, which ports) and keeps only what changes, with the confirm page's lines and warnings; a port in a port-channel is sampled through its port-channel; with `own_addresses` (an NXray on the switch) refuses a collector the switch cannot deliver to, with the reason | `routes/traffic.traffic_sflow_setup` | v0.2.0 |
+| `sflow_form` | `(current, *, collector, agent, port, front=(), on_switch=False) -> dict` | The setup form filled with what the switch has, else with NXray's guesses; every front port sampled reads as "every front port"; on the switch install a switch sending to itself (or nowhere) gets VRF management and mgmt0's address as agent | `routes/traffic._render` | v0.2.0 |
 
 ## `app/charts.py` — SVG line charts
 

@@ -128,8 +128,14 @@ def _read(
         status = ConnectionStatus(False, problem) if problem else None
         return connection, None, status, None, None, None
 
+    on_switch = request.app.state.settings.on_switch
+
     def reader(client: NxapiClient) -> tuple[SflowConfig, list[Port], NeighborView | None]:
-        return load_sflow_config(client), load_ports(client), try_load_neighbors(client)
+        return (
+            load_sflow_config(client, management=on_switch),
+            load_ports(client),
+            try_load_neighbors(client),
+        )
 
     status, found = read_switch(target, reader, transport=request.app.state.nxapi_transport)
     config, ports, neighbors = found if found else (None, None, None)
@@ -170,10 +176,13 @@ def _render(
     if form is None and connection is not None:
         form = sflow_form(
             config,
-            collector=_ipv4(request.url.hostname),
+            # On the switch, NXray's address is the one the switch reaches NX-API at.
+            collector=(_ipv4(connection.host) if settings.on_switch else "")
+            or _ipv4(request.url.hostname),
             agent=_ipv4(connection.sflow_agent) or _ipv4(connection.host),
             port=settings.sflow_port,
             front=[port.name for port in ports or []],
+            on_switch=settings.on_switch,
         )
     vlan_total = sum(top.bits_per_second for top in vlans) or 1
     return templates.TemplateResponse(
@@ -300,7 +309,15 @@ def traffic_sflow_setup(
     if not connection.traffic_changes_enabled:
         return fail(CHANGES_OFF)
     try:
-        plan = plan_sflow(config, front, form)
+        own = (_ipv4(connection.host), config.management_address)
+        plan = plan_sflow(
+            config,
+            front,
+            form,
+            own_addresses=tuple(address for address in own if address)
+            if request.app.state.settings.on_switch
+            else (),
+        )
     except ValueError as exc:
         return fail(str(exc))
     if plan.empty:

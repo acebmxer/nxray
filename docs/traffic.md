@@ -161,9 +161,19 @@ trunks and ports with several devices included**, on the **Traffic** page
      usually its management address (filled in from the address NXray uses
      for NX-API). Every datagram carries it, and NXray uses it to tell which
      of its switches sent it;
-   - For NXray running on the switch itself, the address is the one the
-     install gave the VLAN interface and the VRF is `default`. (Pointing the
-     switch at an NXray on the switch has not been tried.)
+   - **For NXray running on the switch itself** the form is filled in
+     differently, because a switch does not deliver sFlow to an address it has
+     itself (tried with the VLAN address in VRF default and management, a
+     second VLAN address, 127.0.0.1 and the management port's address: the
+     switch counted the datagrams as sent, and none arrived). The samples have
+     to leave through the management port and come back in over your network:
+     the address is the one NXray is opened at (the VLAN interface's, not the
+     management port's), the VRF is `management`, and the agent address is the
+     management port's address (read from the switch), because that is the
+     address the samples come from and NXray drops samples from any other
+     one. The management port and the switch's address must be on the same
+     network. NXray refuses the combinations that cannot arrive and says
+     why. A collector on another machine is left as the switch has it.
    - **Sample one frame in** 4096 (the switch's default), 8192, 16384, 32768
      or 65536;
    - **Ports to sample**: every front port, those up now, or a list such as
