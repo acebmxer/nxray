@@ -11,6 +11,15 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Running NXray on the switch itself, written up (#125).** NXray needed a second machine
+  (a Docker host or VM) to reach the switch. A new page, [Running NXray on the switch
+  itself](docs/install-on-switch.md), describes the three ways to run it (Docker on another
+  machine as before, Docker on the switch, or Python with no Docker on the switch), and the
+  steps for the last two on a factory-default switch and on a switch already in production:
+  building the package, the address and NX-API setting the switch needs, starting NXray after
+  a reload, updating and taking it off. The steps are done by hand; a packaged install and a
+  page for it are still to be built (#125 stays open).
+
 - **A time zone for the times NXray shows (#110).** Every time was in UTC with no way to
   change it, so graph labels, the activity log and alert times were hours off for anyone not on
   UTC. **Settings** now has a **Time zone** card: an admin picks a zone from the list and the

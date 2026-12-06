@@ -6,6 +6,10 @@ NXray runs as one Docker container. The image is published to GitHub
 Container Registry, so two files are the whole deployment: there is nothing
 to clone and nothing to build.
 
+This page sets NXray up on a machine of your own. NXray can also run on the
+Nexus switch itself, in Docker or as a program with no Docker: see
+[Running NXray on the switch itself](install-on-switch.md).
+
 ## Requirements
 
 - Linux with Docker Engine and the Compose plugin, Compose 2.30 or newer

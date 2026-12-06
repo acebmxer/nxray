@@ -84,6 +84,7 @@ Taken against the test suite's pretend switch, with made-up devices.
 | Page | What it covers |
 | --- | --- |
 | [Installation](docs/installation.md) | Getting the container running |
+| [On the switch itself](docs/install-on-switch.md) | Running NXray on the Nexus switch: Docker on the switch or Python with no Docker, on a factory-default or a production switch |
 | [Configuration](docs/configuration.md) | Every setting, its default and what it does |
 | [Switch setup](docs/switch-setup.md) | What setup does on the switch, and how to undo it |
 | [Live figures](docs/live.md) | Pages that refresh themselves: the intervals, what it costs the switch, what Live measures |
