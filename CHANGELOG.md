@@ -41,8 +41,9 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   admin, stored admin login) shows whether it runs, its address and whether it starts after a
   reload, and starts, stops, restarts, updates and removes it. [Running NXray on the switch
   itself](docs/install-on-switch.md) covers the three ways (Docker on another machine as before,
-  Python on the switch, and Docker on the switch by hand, not recommended: a scripted try ended
-  in a kernel panic), a factory-default and a production switch, and the limits. Tried on one
+  Python on the switch, and Docker on the switch by hand, not recommended: the switch's Docker is
+  too old, the page is not reachable on the management address without a relay program, and a
+  scripted try ended in a kernel panic), a factory-default and a production switch, and the limits. Tried on one
   switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)); not on a factory-default one.
 
 - **A time zone for the times NXray shows (#110).** Every time was in UTC with no way to

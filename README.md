@@ -351,8 +351,8 @@ default: *(built)*.
     package built with each release; a daily check for new versions and an
     **Update now** button on its Settings page. *(built; Python on the switch
     tried on one switch, not on a factory-default one; the Settings page update
-    not yet tried with a newer release; Docker on the switch only by hand and
-    not recommended)*
+    not yet tried with a newer release; Docker on the switch only by hand, needing a relay
+    for the management address, and not recommended)*
 
 ## Contributing
 

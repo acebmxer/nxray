@@ -8,7 +8,7 @@ same in all three:
 | | Where it runs | How it is installed | Status |
 | --- | --- | --- | --- |
 | **1. Docker on another machine** | A Docker host or VM that reaches the switch | The published image, as in [Installation](installation.md) | The way NXray was designed; nothing on this page applies |
-| **2. Docker on the switch** | In a container on the Nexus switch | By hand, below | Run once by hand; **not recommended**: a try with a script ended in a kernel panic |
+| **2. Docker on the switch** | In a container on the Nexus switch | By hand, below | Run by hand and it worked, but the switch's Docker is too old, and the page is not reachable on the management address without a relay; **not recommended** |
 | **3. Python on the switch** | As a program on the Nexus switch, no Docker | `nxray-switch.sh`, below | Installed, started, updated and removed on a real switch; a reload was tried with the earlier by-hand steps |
 
 Way 3 has a package built for the switch with each release and an install tool
@@ -300,10 +300,24 @@ is left alone.
 
 ## Way 2: Docker on the switch
 
-**Not recommended.** It ran once by hand, and its pages loaded, but a try at
-packaging it into the install tool ended in a kernel panic and the switch
-restarted, so it is not part of the tool. Nothing starts it after a reload.
-If you try the steps below, do it only on a switch that may restart.
+**Not recommended.** It ran by hand and its pages loaded, but it needs more than
+way 3 does:
+
+- The switch's own Docker is too old to pull the image, so a current Docker is
+  added by hand (below).
+- The switch has two separate networks: the management network, where mgmt0 and
+  its address are, and the default network. NX-API answers on the switch only in
+  the default network, so the container has to run there (`--net=host`). A
+  container in the default network does not listen on the management address, so
+  the page is not reachable at the address people use. The only way found to
+  make it work was a relay program on the switch (two small Python scripts) that
+  joins the two networks. The relay is not part of the steps below, and nothing
+  starts it after a reload. Way 3 needs no relay.
+- A try at packaging it into the install tool (a script that mounts a 2 GB file
+  as Docker's store and starts Docker in its own mount namespace) ended in a
+  kernel panic and the switch restarted, so it is not part of the tool. Nothing
+  starts Docker after a reload either. If you try the steps below, do it only on
+  a switch that may restart.
 
 The switch's own Docker (1.13.1) cannot pull from ghcr.io (it answers "image
 not found"), so a current static Docker is unpacked into the memory disk; it
@@ -352,7 +366,8 @@ and then `run bash sudo service docker stop`):
 to `/bootflash/nxray.env`. Write the hash in it **without** quotes (a Docker
 `--env-file` takes the text as it is). The container uses the switch's own
 network (`--net=host`) in the default VRF, so NXray is on port 8080 of the
-address you gave the switch, and reaches NX-API at `127.0.0.1`. Connect it as
+address you gave the switch (not the management address, which needs a relay),
+and reaches NX-API at `127.0.0.1`. Connect it as
 in step 4 above. `/volatile` is emptied by a reload, so the steps from `mkdir`
 on have to be repeated by hand after one.
 
