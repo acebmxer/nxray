@@ -132,7 +132,13 @@ Taken against the test suite's pretend switch, with made-up devices.
 
    ```
    run bash curl -fL -o /bootflash/nxray-switch.sh https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh
+   run bash curl -fL -o /bootflash/nxray-switch.sh.sig https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh.sig
    ```
+
+   It runs as root, so check that the project's release build made it before
+   you run it: the three commands are in
+   [Running NXray on the switch](docs/install-on-switch.md#1-get-the-tool-and-the-package-onto-the-switch).
+   The tool then checks the package it downloads the same way.
 
 3. Look first. This changes nothing. It checks the switch and lists every
    change the install would make; any line that says `FAIL` names what to fix:

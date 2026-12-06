@@ -11,6 +11,20 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **The switch package and the install tool are signed by the release build (#134).** An update
+  on the switch runs as root and was checked only against a checksum published next to the
+  package, so anyone who could replace a release's files could replace the checksum too. The
+  release and beta workflows now sign `nxray-switch.tgz` and `nxray-switch.sh` (ECDSA P-256, with
+  the secret `NXRAY_RELEASE_SIGNING_KEY`; they stop when it is missing) and attach the `.sig`
+  files. The tool has the public key built in (also `switch/nxray-release.pub`, whose fingerprint
+  is in the docs) and refuses an install or update, from the command line or from **Update now**,
+  of a package it did not sign, before anything is stopped or replaced; the tool inside the package
+  is covered by that signature. A package given with `--package` needs its `.sig` beside it, or
+  `--allow-unsigned` for one you built yourself. The install steps now have you check the tool's
+  signature before the first run. An install made before this updates once with its old tool
+  (checksum only); that update brings the new tool. Tried with OpenSSL 1.0.2 on the switch (a
+  throwaway key, nothing installed); the first signed release has not been built yet.
+
 - **An NXray on the switch sees new versions and updates itself (#126).** An NXray that runs on
   the Nexus switch (Python on the switch) never learned that a newer release was out, and its
   Settings page told the reader to run `docker compose`, which does not exist there. Its

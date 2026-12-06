@@ -18,7 +18,9 @@
 #   --interface Vlan1      the VLAN interface that gets the address (default Vlan1)
 #   --address 10.0.0.252/24   the address NXray answers on (default VRF)
 #   --gateway 10.0.0.254   the default route in the default VRF; leave out if one exists
-#   --package FILE         a package already on the switch (python way)
+#   --package FILE         a package already on the switch (python way); its signature, FILE.sig,
+#                          must be beside it
+#   --allow-unsigned       use --package without a signature (a package you built yourself)
 #   --version X.Y.Z        the release to download (default: the newest release)
 #   --user NAME            NXray's sign-in name (default admin)
 #   --password-hash HASH   NXray's sign-in password as an Argon2 hash; asked for if left out
@@ -89,6 +91,7 @@ SFLOW=no
 YES=no
 SAVE=no
 DELDATA=no
+UNSIGNED=no
 while [ $# -gt 0 ]; do
     case "$1" in
     --http) HTTPS=no; shift; continue ;;
@@ -96,6 +99,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=yes; shift; continue ;;
     --save) SAVE=yes; shift; continue ;;
     --delete-data) DELDATA=yes; shift; continue ;;
+    --allow-unsigned) UNSIGNED=yes; shift; continue ;;
     --interface | --address | --gateway | --package | --version | --user | --password-hash)
         [ $# -ge 2 ] || die "$1 needs a value"
         case "$1" in
@@ -271,10 +275,15 @@ do_check() {
     command -v curl > /dev/null 2>&1 || info "curl is missing: the package cannot be downloaded here; copy it to the switch"
     if [ -n "$PKG_FILE" ]; then
         [ -f "$PKG_FILE" ] && ok "package $PKG_FILE found" || fail "package $PKG_FILE not found"
+        if [ "$UNSIGNED" = yes ]; then
+            warn "--allow-unsigned: the package's signature is not checked"
+        elif [ -f "$PKG_FILE" ] && [ ! -f "$PKG_FILE.sig" ]; then
+            fail "its signature $PKG_FILE.sig is not there (a package you built yourself needs --allow-unsigned)"
+        fi
     elif [ -f "$PKG" ]; then
         ok "package already on the switch"
     else
-        info "the package is downloaded from GitHub (${VER:-the newest release}) during install"
+        info "the package is downloaded from GitHub (${VER:-the newest release}) during install, and its signature is checked"
     fi
     say
     if [ "$FAILS" -gt 0 ]; then
@@ -359,12 +368,47 @@ fetch() {
     mv "$2.part" "$2"
 }
 
+# The public half of the key the release build signs the package and this tool with
+# (switch/sign-package.sh). Anything not signed by its private half is refused. The same key is in
+# switch/nxray-release.pub, and docs/install-on-switch.md gives its fingerprint.
+release_key() {
+    cat << 'KEY'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErOpSxVGGBJN7mI8M4tIR99BEuIbj
+ua5aT0h8B93rlpVBRZ4lVkpdYzkdRqjH7PXBaWRbBmfA0epi2Zyoa/yR1Q==
+-----END PUBLIC KEY-----
+KEY
+}
+
+verify_signature() {
+    # verify_signature FILE SIGNATURE: succeeds when the release key signed FILE.
+    command -v openssl > /dev/null 2>&1 || { say "openssl is missing, so the signature cannot be checked"; return 1; }
+    mkdir -p "$VOL"
+    keyfile=$(mktemp "$VOL/nxray-key.XXXXXX") || return 1
+    release_key > "$keyfile"
+    openssl dgst -sha256 -verify "$keyfile" -signature "$2" "$1" > /dev/null 2>&1
+    status=$?
+    rm -f "$keyfile"
+    return $status
+}
+
 get_package() {
-    # Puts the package to install at $1 (from --package, else a download).
+    # Puts the package to install at $1 (from --package, else a download), after checking that
+    # the release build signed it. A package that is not signed by the release key is removed.
     dest=$1
     if [ -n "$PKG_FILE" ]; then
         [ "$PKG_FILE" = "$dest" ] || cp "$PKG_FILE" "$dest" || return 1
-        return 0
+        if [ "$UNSIGNED" = yes ]; then
+            warn "the package's signature was not checked (--allow-unsigned)"
+            return 0
+        fi
+        if [ -f "$PKG_FILE.sig" ] && verify_signature "$dest" "$PKG_FILE.sig"; then
+            ok "signature is the release build's"
+            return 0
+        fi
+        [ "$PKG_FILE" = "$dest" ] || rm -f "$dest"
+        say "$PKG_FILE is not signed by the NXray release key (its signature is $PKG_FILE.sig); nothing was installed"
+        return 1
     fi
     command -v curl > /dev/null 2>&1 || { say "curl is missing; copy the package to the switch and use --package"; return 1; }
     v=$VER
@@ -383,6 +427,15 @@ get_package() {
     else
         rm -f "$dest" "$dest.sha256"
         say "could not download the checksum file; nothing was installed"
+        return 1
+    fi
+    # The checksum only shows the file arrived whole. The signature shows the release build made it.
+    if fetch "$url/nxray-switch.tgz.sig" "$dest.sig" && verify_signature "$dest" "$dest.sig"; then
+        rm -f "$dest.sig"
+        ok "signature is the release build's"
+    else
+        rm -f "$dest" "$dest.sig"
+        say "the download is not signed by the NXray release key (or its signature could not be downloaded); nothing was installed"
         return 1
     fi
 }
@@ -688,7 +741,8 @@ do_update() {
     [ -f "$PKG" ] && mv "$PKG" "$HOME_DIR/package-previous.tgz"
     mv "$PKG.new" "$PKG"
     rm -rf "$R"
-    # The tool itself comes with the package, so it stays in step with it.
+    # The tool itself comes with the package, which get_package found signed by the release build,
+    # so it stays in step with it.
     if tar -xzOf "$PKG" tool/nxray-switch.sh > "$TOOL.new" 2> /dev/null && [ -s "$TOOL.new" ]; then mv "$TOOL.new" "$TOOL"; else rm -f "$TOOL.new"; fi
     start_python
     if web_ready; then

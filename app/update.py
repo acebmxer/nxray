@@ -37,11 +37,11 @@ An NXray that runs on the Nexus switch itself (``NXRAY_ON_SWITCH``, written by
 them: versions are ranked from GitHub's list of releases (the check is on without the opt-in
 above, which exists for the Docker socket), and Update now runs the install tool's ``update``
 as root through ``sudo``, detached from this process, because the tool stops NXray. The tool
-downloads the release's switch package, checks its checksum, replaces the package, restarts
-NXray and puts the old package back if the new one does not answer, so a failed download or
-start leaves the old version running. The version that comes up confirms success when it
-starts, as above (``finish_pending_update``); a failure the old version survives is recorded
-by ``watch_switch_update``.
+downloads the release's switch package, checks its checksum and the release signature, replaces
+the package, restarts NXray and puts the old package back if the new one does not answer, so a
+failed download or start leaves the old version running. The version that comes up confirms
+success when it starts, as above (``finish_pending_update``); a failure the old version survives
+is recorded by ``watch_switch_update``.
 """
 
 from __future__ import annotations
@@ -770,9 +770,9 @@ def watch_switch_update(db_path: Path, proc: subprocess.Popen[bytes], log_path: 
     """Wait for the tool and record a failure.
 
     Runs on its own thread. A tool that works stops this NXray, so this is only the way out of a
-    failure: the download, the checksum or sudo refused, and the old version keeps running. A
-    new version that did not start is recorded by the old one that the tool puts back, when it
-    starts (``finish_pending_update``).
+    failure: the download, the checksum, the signature or sudo refused, and the old version keeps
+    running. A new version that did not start is recorded by the old one that the tool puts back,
+    when it starts (``finish_pending_update``).
     """
     from app.db import connect  # local import: avoids a cycle at import time
 

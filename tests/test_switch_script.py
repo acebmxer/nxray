@@ -8,19 +8,68 @@ real thing was run on a Nexus switch; these tests keep the steps and the lines i
 # ruff: noqa: E501
 from __future__ import annotations
 
+import atexit
+import functools
 import io
 import os
+import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import textwrap
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "switch" / "nxray-switch.sh"
+SWITCH_DIR = Path(__file__).resolve().parent.parent / "switch"
+SCRIPT = SWITCH_DIR / "nxray-switch.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+pytestmark = pytest.mark.skipif(
+    shutil.which("sh") is None or shutil.which("openssl") is None,
+    reason="needs a POSIX shell and openssl",
+)
+
+KEY_BLOCK = re.compile(r"-----BEGIN PUBLIC KEY-----\n.*?-----END PUBLIC KEY-----\n", re.S)
+
+
+@functools.cache
+def throwaway_keys() -> tuple[Path, Path]:
+    """A throwaway signing key and its public half: the stand-in for the release key. The tool
+    that runs in these tests has this public key in place of the real one."""
+    folder = Path(tempfile.mkdtemp(prefix="nxray-test-key-"))
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    private, public = folder / "release.key", folder / "release.pub"
+    openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(private))
+    openssl("ec", "-in", str(private), "-pubout", "-out", str(public))
+    return private, public
+
+
+def openssl(*args: str) -> None:
+    subprocess.run(["openssl", *args], check=True, capture_output=True)
+
+
+def sign(path: Path, key: Path | None = None) -> Path:
+    """Write ``path``.sig, made the way the release build makes it."""
+    signature = path.with_name(path.name + ".sig")
+    openssl(
+        "dgst",
+        "-sha256",
+        "-sign",
+        str(key or throwaway_keys()[0]),
+        "-out",
+        str(signature),
+        str(path),
+    )
+    return signature
+
+
+def tool_for_tests(folder: Path) -> Path:
+    """The tool with the throwaway public key in place of the release key."""
+    tool = folder / "nxray-switch.sh"
+    tool.write_text(KEY_BLOCK.sub(throwaway_keys()[1].read_text(), SCRIPT.read_text(), count=1))
+    return tool
+
 
 PRODUCTION = """\
 feature bash-shell
@@ -103,8 +152,9 @@ esac
 """
 
 
-def make_package(path: Path, version: str, *, broken: bool = False) -> Path:
-    """A package the tool accepts: the files it looks for and a fake Python."""
+def make_package(path: Path, version: str, *, broken: bool = False, signed: bool = True) -> Path:
+    """A package the tool accepts: the files it looks for and a fake Python, and the signature the
+    release build leaves beside it (``signed=False`` leaves it out)."""
     files = {
         "python/bin/python3": (FAKE_PYTHON + ("# BROKEN\n" if broken else ""), 0o755),
         "app/__init__.py": ("", 0o644),
@@ -120,6 +170,8 @@ def make_package(path: Path, version: str, *, broken: bool = False) -> Path:
             info.size = len(data)
             info.mode = mode
             tar.addfile(info, io.BytesIO(data))
+    if signed:
+        sign(path)
     return path
 
 
@@ -141,9 +193,10 @@ class Switch:
         (self.fake / "running-config").write_text(running_config)
         (self.fake / "vlans").write_text("1\n")
         self.home = self.boot / "nxray-switch"
+        self.script = tool_for_tests(root)
 
     def run(
-        self, *args: str, extra_env: dict[str, str] | None = None
+        self, *args: str, extra_env: dict[str, str] | None = None, script: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
         env = {
             **os.environ,
@@ -158,7 +211,7 @@ class Switch:
             **(extra_env or {}),
         }
         return subprocess.run(
-            ["sh", str(SCRIPT), *args],
+            ["sh", str(script or self.script), *args],
             env=env,
             capture_output=True,
             text=True,
@@ -426,7 +479,160 @@ def test_a_file_that_is_not_a_package_is_refused(production: Switch) -> None:
     junk = production.root / "junk.tgz"
     junk.write_bytes(b"not a package")
     result = production.run(
-        "install", *ARGS, "--package", str(junk), "--password-hash", "h", "--yes"
+        "install",
+        *ARGS,
+        "--package",
+        str(junk),
+        "--password-hash",
+        "h",
+        "--yes",
+        "--allow-unsigned",
     )
     assert result.returncode == 1 and "is not an NXray package" in result.stdout
     assert production.config_log == []
+
+
+# ---- What the release build signed: a checksum only shows a file arrived whole ----------------
+
+
+def publish(package: Path) -> None:
+    """The release's checksum file for ``package``, as the release build writes it."""
+    import hashlib
+
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    (package.parent / "nxray-switch.tgz.sha256").write_text(f"{digest}  nxray-switch.tgz\n")
+
+
+def test_a_download_is_installed_only_with_the_release_signature(production: Switch) -> None:
+    package = make_package(production.fake / "web" / "nxray-switch.tgz", "4.5.6")
+    publish(package)
+    result = production.run("install", *ARGS, "--password-hash", "h", "--yes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "signature is the release build's" in result.stdout
+    assert not list(production.home.glob("*.sig"))  # nothing is left behind
+    production.stop()
+
+
+def test_a_download_without_a_signature_is_not_installed(production: Switch) -> None:
+    package = make_package(production.fake / "web" / "nxray-switch.tgz", "4.5.6", signed=False)
+    publish(package)
+    result = production.run("install", *ARGS, "--password-hash", "h", "--yes")
+    assert result.returncode == 1
+    assert "not signed by the NXray release key" in result.stdout
+    assert not (production.home / "state").exists() and production.config_log == []
+    assert not (production.home / "package.tgz.new").exists()
+
+
+def test_a_replaced_package_and_checksum_do_not_pass(production: Switch) -> None:
+    """Someone who can replace the release's files can write a matching checksum; only the
+    release key's signature stops that."""
+    package = make_package(production.fake / "web" / "nxray-switch.tgz", "4.5.6")
+    package.write_bytes(package.read_bytes() + b"changed after it was signed")
+    publish(package)  # the checksum now matches the changed file
+    result = production.run("install", *ARGS, "--password-hash", "h", "--yes")
+    assert result.returncode == 1 and "checksum matches" in result.stdout
+    assert "not signed by the NXray release key" in result.stdout
+    assert not (production.home / "state").exists() and production.config_log == []
+
+
+def test_a_signature_from_another_key_does_not_pass(production: Switch, tmp_path: Path) -> None:
+    other = tmp_path / "other.key"
+    openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(other))
+    package = make_package(production.fake / "web" / "nxray-switch.tgz", "4.5.6", signed=False)
+    sign(package, other)
+    publish(package)
+    result = production.run("install", *ARGS, "--password-hash", "h", "--yes")
+    assert result.returncode == 1 and "not signed by the NXray release key" in result.stdout
+
+
+def test_the_real_tool_refuses_a_package_signed_with_a_test_key(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    result = production.run(
+        "install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes", script=SCRIPT
+    )
+    assert result.returncode == 1 and "not signed by the NXray release key" in result.stdout
+    assert not (production.home / "state").exists() and production.config_log == []
+
+
+def test_a_package_given_by_hand_needs_its_signature_beside_it(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3", signed=False)
+    result = production.run(
+        "install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes"
+    )
+    assert result.returncode == 1
+    assert "p.tgz.sig is not there" in result.stdout and "--allow-unsigned" in result.stdout
+    assert not (production.home / "state").exists() and production.config_log == []
+
+
+def test_allow_unsigned_installs_a_package_you_built_yourself(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3", signed=False)
+    result = production.run(
+        "install",
+        *ARGS,
+        "--package",
+        str(package),
+        "--password-hash",
+        "h",
+        "--yes",
+        "--allow-unsigned",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "signature was not checked" in result.stdout
+    production.stop()
+
+
+def test_an_update_refuses_what_is_not_signed_and_keeps_running(production: Switch) -> None:
+    old = make_package(production.root / "old.tgz", "1.0.0")
+    production.run("install", *ARGS, "--package", str(old), "--password-hash", "h", "--yes")
+    package = make_package(production.fake / "web" / "nxray-switch.tgz", "2.0.0", signed=False)
+    publish(package)
+    result = production.run("update")
+    assert result.returncode == 1 and "not signed by the NXray release key" in result.stdout
+    assert production.state()["version"] == "1.0.0"
+    assert (production.fake / "listening").exists()  # the old one was never stopped
+    production.stop()
+
+
+def test_the_tool_and_the_public_key_file_carry_the_same_key() -> None:
+    embedded = KEY_BLOCK.search(SCRIPT.read_text())
+    assert embedded is not None
+    assert embedded.group(0) == (SWITCH_DIR / "nxray-release.pub").read_text()
+
+
+def test_the_docs_give_the_keys_fingerprint() -> None:
+    import hashlib
+
+    fingerprint = hashlib.sha256((SWITCH_DIR / "nxray-release.pub").read_bytes()).hexdigest()
+    docs = (SWITCH_DIR.parent / "docs" / "install-on-switch.md").read_text()
+    assert fingerprint in docs
+
+
+def test_signing_a_release_checks_the_key_against_the_tool(tmp_path: Path) -> None:
+    """The release build refuses a private key that is not the one the tool trusts."""
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "nxray-switch.tgz").write_bytes(b"package")
+    (out / "nxray-switch.sh").write_bytes(b"tool")
+    private, _ = throwaway_keys()
+    tool = tool_for_tests(tmp_path)
+
+    def run(script_tool: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["sh", str(SWITCH_DIR / "sign-package.sh"), str(out)],
+            env={**os.environ, "NXRAY_SIGNING_KEY": str(private), "NXRAY_TOOL": str(script_tool)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    good = run(tool)
+    assert good.returncode == 0, good.stderr
+    assert (out / "nxray-switch.tgz.sig").exists() and (out / "nxray-switch.sh.sig").exists()
+    for name in ("nxray-switch.tgz", "nxray-switch.sh"):
+        openssl(
+            "dgst", "-sha256", "-verify", str(throwaway_keys()[1]),
+            "-signature", str(out / f"{name}.sig"), str(out / name),
+        )  # fmt: skip
+
+    wrong = run(SCRIPT)  # the real tool trusts the real key, not the test key
+    assert wrong.returncode == 1 and "does not match the public key" in wrong.stderr

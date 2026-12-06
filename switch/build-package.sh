@@ -7,6 +7,8 @@
 # NXRAY_VERSION (for example 0.4.0-beta.7) names a beta; otherwise the version in
 # app/__init__.py is used. CONTAINER_ENGINE=podman builds with Podman.
 # Leaves nxray-switch.tgz, nxray-switch.tgz.sha256 and nxray-switch.sh in the output folder.
+# NXRAY_SIGNING_KEY (a private key file, set by the release workflows) also leaves their .sig
+# signatures (switch/sign-package.sh). A package without them installs only with --allow-unsigned.
 set -eu
 cd "$(dirname "$0")/.."
 out=${1:-switch/out}
@@ -27,5 +29,6 @@ find "$out/tree" -name __pycache__ -type d -prune -exec rm -rf {} +
 tar -czf "$out/nxray-switch.tgz" -C "$out/tree" python lib app nginx tool VERSION
 cp switch/nxray-switch.sh "$out/nxray-switch.sh"
 (cd "$out" && sha256sum nxray-switch.tgz > nxray-switch.tgz.sha256)
+if [ -n "${NXRAY_SIGNING_KEY:-}" ]; then sh switch/sign-package.sh "$out"; else echo "not signed: no NXRAY_SIGNING_KEY"; fi
 rm -rf "$out/tree"
 ls -l "$out"

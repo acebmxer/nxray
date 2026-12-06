@@ -136,23 +136,63 @@ Not tried on a factory-default switch; these are Cisco's usual first steps.
 **If the switch reaches github.com**, in the switch's own command line:
 
     run bash curl -fL -o /bootflash/nxray-switch.sh https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh
+    run bash curl -fL -o /bootflash/nxray-switch.sh.sig https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh.sig
 
 (`latest` is the newest release, not a beta; for a beta put its tag instead:
 `.../releases/download/v0.4.0-beta.7/nxray-switch.sh`.) The tool downloads the
-package itself during the install, checks its checksum, and refuses a file that
-does not match.
+package itself during the install and checks it (see [How the downloads are
+checked](#how-the-downloads-are-checked)). Check the tool itself before the
+first run, because it runs as root:
 
-**If it does not**, download `nxray-switch.sh` and `nxray-switch.tgz` from the
+    run bash curl -fL -o /bootflash/nxray-release.pub https://raw.githubusercontent.com/acebmxer/nxray/main/switch/nxray-release.pub
+    run bash sha256sum /bootflash/nxray-release.pub
+    run bash openssl dgst -sha256 -verify /bootflash/nxray-release.pub -signature /bootflash/nxray-switch.sh.sig /bootflash/nxray-switch.sh
+
+The second command must print `83b9d7dc3bf9ed1651f327488e8218086086f9806542be8f4a1f6e64d25e4ff2`
+(the fingerprint of the project's release key; it is the same here, in the
+repository and in the tool), and the third must print `Verified OK`. If either
+differs, delete the file and do not run it.
+
+**If it does not**, download `nxray-switch.sh`, `nxray-switch.sh.sig`,
+`nxray-switch.tgz` and `nxray-switch.tgz.sig` from the
 [release page](https://github.com/acebmxer/nxray/releases) on a PC and stream
 them through SSH (`scp` to a switch is often refused for the admin account).
 Use your switch's address and admin account:
 
     ssh admin@10.100.1.253 "run bash cat > /bootflash/nxray-switch.sh" < nxray-switch.sh
+    ssh admin@10.100.1.253 "run bash cat > /bootflash/nxray-switch.sh.sig" < nxray-switch.sh.sig
     ssh admin@10.100.1.253 "run bash cat > /bootflash/nxray-switch.tgz" < nxray-switch.tgz
+    ssh admin@10.100.1.253 "run bash cat > /bootflash/nxray-switch.tgz.sig" < nxray-switch.tgz.sig
 
-and add `--package /bootflash/nxray-switch.tgz` to the install below.
+and add `--package /bootflash/nxray-switch.tgz` to the install below; the tool
+looks for `nxray-switch.tgz.sig` beside it. Check the tool as above, or on the
+PC with `openssl dgst -sha256 -verify switch/nxray-release.pub -signature
+nxray-switch.sh.sig nxray-switch.sh`.
 
 To build the package yourself instead, see "Build the package" at the end.
+
+### How the downloads are checked
+
+Each release carries the package and the tool with a signature made by the
+project's release build (an ECDSA P-256 key; the signing key is held by the
+project's release workflow and its public half is built into the tool, in
+`switch/nxray-release.pub`). A checksum alone only shows a file arrived whole:
+anyone who could replace a release's files could replace its checksum file too.
+
+- **Install and update** download the package, its checksum and its signature
+  and refuse anything the release key did not sign, before anything is stopped
+  or replaced. This is also how **Update now** on the Settings page and the
+  update on the **NXray on the switch** page work, since both run the tool. The
+  tool inside the package is covered by the package's signature.
+- **`--package FILE`** wants `FILE.sig` beside it. A package you built yourself
+  has no signature: add `--allow-unsigned` and the tool says it did not check.
+- The first run of the tool cannot check itself, which is why the steps above
+  check it with the key from the repository. The key and its fingerprint come
+  from this project, so this proves a release's files are the release build's,
+  not that the project's own account or repository is intact.
+- An install made before signatures existed updates once with its old tool,
+  which checks only the checksum; that update brings the new tool, and every
+  later one is checked.
 
 ### 2. Look first
 
@@ -180,7 +220,8 @@ It then, in this order:
 
 1. runs the same checks and stops if anything is in the way;
 2. shows the plan and asks **Make these changes?**: type `yes`;
-3. downloads the package (or uses `--package`) and checks its checksum;
+3. downloads the package (or uses `--package`) and checks its checksum and
+   its signature;
 4. asks for the NXray sign-in password, twice (the name is `admin`; `--user`
    changes it);
 5. saves a copy of the running configuration to
@@ -249,7 +290,8 @@ than the latest release.
 
 When a newer version is out, **Update now** has the switch download that
 release's package (`nxray-switch.tgz`, about 65 MB, checked against its
-checksum), replace the one on bootflash, and restart NXray. The page is gone for
+checksum and the release signature), replace the one on bootflash, and restart
+NXray. The page is gone for
 a minute or two and then comes back by itself. The accounts, the saved switches,
 the history and the settings are in NXray's data folder and stay. If the
 download fails, or the new version does not answer, the old package is put back
@@ -356,7 +398,11 @@ version of your own), on a PC with Docker or Podman and internet access:
 
 (`CONTAINER_ENGINE=podman` for Podman.) Nothing is installed on the PC: the
 work happens in containers, and the result is `switch/out/nxray-switch.tgz`
-with its checksum and the tool. The package carries NXray's own Python
+with its checksum and the tool. It is not signed, so install it with
+`--package` and `--allow-unsigned`. The release workflows sign with the key in
+the repository secret `NXRAY_RELEASE_SIGNING_KEY` (`switch/sign-package.sh`)
+and stop when it is missing; a signed release is the only kind the tool
+installs without `--allow-unsigned`. The package carries NXray's own Python
 (python-build-standalone 3.15.2, checked against its published checksum, with
 the libraries installed as wheels the switch's older C library accepts) and its
 own nginx 1.26 for HTTPS, because the switch has Python 3.4, glibc 2.22 and an

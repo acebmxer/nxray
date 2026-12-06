@@ -141,7 +141,7 @@ page above), which changes who can reach NX-API. Its settings file, which holds
 the sign-in password's hash, is readable only by `admin` and root. There is no
 Docker socket to mount: **Update now** asks the install tool to download the
 release's package from GitHub, once a day for the check and on **Update now**,
-and checks it against its published checksum; GitHub is the only outside address that update contacts.
+and checks it against its published checksum and against the signature the release build made with the project's release key (built into the tool; a package that is not signed by it is refused before anything is replaced). GitHub is the only outside address that update contacts. The install tool itself is fetched once by hand, so the install steps have you check its signature first.
 Its admin steps use the switch's own command line instead of SSH, because the
 switch refuses an SSH sign-in from itself. That command line never asks for a
 login, so where a page asks for the switch's admin login (restarting the switch)
