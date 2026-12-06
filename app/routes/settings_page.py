@@ -23,6 +23,7 @@ from app.security import csrf_token
 from app.tls import MAX_PEM_BYTES, CertificateError, current_certificate, install_certificate
 from app.update import (
     UpdateState,
+    apply_switch_update,
     apply_update,
     check_for_updates,
     clear_result,
@@ -55,9 +56,9 @@ def _render(
     settings = request.app.state.settings
     update = None
     checked_at = ""
-    if settings.enable_self_update:
+    if settings.update_enabled:
         with open_db(settings.db_path) as conn:
-            reap_stalled_update(conn)
+            reap_stalled_update(conn, on_switch=settings.on_switch)
             update = current_state(conn)
         if update.latest_checked_at:
             checked_at = local_time(update.latest_checked_at, seconds=False)
@@ -66,7 +67,8 @@ def _render(
         "settings.html",
         {
             "username": username,
-            "enable_self_update": settings.enable_self_update,
+            "updates_on": settings.update_enabled,
+            "on_switch": settings.on_switch,
             "dev_build": settings.dev_build,
             "update": update,
             "update_checked_at": checked_at,
@@ -178,11 +180,13 @@ def settings_update_check(
     """Look at GHCR now instead of waiting for the daily check."""
     require_csrf(request, csrf)
     settings = request.app.state.settings
-    if not settings.enable_self_update:
+    if not settings.update_enabled:
         return _render(request, username, error="Self-update is off.", status_code=400)
     with open_db(settings.db_path) as conn:
-        reap_stalled_update(conn)
-        outcome = check_for_updates(conn, dev_build=settings.dev_build)
+        reap_stalled_update(conn, on_switch=settings.on_switch)
+        outcome = check_for_updates(
+            conn, dev_build=settings.dev_build, on_switch=settings.on_switch
+        )
         state = current_state(conn)
     if outcome in ("available", "current"):
         return _render(request, username, notice=_outcome_notice(outcome, state))
@@ -208,11 +212,11 @@ def settings_update_beta(
     """Turn Include beta versions on or off, then check again. Installs nothing."""
     require_csrf(request, csrf)
     settings = request.app.state.settings
-    if not settings.enable_self_update:
+    if not settings.update_enabled:
         return _render(request, username, error="Self-update is off.", status_code=400)
     include = include_beta == "on"
     with open_db(settings.db_path) as conn:
-        reap_stalled_update(conn)
+        reap_stalled_update(conn, on_switch=settings.on_switch)
         if current_state(conn).in_progress:
             return _render(
                 request,
@@ -221,7 +225,9 @@ def settings_update_beta(
                 status_code=409,
             )
         set_include_beta(conn, include)
-        outcome = check_for_updates(conn, dev_build=settings.dev_build)
+        outcome = check_for_updates(
+            conn, dev_build=settings.dev_build, on_switch=settings.on_switch
+        )
         state = current_state(conn)
     choice = "on" if include else "off"
     log.info("%s turned beta versions %s", username, choice)
@@ -236,10 +242,11 @@ def settings_update_beta(
 def settings_update_apply(
     request: Request, username: str = Depends(admin_required), csrf: str = Form("")
 ) -> Response:
-    """Pull the new image and have Docker recreate this container."""
+    """Pull the new image and have Docker recreate this container, or, on the switch, have the
+    install tool replace the package and restart NXray."""
     require_csrf(request, csrf)
     settings = request.app.state.settings
-    if not settings.enable_self_update:
+    if not settings.update_enabled:
         return _render(request, username, error="Self-update is off.", status_code=400)
     with open_db(settings.db_path) as conn:
         state = current_state(conn)
@@ -250,14 +257,18 @@ def settings_update_apply(
     goal = f"v{state.target_version}" if state.target_version else state.latest_digest[:19]
     log.info("%s started an update to %s", username, goal)
     note_activity(request, username, "Settings", f"Started an update to {goal}")
-    error = apply_update(settings.db_path)
+    start = apply_switch_update if settings.on_switch else apply_update
+    error = start(settings.db_path)
     if error:
         return _render(request, username, error=f"Could not start the update: {error}")
-    return _render(
-        request,
-        username,
-        notice="Update started. NXray pulls the new image and restarts; this page reloads itself.",
-    )
+    if settings.on_switch:
+        notice = (
+            "Update started. The switch downloads the new version, then NXray restarts; "
+            "this page reloads itself."
+        )
+    else:
+        notice = "Update started. NXray pulls the new image and restarts; this page reloads itself."
+    return _render(request, username, notice=notice)
 
 
 @router.post("/settings/update/dismiss", response_class=HTMLResponse)
@@ -267,7 +278,7 @@ def settings_update_dismiss(
     """Hide the last update result (success or failure)."""
     require_csrf(request, csrf)
     settings = request.app.state.settings
-    if settings.enable_self_update:
+    if settings.update_enabled:
         with open_db(settings.db_path) as conn:
             clear_result(conn)
     return _render(request, username)

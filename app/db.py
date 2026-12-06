@@ -395,6 +395,11 @@ _MIGRATIONS: list[str] = [
     """
     ALTER TABLE display_settings ADD COLUMN clock_format TEXT NOT NULL DEFAULT '24';
     """,
+    # 17 -> 18: the newest version the last release check found that this install may be
+    # offered (app/update.py), newer than what runs or not, so the Updates card can name it.
+    """
+    ALTER TABLE update_state ADD COLUMN latest_version TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

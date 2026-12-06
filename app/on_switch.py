@@ -85,6 +85,14 @@ def action_command(action: str, version: str = "") -> str:
     return command
 
 
+def local_update_command(version: str) -> list[str]:
+    """The command an NXray that runs on the switch itself uses to update itself, run as root
+    with no password prompt. Raises ValueError for a version that is not a version number."""
+    if not _VERSION_RE.fullmatch(version):
+        raise ValueError(f"{version!r} is not a version such as 0.4.0 or 0.5.0-beta.1")
+    return ["sudo", "-n", "sh", TOOL, "update", "--version", version]
+
+
 def parse_status(printed: str) -> OnSwitch | None:
     """The status lines (``key: value``) as a result, an install that is not there as
     ``OnSwitch(installed=False)``, or None when the tool is not on the switch at all."""

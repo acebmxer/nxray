@@ -70,6 +70,10 @@ class Settings:
     # admin's say-so, has the Docker socket recreate this container. Off
     # unless the operator has mounted the socket; see docs/installation.md.
     enable_self_update: bool = False
+    # True when this NXray runs on the Nexus switch itself (switch/nxray-switch.sh writes it into
+    # the settings it starts NXray with). Its Updates card then checks GitHub's releases once a
+    # day and updates through that tool instead of Docker; see app/update.py.
+    on_switch: bool = False
     # True only on an image built from source (docker-compose.dev.yml sets
     # the build argument): its digest is never the published one.
     dev_build: bool = False
@@ -88,6 +92,12 @@ class Settings:
     # off, and how many days of measured traffic it keeps.
     sflow_port: int = 0
     sflow_keep_days: int = 7
+
+    @property
+    def update_enabled(self) -> bool:
+        """Whether the Updates card checks for and applies updates, through Docker or on the
+        switch."""
+        return self.enable_self_update or self.on_switch
 
     # Derived paths. Kept here so no other module builds a path by hand.
     db_path: Path = field(init=False)
@@ -192,6 +202,7 @@ def load_settings() -> Settings:
         enable_https=enable_https,
         https_port=_env_int("NXRAY_HTTPS_PORT", 8443, 1, 65535),
         enable_self_update=env_bool("NXRAY_ENABLE_SELF_UPDATE", False),
+        on_switch=env_bool("NXRAY_ON_SWITCH", False),
         dev_build=env_bool("NXRAY_DEV_BUILD", False),
         history_interval=history_interval,
         live_min_interval=live_min_interval,

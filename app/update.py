@@ -31,6 +31,17 @@ How it works, and why:
 - The process that starts an update does not survive to see it finish, so the
   replacement container confirms success when it starts
   (``finish_pending_update``).
+
+An NXray that runs on the Nexus switch itself (``NXRAY_ON_SWITCH``, written by
+``switch/nxray-switch.sh``) has no Docker and no container, so it works the same way without
+them: versions are ranked from GitHub's list of releases (the check is on without the opt-in
+above, which exists for the Docker socket), and Update now runs the install tool's ``update``
+as root through ``sudo``, detached from this process, because the tool stops NXray. The tool
+downloads the release's switch package, checks its checksum, replaces the package, restarts
+NXray and puts the old package back if the new one does not answer, so a failed download or
+start leaves the old version running. The version that comes up confirms success when it
+starts, as above (``finish_pending_update``); a failure the old version survives is recorded
+by ``watch_switch_update``.
 """
 
 from __future__ import annotations
@@ -42,6 +53,7 @@ import re
 import shlex
 import socket
 import sqlite3
+import ssl
 import subprocess
 import threading
 import time
@@ -51,6 +63,7 @@ from pathlib import Path
 
 import app
 from app.config import Settings
+from app.on_switch import local_update_command
 
 log = logging.getLogger("nxray.update")
 
@@ -74,6 +87,13 @@ _SUCCESS_TTL = 1800
 # kept (no --rm) so its exit code and logs can be read.
 _UPDATER_NAME = "nxray_updater"
 _RECREATE_TIMEOUT = 300
+# On the switch: the tool downloads (up to 15 minutes), unpacks, and waits for NXray to answer
+# (up to about 2.5 minutes). The tool's output goes to this file in the data folder.
+_SWITCH_UPDATE_TIMEOUT = 1500
+_SWITCH_UPDATE_LOG = "update.log"
+# The environment the tool runs in: NXray's own (PYTHONPATH, NXRAY_*) must not reach the NXray
+# the tool starts.
+_SWITCH_UPDATE_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 
 # Labels docker compose puts on every container it creates.
 _LABEL_PROJECT = "com.docker.compose.project"
@@ -112,6 +132,7 @@ class UpdateState:
     include_beta: bool = False
     target_tag: str = ""  # the tag Update now moves to
     target_version: str = ""  # the version on it, when versions were compared
+    latest_version: str = ""  # the newest version this install may be offered, when compared
 
 
 @dataclass(frozen=True)
@@ -222,6 +243,7 @@ def current_state(conn: sqlite3.Connection) -> UpdateState:
         include_beta=bool(row["include_beta"]),
         target_tag=row["target_tag"] or "",
         target_version=row["target_version"] or "",
+        latest_version=row["latest_version"] or "",
     )
 
 
@@ -327,6 +349,20 @@ def ghcr_digest(tag: str) -> str | None:
         return None
 
 
+def _https_context() -> ssl.SSLContext:
+    """The context for the calls to GitHub: certifi's list of certificate authorities, which
+    NXray installs with httpx, when it is there, else Python's own.
+
+    On the switch Python's own list is empty: its OpenSSL looks in /etc/ssl/certs, which holds no
+    hashed certificate files there, so every check failed with "unable to get local issuer
+    certificate" although curl, which reads a bundle, reached GitHub."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def github_releases() -> list[str] | None:
     """The version names of NXray's published releases and betas, or None on any error.
 
@@ -337,7 +373,7 @@ def github_releases() -> list[str] | None:
             _RELEASES_URL,
             headers={"Accept": "application/vnd.github+json", "User-Agent": "nxray-update-check"},
         )
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=15, context=_https_context()) as r:
             entries = json.loads(r.read())
         return [
             str(e["tag_name"])
@@ -349,7 +385,9 @@ def github_releases() -> list[str] | None:
         return None
 
 
-def check_for_updates(conn: sqlite3.Connection, *, dev_build: bool = False) -> str:
+def check_for_updates(
+    conn: sqlite3.Connection, *, dev_build: bool = False, on_switch: bool = False
+) -> str:
     """Compare GHCR with what runs, record it, and say what happened.
 
     Returns "available", "current" or a sentence saying why nothing could be
@@ -360,9 +398,14 @@ def check_for_updates(conn: sqlite3.Connection, *, dev_build: bool = False) -> s
     digest differs from the published one whether it is behind or ahead.
 
     With betas on, or a beta running, versions are compared (``pick_target``)
-    instead of the digest of this container's own tag.
+    instead of the digest of this container's own tag. On the switch there is no
+    container, so versions are always compared.
     """
     _set(conn, latest_checked_at=time.time())
+
+    if on_switch:
+        include_beta = bool(_row(conn)["include_beta"])
+        return _check_by_version(conn, None, include_beta, dev_build=False)
 
     current = deployment()
     if current is None:
@@ -403,17 +446,21 @@ _SOURCE_BUILD = (
 
 
 def _check_by_version(
-    conn: sqlite3.Connection, current: Deployment, include_beta: bool, *, dev_build: bool
+    conn: sqlite3.Connection, current: Deployment | None, include_beta: bool, *, dev_build: bool
 ) -> str:
-    """The check with betas in the picture: rank versions, never digests."""
+    """The check with betas in the picture: rank versions, never digests.
+
+    ``current`` is None on the switch, where there is no image to compare with."""
     running = running_version()
     if parse_version(running) is None:
         return f"NXray cannot read its own version ({running}), so it cannot rank the releases."
-    if dev_build or deployed_digests(current.image_id) is None:
+    if dev_build or (current is not None and deployed_digests(current.image_id) is None):
         return _SOURCE_BUILD
     releases = github_releases()
     if releases is None:
         return "Could not reach api.github.com to read the list of NXray releases."
+    newest = pick_target("0.0.0", releases, include_beta)
+    _set(conn, latest_version=newest.version if newest else "")
     target = pick_target(running, releases, include_beta)
     if target is None:
         _set(conn, available=0, target_tag="", target_version="")
@@ -499,13 +546,53 @@ def _spawn_recreator(current: Deployment, tag: str) -> str | None:
     return None
 
 
-def finish_pending_update(conn: sqlite3.Connection) -> None:
+def switch_update_log(data_dir: Path) -> Path:
+    """Where the install tool's output of an update on the switch is kept."""
+    return data_dir / _SWITCH_UPDATE_LOG
+
+
+def _log_tail(path: Path, size: int = 4000) -> str:
+    """The end of a log file, or "" when there is none."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - size))
+            return handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _finish_switch_update(conn: sqlite3.Connection, log_path: Path) -> None:
+    """The switch's version of ``finish_pending_update``: this is the NXray the tool started.
+
+    It is the update's own result only when it runs the version that was chosen. The tool puts
+    the old package back when the new one does not answer, and then this is the old NXray, so
+    what the tool printed is shown instead."""
+    target = _row(conn)["target_version"] or ""
+    running = running_version()
+    wanted, now = parse_version(target), parse_version(running)
+    if wanted is not None and now is not None and now >= wanted:
+        _set(conn, available=0, in_progress=0)
+        _set_result(conn, "success")
+        log.info("update completed; running v%s", running)
+        return
+    detail = _summarise_logs(_log_tail(log_path)) or "the update tool printed nothing"
+    _set(conn, in_progress=0)
+    _set_result(conn, f"NXray v{running} is running, not v{target}. {detail}"[:300])
+    log.warning("update did not move NXray to v%s", target)
+
+
+def finish_pending_update(conn: sqlite3.Connection, *, switch_log: Path | None = None) -> None:
     """At startup: an update still marked in progress means this is the replacement.
 
     The previous container was stopped by the recreation and the new image is
-    running, the only trustworthy confirmation there is.
+    running, the only trustworthy confirmation there is. On the switch
+    (``switch_log`` is the tool's output file) it is the NXray the tool started.
     """
     if not current_state(conn).in_progress:
+        return
+    if switch_log is not None:
+        _finish_switch_update(conn, switch_log)
         return
     wrong_tag = _off_target(conn)
     if wrong_tag:
@@ -518,14 +605,24 @@ def finish_pending_update(conn: sqlite3.Connection) -> None:
     log.info("update completed; running the recreated container")
 
 
-def reap_stalled_update(conn: sqlite3.Connection) -> None:
-    """Fail an update that started but never replaced this container."""
+def reap_stalled_update(conn: sqlite3.Connection, *, on_switch: bool = False) -> None:
+    """Fail an update that started but never replaced this container (or, on the switch,
+    this NXray)."""
     row = _row(conn)
     if not row["in_progress"] or not row["started_at"]:
         return
-    if time.time() - row["started_at"] < _RECREATE_TIMEOUT + 30:
+    limit = (_SWITCH_UPDATE_TIMEOUT if on_switch else _RECREATE_TIMEOUT) + 30
+    if time.time() - row["started_at"] < limit:
         return
     _set(conn, in_progress=0)
+    if on_switch:
+        _set_result(
+            conn,
+            "the update did not finish. Update by hand: run bash sudo sh "
+            "/bootflash/nxray-switch/nxray-switch.sh update, on the switch.",
+        )
+        log.warning("update stalled: NXray was not replaced in time")
+        return
     _set_result(
         conn,
         "the image was pulled but the container was not recreated. "
@@ -638,6 +735,72 @@ def watch_update(db_path: Path) -> None:
         conn.close()
 
 
+def start_switch_update(
+    conn: sqlite3.Connection, log_path: Path
+) -> tuple[subprocess.Popen[bytes] | None, str | None]:
+    """Mark an update in progress and start the install tool's ``update`` on the switch.
+
+    The tool runs as root (``sudo -n``) in its own session, so it outlives this process, which
+    it stops. Returns the process, or an error text; on error nothing stays marked in progress.
+    """
+    try:
+        command = local_update_command(_row(conn)["target_version"] or "")
+    except ValueError as exc:
+        return None, str(exc)
+    _set(conn, in_progress=1, started_at=time.time())
+    _set_result(conn, "")
+    try:
+        with log_path.open("wb") as out:
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=_SWITCH_UPDATE_ENV,
+            )
+    except OSError as exc:
+        _set(conn, in_progress=0)
+        _set_result(conn, f"could not start the update: {exc}")
+        return None, str(exc)[:300]
+    return proc, None
+
+
+def watch_switch_update(db_path: Path, proc: subprocess.Popen[bytes], log_path: Path) -> None:
+    """Wait for the tool and record a failure.
+
+    Runs on its own thread. A tool that works stops this NXray, so this is only the way out of a
+    failure: the download, the checksum or sudo refused, and the old version keeps running. A
+    new version that did not start is recorded by the old one that the tool puts back, when it
+    starts (``finish_pending_update``).
+    """
+    from app.db import connect  # local import: avoids a cycle at import time
+
+    conn = connect(db_path)
+    try:
+        try:
+            code = proc.wait(timeout=_SWITCH_UPDATE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            _set(conn, in_progress=0)
+            _set_result(
+                conn,
+                f"the update is still running after {_SWITCH_UPDATE_TIMEOUT}s. "
+                f"Read {log_path} on the switch.",
+            )
+            return
+        detail = _summarise_logs(_log_tail(log_path)) or f"the tool exited with code {code}"
+        if code == 0:
+            detail = f"the tool finished but NXray was not replaced: {detail}"
+        _set(conn, in_progress=0)
+        _set_result(conn, detail[:300])
+    except Exception as exc:
+        log.exception("watching the update failed")
+        _set(conn, in_progress=0)
+        _set_result(conn, f"error: {str(exc)[:200]}")
+    finally:
+        conn.close()
+
+
 def apply_update(db_path: Path) -> str | None:
     """Start an update and watch it on a background thread. None, or an error."""
     from app.db import connect
@@ -652,13 +815,33 @@ def apply_update(db_path: Path) -> str | None:
     return error
 
 
+def apply_switch_update(db_path: Path) -> str | None:
+    """``apply_update`` for an NXray on the switch: start the install tool's update and watch it
+    on a background thread. None, or an error."""
+    from app.db import connect
+
+    log_path = switch_update_log(db_path.parent)
+    conn = connect(db_path)
+    try:
+        proc, error = start_switch_update(conn, log_path)
+    finally:
+        conn.close()
+    if proc is not None:
+        threading.Thread(
+            target=watch_switch_update, args=(db_path, proc, log_path), daemon=True, name="update"
+        ).start()
+    return error
+
+
 def start_background_checker(settings: Settings) -> None:
-    """Check once a day on its own thread. A no-op unless self-update is on.
+    """Check once a day on its own thread. A no-op unless self-update is on, or this NXray
+    runs on the switch.
 
     This is the only call NXray makes to anywhere but the switch, so it is
-    part of the opt-in rather than something every install does.
+    part of the opt-in rather than something every install does. On the switch the
+    install is the opt-in: the tool that installs NXray there turns it on.
     """
-    if not settings.enable_self_update:
+    if not settings.update_enabled:
         return
 
     from app.db import connect
@@ -669,7 +852,9 @@ def start_background_checker(settings: Settings) -> None:
         try:
             while True:
                 try:
-                    check_for_updates(conn, dev_build=settings.dev_build)
+                    check_for_updates(
+                        conn, dev_build=settings.dev_build, on_switch=settings.on_switch
+                    )
                 except Exception:
                     log.exception("background update check failed")
                 time.sleep(_CHECK_INTERVAL)

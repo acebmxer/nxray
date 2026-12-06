@@ -312,7 +312,7 @@ def test_the_releases_list_leaves_out_drafts(monkeypatch: pytest.MonkeyPatch) ->
 
     seen: list[str] = []
 
-    def fake_urlopen(req, timeout=0):
+    def fake_urlopen(req, timeout=0, context=None):
         seen.append(req.full_url)
         return Answer()
 

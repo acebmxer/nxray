@@ -126,7 +126,7 @@ prose columns; those are a reviewer's job.
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
 | Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
-| Check for a newer image, or replace this container with it | `app/update.py`, `check_for_updates` / `apply_update` |
+| Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
 
 ---
@@ -1088,24 +1088,28 @@ times, so out of step is worked out without one.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `apply_update` | `(db_path) -> str \| None` | Marks an update running, starts the throwaway container that pulls and recreates, and watches it on a thread; an error text or `None` | `routes/settings_page.settings_update_apply` | v0.1.0 |
-| `check_for_updates` | `(conn, *, dev_build=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
+| `apply_switch_update` | `(db_path) -> str \| None` | `apply_update` for an NXray on the switch: starts the install tool's update and watches it on a thread; an error text or `None` | `routes/settings_page.settings_update_apply` | v0.4.0 |
+| `check_for_updates` | `(conn, *, dev_build=False, on_switch=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; on the switch always the releases, and the newest one is stored for the page; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
 | `clear_result` | `(conn) -> None` | Forgets the last update result | `routes/settings_page.settings_update_dismiss` | v0.1.0 |
 | `current_state` | `(conn) -> UpdateState` | The update row, with an old success hidden | `routes/settings_page`, `watch_update` | v0.1.0 |
 | `deployed_digests` | `(image_id) -> set[str] \| None` | Registry digests of the image the container runs; `None` for an image built locally | `check_for_updates` | v0.1.0 |
 | `deployment` | `() -> Deployment \| None` | Asks Docker what this container was made from and which compose project owns it | `check_for_updates`, `start_update` | v0.1.0 |
-| `finish_pending_update` | `(conn) -> None` | At start: an update still running means this is its replacement, so record success | `main.lifespan` | v0.1.0 |
+| `finish_pending_update` | `(conn, *, switch_log=None) -> None` | At start: an update still running means this is its replacement, so record success; on the switch, success only when the version chosen runs, else what the install tool printed | `main.lifespan` | v0.1.0 |
 | `github_releases` | `() -> list[str] \| None` | The version names of NXray's published releases and betas from api.github.com, drafts left out; `None` on any failure | `check_for_updates` | v0.2.0 |
 | `ghcr_digest` | `(tag) -> str \| None` | The digest ghcr.io has for a tag; `None` on any failure | `check_for_updates` | v0.1.0 |
 | `is_beta` | `(text) -> bool` | Whether a version names a beta (`0.2.0-beta.1`) | `check_for_updates`, `routes/settings_page` | v0.2.0 |
 | `own_container` | `() -> str` | The name Docker knows this container by (its hostname) | `deployment` | v0.1.0 |
 | `parse_version` | `(text) -> Version \| None` | A sortable key for `0.2.0`, `v0.2.0` or `0.2.0-beta.3`: numbers first, a release above its betas; `None` for anything else | `pick_target`, `is_beta` | v0.2.0 |
 | `pick_target` | `(running, releases, include_beta) -> Target \| None` | The tag to move to (`:beta` while a beta is ahead of the latest release and betas are on, else `:latest`) and its version; `None` unless it is newer than `running` | `check_for_updates` | v0.2.0 |
-| `reap_stalled_update` | `(conn) -> None` | Fails an update that never replaced the container | `routes/settings_page` | v0.1.0 |
+| `reap_stalled_update` | `(conn, *, on_switch=False) -> None` | Fails an update that never replaced the container (on the switch, this NXray) | `routes/settings_page` | v0.1.0 |
 | `running_version` | `() -> str` | The version of the code in this container (`app.__version__`, which a beta image carries with its beta name) | `check_for_updates`, `routes/settings_page` | v0.2.0 |
 | `set_include_beta` | `(conn, include) -> None` | Stores the **Include beta versions** choice; installs nothing | `routes/settings_page.settings_update_beta` | v0.2.0 |
-| `start_background_checker` | `(settings) -> None` | Checks once a day on a thread; does nothing with self-update off | `main.lifespan` | v0.1.0 |
+| `start_background_checker` | `(settings) -> None` | Checks once a day on a thread; does nothing unless self-update is on or NXray runs on the switch | `main.lifespan` | v0.1.0 |
 | `start_update` | `(conn) -> str \| None` | Refuses an image or container compose did not make, else marks the update running and launches the recreator with the chosen tag as `NXRAY_TAG` | `apply_update` | v0.1.0 |
+| `start_switch_update` | `(conn, log_path) -> (Popen \| None, str \| None)` | Marks the update running and starts the install tool's `update --version <chosen>` as root through `sudo -n`, in its own session and a clean environment, its output in `log_path`; the process, or an error text | `apply_switch_update` | v0.4.0 |
 | `watch_update` | `(db_path) -> None` | Waits for the recreator; records a failure (or a no-op success) if this container is still alive | `apply_update` | v0.1.0 |
+| `switch_update_log` | `(data_dir) -> Path` | Where the install tool's output of an update on the switch is kept | `apply_switch_update`, `main.lifespan` | v0.4.0 |
+| `watch_switch_update` | `(db_path, proc, log_path) -> None` | Waits for the tool and records a failure; a tool that works stops this NXray first | `apply_switch_update` | v0.4.0 |
 
 ## `app/live.py` — figures that refresh themselves
 
@@ -1998,6 +2002,7 @@ switch at a time, in memory only, run at once in tests (`Jobs(background=False)`
 | --- | --- | --- | --- | --- |
 | `status_command` | `() -> str` | The command that has the install tool print its status | `read_on_switch` | v0.4.0 |
 | `action_command` | `(action, version="") -> str` | The command for start, stop, restart, update (newest release or a checked version) or remove (the tool's `undo --yes`); ValueError for anything else | `action_work` | v0.4.0 |
+| `local_update_command` | `(version) -> list[str]` | The command an NXray on the switch runs to update itself: the tool's `update --version` through `sudo -n`; ValueError for a version that is not a version number | `start_switch_update` | v0.4.0 |
 | `parse_status` | `(printed) -> OnSwitch \| None` | The tool's `key: value` lines as a result; not installed, or None when the tool is not on the switch | `read_on_switch` | v0.4.0 |
 | `read_on_switch` | `(session) -> OnSwitch \| None` | Asks the switch over SSH what the tool says | `routes/on_switch` | v0.4.0 |
 | `action_work` | `(session, action, version="") -> Callable` | The job running one action; it ends well only when the tool printed that it went through | `on_switch_action` | v0.4.0 |

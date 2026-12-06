@@ -196,12 +196,42 @@ switch's admin:
 
 - **Update** downloads the newest release (or the version you type) onto the
   switch, replaces the package and restarts. Settings and data stay. If the new
-  version does not answer, the old one is put back.
+  version does not answer, the old one is put back. (From the NXray that runs
+  on the switch, the [Settings page](#updating-from-the-settings-page) does the
+  same without the stored admin login.)
 - **Remove** is the install's undo, below.
 
 It works from any NXray that has the switch's admin login, including one on
 another machine. If you use it from the NXray that runs on the switch, stop,
 restart, update and remove take that page away for a minute or two.
+
+## Updating from the Settings page
+
+An NXray that runs on the switch this way (the tool turns it on with
+`NXRAY_ON_SWITCH=true` in its settings) checks GitHub's list of releases once a
+day. **Settings > Updates** shows the version that runs, the newest one and when it
+last looked, and **Check now** looks at once. **Include beta versions** works as
+it does on a Docker install: with it on, a beta is offered while it is newer
+than the latest release.
+
+When a newer version is out, **Update now** has the switch download that
+release's package (`nxray-switch.tgz`, about 65 MB, checked against its
+checksum), replace the one on bootflash, and restart NXray. The page is gone for
+a minute or two and then comes back by itself. The accounts, the saved switches,
+the history and the settings are in NXray's data folder and stay. If the
+download fails, or the new version does not answer, the old package is put back
+and keeps running, and the card says what the tool printed.
+
+It needs two things from the switch: the switch can reach github.com (the same
+as the by-hand update below), and NXray's own Linux user (`admin`) can run
+`sudo` without a password, as it does for the start rule after a reload. If
+either is missing the card shows the reason, and the by-hand steps below still
+work. The tool's output of the last update is in
+`/bootflash/nxray-switch/data/update.log`.
+
+An install made before this page knew about the switch gets the setting the next
+time NXray starts through the tool (`start`, `restart` or the start after a
+reload).
 
 ## Updating, stopping and taking it off by hand
 

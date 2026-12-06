@@ -11,6 +11,23 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **An NXray on the switch sees new versions and updates itself (#126).** An NXray that runs on
+  the Nexus switch (Python on the switch) never learned that a newer release was out, and its
+  Settings page told the reader to run `docker compose`, which does not exist there. Its
+  **Settings > Updates** card now checks GitHub's list of releases once a day (and on **Check
+  now**), shows the version that runs and the newest one, and speaks of the switch instead of
+  Docker. **Include beta versions** works as before. **Update now** has the install tool download
+  the release's switch package, replace the one on bootflash and restart NXray; the accounts,
+  saved switches and history stay, and if the download or the start fails the old package keeps
+  running and the card says what the tool printed. The by-hand command is on the card and in
+  [Running NXray on the switch itself](docs/install-on-switch.md#updating-from-the-settings-page).
+  The tool writes `NXRAY_ON_SWITCH=true` into the settings it starts NXray with, and adds it to an
+  install made before it existed. The check reads GitHub with certifi's list of certificate
+  authorities, because the switch's Python found none of its own and every check failed. Tried on
+  one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)): the check, and Update now run as NXray's own
+  user through `sudo` (a version with no package failed at the download and left NXray running);
+  not yet an update to a newer release.
+
 - **Run NXray on the Nexus switch itself (#125).** NXray needed a second machine (a Docker host
   or VM) to reach the switch, and had no web page when that machine was down. Each release (and
   beta) now carries `nxray-switch.tgz`: NXray's own Python, libraries and nginx, about 60 MB,

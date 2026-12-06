@@ -401,6 +401,27 @@ def test_a_new_version_that_does_not_start_is_rolled_back(production: Switch) ->
     production.stop()
 
 
+def test_install_tells_nxray_it_runs_on_a_switch(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    assert "NXRAY_ON_SWITCH=true\n" in (production.home / "settings").read_text()
+    production.stop()
+
+
+def test_start_adds_that_to_settings_made_before_it_existed(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    settings = production.home / "settings"
+    settings.write_text(settings.read_text().replace("NXRAY_ON_SWITCH=true\n", ""))
+    result = production.run("start")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert settings.read_text().count("NXRAY_ON_SWITCH=true") == 1
+    production.run("start")
+    assert settings.read_text().count("NXRAY_ON_SWITCH=true") == 1, "once, not on every start"
+    production.stop()
+
+
 def test_a_file_that_is_not_a_package_is_refused(production: Switch) -> None:
     junk = production.root / "junk.tgz"
     junk.write_bytes(b"not a package")

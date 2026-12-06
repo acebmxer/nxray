@@ -405,6 +405,7 @@ write_settings() {
         say "NXRAY_ENABLE_HTTPS=$([ "$HTTPS" = yes ] && echo true || echo false)"
         [ "$SFLOW" = yes ] && say "NXRAY_SFLOW_PORT=6343"
         say "NXRAY_LOG_LEVEL=INFO"
+        say "NXRAY_ON_SWITCH=true"
     } > "$SETTINGS"
     chmod 600 "$SETTINGS"
     chown "$RUN_USER" "$SETTINGS" 2> /dev/null
@@ -443,6 +444,9 @@ unpack() {
 start_python() {
     if app_running; then say "NXray is already running"; return 0; fi
     unpack || return 1
+    # An install made before NXray knew it runs on a switch: tell it, so its Settings page
+    # checks for new versions and updates through this tool.
+    if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_ON_SWITCH=' "$SETTINGS"; then say "NXRAY_ON_SWITCH=true" >> "$SETTINGS"; fi
     mkdir -p "$DATA" "$ETC/nxray" "$ETC/nginx" /tmp/nginx
     cp "$R/nginx/etc/nginx.conf.template" "$ETC/nxray/nginx.conf.template"
     [ -f "$ETC/nginx/mime.types" ] || cp "$R/nginx/etc/mime.types" "$ETC/nginx/mime.types"

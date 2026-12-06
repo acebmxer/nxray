@@ -104,7 +104,7 @@ from app.routes import (
 from app.security import current_user, purge_expired_sessions, purge_old_login_attempts
 from app.sflow import SflowCollector, start_collector
 from app.switch_jobs import Jobs
-from app.update import finish_pending_update, start_background_checker
+from app.update import finish_pending_update, start_background_checker, switch_update_log
 from app.users import bootstrap_admin
 
 
@@ -137,7 +137,9 @@ async def lifespan(app: FastAPI):
             )
         # An update still marked in progress means this is the container the
         # update just created; see app/update.py.
-        finish_pending_update(conn)
+        finish_pending_update(
+            conn, switch_log=switch_update_log(settings.data_dir) if settings.on_switch else None
+        )
         zone = load_zone(conn)
         sessions = purge_expired_sessions(conn)
         attempts = purge_old_login_attempts(conn, settings.login_lockout_minutes)

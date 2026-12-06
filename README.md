@@ -348,8 +348,10 @@ default: *(built)*.
     install tool that checks the switch, saves a copy of the configuration,
     shows every change, starts NXray after a reload and has an undo; a
     **NXray on the switch** page to start, stop, update and remove it; a
-    package built with each release. *(built; Python on the switch tried on one
-    switch, not on a factory-default one; Docker on the switch only by hand and
+    package built with each release; a daily check for new versions and an
+    **Update now** button on its Settings page. *(built; Python on the switch
+    tried on one switch, not on a factory-default one; the Settings page update
+    not yet tried with a newer release; Docker on the switch only by hand and
     not recommended)*
 
 ## Contributing
