@@ -95,8 +95,8 @@ RUN python -m pip uninstall --yes pip 2>/dev/null || true \
 COPY --from=build /opt/venv /opt/venv
 COPY app/ ./app/
 
-# A beta's own name (0.2.0-beta.1), passed by beta.yml, so the page footer,
-# /healthz and the self-update check report the beta rather than the release
+# A beta's own name (0.2.0-beta.1), passed by beta.yml, so the signed-in pages
+# and the self-update check report the beta rather than the release
 # it leads to. Empty everywhere else: a release's version is already in
 # app/__init__.py.
 ARG NXRAY_VERSION=""

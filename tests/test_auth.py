@@ -9,6 +9,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from app import __version__
 from app.config import Settings
 from app.db import open_db
 from app.security import SESSION_COOKIE
@@ -27,6 +28,15 @@ def test_login_page_renders(client: TestClient) -> None:
     assert response.status_code == 200
     assert "NXray" in response.text
     assert 'name="password"' in response.text
+
+
+def test_login_page_does_not_show_the_version(client: TestClient) -> None:
+    # Shown only after sign-in, so a scan cannot pick out a release (#136).
+    assert f"v{__version__}" not in client.get("/login").text
+
+
+def test_version_is_shown_after_sign_in(logged_in: TestClient) -> None:
+    assert f"NXray v{__version__}" in logged_in.get("/").text
 
 
 def test_correct_credentials_are_accepted(client: TestClient) -> None:

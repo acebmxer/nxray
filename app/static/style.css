@@ -410,7 +410,6 @@ main.wrap:not(.wrap-alone) > .breadcrumb { margin-bottom: 4px; }
 .grid .card + .card { margin-top: 0; }
 .grid + .card { margin-top: 0; }
 
-.footer { padding: 12px 20px; text-align: center; color: var(--text-3); font-size: 11px; }
 
 /* ---- facts (label : value lists) ---- */
 

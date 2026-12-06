@@ -32,7 +32,7 @@ assignees: ''
 
 | Field | Value |
 |-------|-------|
-| NXray version | <!-- page footer, e.g. "NXray v0.3.0", or `curl -s localhost:8080/healthz` --> |
+| NXray version | <!-- bottom of the left-hand menu or Settings > Updates, e.g. "NXray v0.3.0" --> |
 | Switch model & NX-OS version | <!-- from `show version` --> |
 | How NXray runs | <!-- on the switch (Python), or Docker on another machine (and the output of `docker --version`) --> |
 | Host OS | <!-- Docker only: e.g. Fedora 45, Ubuntu 26.04 --> |

@@ -115,6 +115,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **The exact version is no longer shown to anyone who is not signed in (#136).** `/healthz`
+  answered with the version, and the sign-in page's footer said `NXray v…`, so a scan of a
+  network could pick out installs of a release with a known problem. `/healthz` now answers
+  `{"status": "ok"}` only (the container health check and the install tool look at the status
+  code, so they are unaffected) and the sign-in page has no footer. The version stays in the
+  left-hand menu after sign-in and under Settings. The bug report template no longer points at
+  `/healthz` for the version.
+
 - **NXray on the switch answers on the address it was installed on only (#135).** Its sign-in
   page (plain HTTP and the built-in HTTPS) and the sFlow listener answered on every address the
   switch has in the default VRF, so every other VLAN interface and loopback was one more place to

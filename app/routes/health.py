@@ -1,18 +1,18 @@
 """Liveness endpoint.
 
 Deliberately unauthenticated: the container healthcheck has no session, and
-this reveals nothing beyond the fact that the app is running.
+this reveals nothing beyond the fact that the app is running. It must not
+report the version: anyone who can reach the page could then pick out installs
+of a version with a known problem. The version is shown only after sign-in.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app import __version__
-
 router = APIRouter()
 
 
 @router.get("/healthz")
 def healthz() -> dict[str, str]:
-    return {"status": "ok", "version": __version__}
+    return {"status": "ok"}
