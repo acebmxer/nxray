@@ -175,7 +175,9 @@ async def lifespan(app: FastAPI):
         lambda: app.state.alert_transport,
         app.state.sflow_collector,
     )
-    stop_sflow = start_collector(
+    # On app.state because the Traffic page can start the collector later (an install on the
+    # switch), and it is stopped here either way.
+    app.state.sflow_stop = start_collector(
         settings.sflow_port, app.state.sflow_collector, settings.db_path, settings.sflow_keep_days
     )
 
@@ -183,8 +185,8 @@ async def lifespan(app: FastAPI):
 
     if stop_sampler is not None:
         stop_sampler.set()
-    if stop_sflow is not None:
-        stop_sflow.set()
+    if app.state.sflow_stop is not None:
+        app.state.sflow_stop.set()
     log.info("NXray stopped")
 
 

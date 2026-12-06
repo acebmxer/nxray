@@ -293,8 +293,10 @@ per line, as `NAME=value`, with no quotes and no spaces around the `=`: the
 tool takes each line as it stands.
 
 To add a setting, for example `NXRAY_SFLOW_PORT=6343` so NXray listens for sFlow
-(the Traffic page's collector; `install --sflow` writes the same line), in the
-switch's command line:
+(the Traffic page's collector; `install --sflow` writes the same line, and
+**Set up sFlow** on the Traffic page adds it and starts listening with no
+restart, so this is only needed to do it by hand), in the switch's command
+line:
 
     run bash sudo -u admin sh -c 'echo NXRAY_SFLOW_PORT=6343 >> /bootflash/nxray-switch/settings'
 

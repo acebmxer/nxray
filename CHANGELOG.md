@@ -101,6 +101,18 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **An NXray on the switch did not listen for sFlow, and the Traffic page told it to do Docker
+  steps (#131).** On the Python install on the Nexus switch, **Send sFlow to NXray** set the
+  switch up but NXray's collector stayed **Off**, and the page, the hint under **UDP port** and the
+  "Done" message told the reader to edit `nxray.env` and `docker-compose.yml` and run `docker
+  compose up -d`, none of which exist there. **Set up sFlow** now also makes NXray start
+  listening on the UDP port in the form, at once and with no restart, and keeps
+  `NXRAY_SFLOW_PORT` in `/bootflash/nxray-switch/settings` (the line `install --sflow` writes) so
+  it listens again after a restart. It does this when the switch already has the sFlow lines, too
+  ("Nothing to change"). If the port is taken, or the file cannot be written, the message says
+  so and what to do. NXray on another machine keeps its text and behaviour: the port has to be
+  published in its compose file, which NXray cannot change.
+
 - **An NXray on the switch could not turn on port changes or do any other step that needs the
   admin login (#129).** Those steps type configuration lines into the switch over SSH, and the
   switch refuses a password SSH sign-in from itself, so **Turn on** on the Switch page stopped

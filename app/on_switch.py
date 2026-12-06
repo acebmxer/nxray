@@ -11,11 +11,15 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from app.switch_jobs import Job
 from app.switch_ssh import Session, SshCommandError
 
 TOOL = "/bootflash/nxray-switch/nxray-switch.sh"
+# The settings the install tool starts NXray with, one NAME=value per line (the file is owned by
+# the user NXray runs as, in a folder only root writes to, so it can be changed in place only).
+SETTINGS_FILE = Path("/bootflash/nxray-switch/settings")
 STATUS_TIMEOUT = 60.0
 # The first start waits about a minute for the switch's random data, and an update downloads
 # 65 MB, so the actions get a generous time.
@@ -91,6 +95,24 @@ def local_update_command(version: str) -> list[str]:
     if not _VERSION_RE.fullmatch(version):
         raise ValueError(f"{version!r} is not a version such as 0.4.0 or 0.5.0-beta.1")
     return ["sudo", "-n", "sh", TOOL, "update", "--version", version]
+
+
+def save_sflow_port(port: int, path: Path = SETTINGS_FILE) -> str | None:
+    """Keep ``NXRAY_SFLOW_PORT=port`` in the settings file, so the collector the Traffic page
+    started comes back after a restart. A line already there is replaced, otherwise one is added
+    at the end. None when it is saved, else why it could not be."""
+    line = f"NXRAY_SFLOW_PORT={port}"
+    try:
+        text = path.read_text()
+        if any(old.startswith("NXRAY_SFLOW_PORT=") for old in text.splitlines()):
+            kept = [old for old in text.splitlines() if not old.startswith("NXRAY_SFLOW_PORT=")]
+            path.write_text("\n".join([*kept, line]) + "\n")
+        else:
+            with path.open("a") as out:
+                out.write(("" if not text or text.endswith("\n") else "\n") + line + "\n")
+    except OSError as exc:
+        return exc.strerror or str(exc)
+    return None
 
 
 def parse_status(printed: str) -> OnSwitch | None:

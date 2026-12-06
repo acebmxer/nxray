@@ -135,17 +135,18 @@ trunks and ports with several devices included**, on the **Traffic** page
 
 **Turning it on.**
 
-1. **NXray on the switch** (the main way): install with `--sflow`, or add
-   `NXRAY_SFLOW_PORT=6343` to `/bootflash/nxray-switch/settings` and run
-   `run bash sudo sh /bootflash/nxray-switch.sh restart` (see [Changing a
-   setting](install-on-switch.md#changing-a-setting)). This only makes NXray
-   listen; the switch's own sFlow collector is changed in the next step, and
-   the switch takes just one.
+1. **NXray on the switch** (the main way): nothing to do first. Step 2's
+   **Set up sFlow** also makes NXray start listening on the UDP port you give,
+   at once and with no restart, and keeps `NXRAY_SFLOW_PORT` in
+   `/bootflash/nxray-switch/settings` so it listens again after a restart (an
+   install made with `--sflow` has that line from the start). The switch's own
+   sFlow collector is changed in the same step, and the switch takes just one.
    **Docker on another machine:** in `nxray.env`, set `NXRAY_SFLOW_PORT=6343`.
    In `docker-compose.yml`, uncomment the `"6343:6343/udp"` line under
    `ports:` (a compose file from before this has none: add `-
    "6343:6343/udp"` there). Run `docker compose up -d`. Either way the Traffic
-   page's **NXray's collector** card then says *Listening*.
+   page's **NXray's collector** card then says *Listening*. Until then the card
+   says *Off*.
 2. With **traffic measuring changes** on (role version 15; an admin presses
    **Turn on traffic measuring changes** on the Switch page), an operator or
    admin fills in **Send sFlow to NXray** on the Traffic page:
@@ -153,7 +154,9 @@ trunks and ports with several devices included**, on the **Traffic** page
      machine NXray runs on (filled in from the address your browser used);
    - **VRF**: `management` when NXray is on the network of the switch's
      management port, `default` when it is reached over the front ports;
-   - **UDP port**: the left number of the `/udp` line;
+   - **UDP port**: the port NXray listens on: the one it starts listening on when you
+     press **Set up sFlow** (on the switch), or the left number of the `/udp` line in
+     `docker-compose.yml`;
    - **The switch's agent address**: one of the switch's own IPv4 addresses,
      usually its management address (filled in from the address NXray uses
      for NX-API). Every datagram carries it, and NXray uses it to tell which

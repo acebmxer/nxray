@@ -6,6 +6,7 @@ specification; no switch output is recorded."""
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import re
 import socket
@@ -28,6 +29,7 @@ from app.nxapi import (
     validate_sflow_address,
     validate_sflow_vrf,
 )
+from app.on_switch import save_sflow_port
 from app.port_changes import TRAFFIC_RULES, role_lines
 from app.ports import parse_ports
 from app.sflow import (
@@ -827,6 +829,116 @@ def test_the_page_says_the_collector_is_off(logged_in: TestClient, enabled: Fake
     assert "No sFlow samples from this switch in this range." in text
     assert 'action="/traffic/sflow"' in page.text
     assert 'href="/traffic"' in page.text
+
+
+def test_a_docker_install_is_told_to_use_nxray_env_and_compose(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    text = _text(logged_in.get("/traffic").text)
+    assert "nxray.env" in text and "docker compose up -d" in text
+    assert "/bootflash/nxray-switch/settings" not in text
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "set NXRAY_SFLOW_PORT in nxray.env" in done and "docker-compose.yml" in done
+
+
+@pytest.fixture
+def on_the_switch(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings, monkeypatch
+) -> dict:
+    """NXray running on the switch, with the collector not started and no real socket or
+    settings file: what the page asked for is recorded."""
+    logged_in.app.state.settings = dataclasses.replace(  # type: ignore[attr-defined]
+        settings, on_switch=True
+    )
+    seen: dict = {"started": [], "saved": [], "save_result": None, "port_free": True}
+    collector = logged_in.app.state.sflow_collector  # type: ignore[attr-defined]
+
+    def fake_start(port, coll, db_path, keep_days):
+        seen["started"].append(port)
+        if not seen["port_free"]:
+            return None
+        coll.listening_port = port
+        return threading.Event()
+
+    def fake_save(port):
+        seen["saved"].append(port)
+        return seen["save_result"]
+
+    monkeypatch.setattr("app.routes.traffic.start_collector", fake_start)
+    monkeypatch.setattr("app.routes.traffic.save_sflow_port", fake_save)
+    assert collector.listening_port == 0
+    return seen
+
+
+def test_an_install_on_the_switch_has_no_docker_steps(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    text = _text(logged_in.get("/traffic").text)
+    assert "NXray is not listening for sFlow yet" in text and "no restart" in text
+    assert "docker" not in text.lower() and "nxray.env" not in text
+
+
+def test_setting_sflow_up_on_the_switch_starts_the_collector_at_once(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "Done: Turn on the sflow feature" in done
+    assert "NXray now listens for sFlow on UDP port 6343." in done
+    assert on_the_switch["started"] == [6343] and on_the_switch["saved"] == [6343]
+    assert "docker" not in done.lower() and "nxray.env" not in done
+    page = _text(logged_in.get("/traffic").text)
+    assert "Listening" in page and "on UDP port 6343" in page
+
+
+def test_the_collector_starts_even_when_the_switch_already_sends_sflow(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["port_free"] = False
+    first = _text(_setup(logged_in, confirm=True).text)  # sets the switch up; the port is taken
+    assert "NXray could not listen on UDP port 6343" in first
+    assert on_the_switch["saved"] == []
+
+    on_the_switch["port_free"] = True
+    again = _text(_setup(logged_in, confirm=True).text)
+    assert "Nothing to change" in again
+    assert "NXray now listens for sFlow on UDP port 6343." in again
+    assert on_the_switch["saved"] == [6343]
+
+    # Listening already: nothing more is started or written.
+    third = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray now listens" not in third
+    assert on_the_switch["started"] == [6343, 6343] and on_the_switch["saved"] == [6343]
+
+
+def test_a_port_that_cannot_be_opened_is_said_and_not_saved(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["port_free"] = False
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray could not listen on UDP port 6343" in done
+    assert on_the_switch["saved"] == []
+
+
+def test_a_settings_file_that_cannot_be_written_is_said(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["save_result"] = "Permission denied"
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray now listens on UDP port 6343, but could not keep that" in done
+    assert "Permission denied" in done and "NXRAY_SFLOW_PORT=6343" in done
+
+
+def test_the_port_is_kept_in_the_settings_file(tmp_path) -> None:
+    file = tmp_path / "settings"
+    file.write_text("NXRAY_ON_SWITCH=true\nNXRAY_ENABLE_HTTPS=true")
+    assert save_sflow_port(6343, file) is None
+    assert file.read_text() == (
+        "NXRAY_ON_SWITCH=true\nNXRAY_ENABLE_HTTPS=true\nNXRAY_SFLOW_PORT=6343\n"
+    )
+    file.write_text("NXRAY_SFLOW_PORT=0\nNXRAY_ON_SWITCH=true\n")
+    assert save_sflow_port(7000, file) is None
+    assert file.read_text() == "NXRAY_ON_SWITCH=true\nNXRAY_SFLOW_PORT=7000\n"
+    assert save_sflow_port(6343, tmp_path / "missing") is not None
 
 
 def test_setting_sflow_up_asks_first_then_sends_it(

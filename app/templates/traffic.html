@@ -20,7 +20,11 @@
     <p class="hint"><code>management</code> when NXray is on the same network as the switch's management port (mgmt0), <code>default</code> when it is reached through the front ports.</p>
     <label for="collector_port">UDP port</label>
     <input id="collector_port" name="collector_port" type="text" inputmode="numeric" value="{{ form.collector_port }}">
+    {% if on_switch %}
+    <p class="hint">The port NXray listens on{% if sflow_port %} ({{ sflow_port }}){% endif %}: set up sFlow below to start listening on it.</p>
+    {% else %}
     <p class="hint">The left number of the <code>/udp</code> line in docker-compose.yml{% if sflow_port %} (NXray listens on {{ sflow_port }} inside its container){% endif %}.</p>
+    {% endif %}
     <label for="agent">The switch's agent address</label>
     <input id="agent" name="agent" type="text" value="{{ form.agent }}" inputmode="decimal" spellcheck="false" required>
     <p class="hint">One of the switch's own IPv4 addresses; every datagram carries it, and NXray uses it to tell which switch sent it. Its management address is the usual choice.</p>
@@ -89,7 +93,11 @@
     {% elif sflow_port %}
     <p class="alert alert-error" role="alert">NXray could not listen on UDP port {{ sflow_port }}: another program may use it. NXray's log says why.</p>
     {% else %}
+    {% if on_switch %}
+    <p class="lead"><span class="badge badge-unknown">Off</span> NXray is not listening for sFlow yet. <strong>Set up sFlow</strong> below starts it, with no restart.</p>
+    {% else %}
     <p class="lead"><span class="badge badge-unknown">Off</span> NXRAY_SFLOW_PORT is not set, so NXray does not listen for sFlow. Set <code>NXRAY_SFLOW_PORT=6343</code> in nxray.env, uncomment the <code>"6343:6343/udp"</code> line in docker-compose.yml, and run <code>docker compose up -d</code>.</p>
+    {% endif %}
     {% endif %}
     <dl class="facts">
       <dt>From this switch</dt>
