@@ -135,11 +135,17 @@ trunks and ports with several devices included**, on the **Traffic** page
 
 **Turning it on.**
 
-1. In `nxray.env`, set `NXRAY_SFLOW_PORT=6343`. In `docker-compose.yml`,
-   uncomment the `"6343:6343/udp"` line under `ports:` (a compose file from
-   before this has none: add `- "6343:6343/udp"` there). Run `docker compose
-   up -d`. The Traffic page's **NXray's collector** card then says
-   *Listening*.
+1. **NXray on the switch** (the main way): install with `--sflow`, or add
+   `NXRAY_SFLOW_PORT=6343` to `/bootflash/nxray-switch/settings` and run
+   `run bash sudo sh /bootflash/nxray-switch.sh restart` (see [Changing a
+   setting](install-on-switch.md#changing-a-setting)). This only makes NXray
+   listen; the switch's own sFlow collector is changed in the next step, and
+   the switch takes just one.
+   **Docker on another machine:** in `nxray.env`, set `NXRAY_SFLOW_PORT=6343`.
+   In `docker-compose.yml`, uncomment the `"6343:6343/udp"` line under
+   `ports:` (a compose file from before this has none: add `-
+   "6343:6343/udp"` there). Run `docker compose up -d`. Either way the Traffic
+   page's **NXray's collector** card then says *Listening*.
 2. With **traffic measuring changes** on (role version 15; an admin presses
    **Turn on traffic measuring changes** on the Switch page), an operator or
    admin fills in **Send sFlow to NXray** on the Traffic page:
@@ -152,6 +158,9 @@ trunks and ports with several devices included**, on the **Traffic** page
      usually its management address (filled in from the address NXray uses
      for NX-API). Every datagram carries it, and NXray uses it to tell which
      of its switches sent it;
+   - For NXray running on the switch itself, the address is the one the
+     install gave the VLAN interface and the VRF is `default`. (Pointing the
+     switch at an NXray on the switch has not been tried.)
    - **Sample one frame in** 4096 (the switch's default), 8192, 16384, 32768
      or 65536;
    - **Ports to sample**: every front port, those up now, or a list such as

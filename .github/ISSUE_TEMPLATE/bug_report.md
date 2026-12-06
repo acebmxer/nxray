@@ -20,8 +20,9 @@ assignees: ''
 
 ## Logs
 
-<!-- docker compose logs nxray, with addresses, usernames and anything else
-     sensitive removed. -->
+<!-- On the switch: the end of /bootflash/nxray-switch/data/nxray.log. In Docker:
+     docker compose logs nxray. Remove addresses, usernames and anything else
+     sensitive. -->
 
 ```
 (paste output here)
@@ -33,8 +34,8 @@ assignees: ''
 |-------|-------|
 | NXray version | <!-- page footer, e.g. "NXray v0.3.0", or `curl -s localhost:8080/healthz` --> |
 | Switch model & NX-OS version | <!-- from `show version` --> |
-| Docker | <!-- output of `docker --version` --> |
-| Host OS | <!-- e.g. Fedora 45, Ubuntu 26.04 --> |
+| How NXray runs | <!-- on the switch (Python), or Docker on another machine (and the output of `docker --version`) --> |
+| Host OS | <!-- Docker only: e.g. Fedora 45, Ubuntu 26.04 --> |
 | Page affected | <!-- e.g. Dashboard, Ports, VLANs, Settings --> |
 
 ## Does the same happen on the switch itself?

@@ -126,6 +126,25 @@ user, allows TLS 1.2 and 1.3 only, and passes the visitor's address on so
 sign-in throttling still counts per address. It is
 not built to be exposed to the internet.
 
+**On the switch itself.** From v0.4.0 the main way to run NXray is as a program
+on the Nexus switch it manages (see [Running NXray on the switch
+itself](docs/install-on-switch.md)); the points above hold there too, with
+these differences. NXray runs as the switch's `admin` shell user, not root, and
+that user can run `sudo` without a password (the start rule after a reload and
+**Update now** use it), so anyone who takes over the NXray process has the
+switch's `admin` shell, which is more than NXray's own switch account allows:
+the container's user on a Docker host has no such reach. Its web page answers
+on an address you give a VLAN interface in the default VRF, so who can reach it
+is decided by who can reach that VLAN; use the built-in HTTPS and keep it off
+networks you do not trust. NX-API is moved to the default VRF for it (see the
+page above), which changes who can reach NX-API. Its settings file, which holds
+the sign-in password's hash, is readable only by `admin` and root. There is no
+Docker socket to mount: **Update now** asks the install tool to download the
+release's package from GitHub, once a day for the check and on **Update now**,
+and checks it against its published checksum; GitHub is the only outside address that update contacts.
+Its admin steps use the switch's own command line instead of SSH, because the
+switch refuses an SSH sign-in from itself.
+
 **Self-update.** Off by default, and then NXray never contacts Docker or
 ghcr.io. Turning it on means mounting the Docker socket into the container,
 which is root on the host: anyone who can make NXray misbehave could start a

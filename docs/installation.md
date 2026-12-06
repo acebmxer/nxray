@@ -2,13 +2,24 @@
 
 [← back to the README](../README.md)
 
-NXray runs as one Docker container. The image is published to GitHub
-Container Registry, so two files are the whole deployment: there is nothing
-to clone and nothing to build.
+**From v0.4.0 the main way to run NXray is on the Nexus switch itself**, as a
+program with its own Python and no Docker: see [Running NXray on the switch
+itself](install-on-switch.md). This page is the second choice: NXray as one
+Docker container on a machine of your own, which still works and is kept up to
+date. The image is published to GitHub Container Registry, so two files are
+the whole deployment: there is nothing to clone and nothing to build.
 
-This page sets NXray up on a machine of your own. NXray can also run on the
-Nexus switch itself, in Docker or as a program with no Docker: see
-[Running NXray on the switch itself](install-on-switch.md).
+Of the rest of this page, **Accounts and roles**, **Time zone and clock**,
+**History** and **Alerts** describe NXray itself and apply to an NXray on the
+switch too. **Steps**, **HTTPS**, **Self-update** (with **Beta versions**),
+**Building from a clone**, **Updating** and **If it does not start** are for
+the Docker container only: they use the compose file, `nxray.env`, the Docker
+socket and `docker compose`. On the switch the install makes the HTTPS choice
+(HTTPS on port 8443 unless you give `--http`), and the settings file, the
+update (the Settings page or the tool) and the restart are described in
+[Running NXray on the switch itself](install-on-switch.md) and
+[Configuration](configuration.md). Where the Accounts, History and Alerts
+sections say "container", on the switch read "NXray".
 
 ## Requirements
 
@@ -173,7 +184,8 @@ new phone. **New backup codes** on the same page gives you ten fresh ones
 when you are running low. No phone and no backup codes left: another admin
 presses **Turn off** in the Two-factor column on the Users page. If you are
 the only admin, run this on the machine NXray runs on, in the `nxray`
-folder:
+folder (Docker installs; for NXray on the switch see [A forgotten
+password](install-on-switch.md#a-forgotten-password)):
 
     docker compose exec nxray python -m app.resetpw --2fa-off admin
 
@@ -188,7 +200,8 @@ two-factor sign-in up again.
 
 Another admin can set a new one on the Users page. If nobody who can is
 able to sign in, set it from the machine NXray runs on, in the `nxray`
-folder:
+folder (Docker installs; for NXray on the switch see [A forgotten
+password](install-on-switch.md#a-forgotten-password)):
 
     docker compose exec nxray python -m app.resetpw admin
 

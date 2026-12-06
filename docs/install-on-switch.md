@@ -2,20 +2,32 @@
 
 [← back to the README](../README.md)
 
+**From v0.4.0 this is the main way to run NXray: as a program on the Nexus
+switch it manages, with no Docker and no second machine.** The web interface is
+there whenever the switch is, and an update is a button on NXray's own Settings
+page. Running NXray in Docker on another machine works too and is kept up to
+date, but it is the second choice.
+
 NXray can run in three ways. You choose when you install it, and the app is the
 same in all three:
 
 | | Where it runs | How it is installed | Status |
 | --- | --- | --- | --- |
-| **1. Docker on another machine** | A Docker host or VM that reaches the switch | The published image, as in [Installation](installation.md) | The way NXray was designed; nothing on this page applies |
-| **2. Docker on the switch** | In a container on the Nexus switch | By hand, below | Run by hand and it worked, but the switch's Docker is too old, and the page is not reachable on the management address without a relay; **not recommended** |
-| **3. Python on the switch** | As a program on the Nexus switch, no Docker | `nxray-switch.sh`, below | Installed, started, updated and removed on a real switch; a reload was tried with the earlier by-hand steps |
+| **1. Python on the switch** (the main way) | As a program on the Nexus switch, no Docker | `nxray-switch.sh`, below | Installed, started, updated and removed on a real switch; a reload was tried with the earlier by-hand steps |
+| **2. Docker on another machine** (the second choice) | A Docker host or VM that reaches the switch | The published image, as in [Installation](installation.md) | Works as before; nothing on this page applies |
+| **3. Docker on the switch** | In a container on the Nexus switch | By hand, below | Run by hand and it worked, but the switch's Docker is too old, and the page is not reachable on the management address without a relay; **not recommended** |
 
-Way 3 has a package built for the switch with each release and an install tool
+Way 1 has a package built for the switch with each release and an install tool
 that checks the switch first, saves a copy of the running configuration before
 it changes anything, shows every change it will make, and has an undo. After
 the install the **NXray on the switch** page (under Switch) shows whether it
 runs and starts, stops, updates and removes it.
+
+Everything the other pages say about accounts, roles, HTTPS, history and
+alerts applies to NXray on the switch too; [Installation](installation.md)
+describes them. What differs is where the settings live (see
+[Configuration](configuration.md#where-the-settings-live)) and how it is
+updated and restarted, both below.
 
 Everything on this page was tried on one switch only: a Nexus N9K-C92160YC-X
 running NX-OS 9.3(16), already in production. Nothing was tried on a
@@ -151,20 +163,21 @@ configuration line and every file the install will add. Add `--gateway
 
 ### 3. Install
 
-In a terminal that has a keyboard (`ssh -t admin@10.100.1.253` and then the
-switch's command line, or the console), so it can ask for NXray's sign-in
-password and for your yes:
+Signed in to the switch over SSH (`ssh admin@10.100.1.253`) or on the console, at
+its command line, so it can ask for NXray's sign-in password and for your yes
+(a command sent through `ssh` with no terminal cannot answer them):
 
     run bash sudo sh /bootflash/nxray-switch.sh install --interface Vlan1 --address 10.100.1.252/24
 
 It then, in this order:
 
 1. runs the same checks and stops if anything is in the way;
-2. downloads the package (or uses `--package`);
-3. asks for the NXray sign-in password (the name is `admin`; `--user` changes it);
-4. saves a copy of the running configuration to
+2. shows the plan and asks **Make these changes?**: type `yes`;
+3. downloads the package (or uses `--package`) and checks its checksum;
+4. asks for the NXray sign-in password, twice (the name is `admin`; `--user`
+   changes it);
+5. saves a copy of the running configuration to
    `bootflash:nxray-switch/backups/before-install-<date>.cfg`;
-5. shows the plan again and asks **Make these changes?**: type `yes`;
 6. makes the changes to the running configuration (the VLAN interface, its
    address, the default route if you gave `--gateway`, `nxapi use-vrf
    default`, and the EEM rule `NXRAY-START-BOOT`), and starts NXray;
@@ -183,10 +196,13 @@ by `run bash sudo sh /bootflash/nxray-switch.sh help`.
 Open `https://10.100.1.252:8443` (use your address; the browser warns about the
 self-signed certificate until you upload your own on the Settings page) or,
 with `--http`, `http://10.100.1.252:8080`. The first page can take a minute to
-appear. Sign in, open **Switch** and set up the switch as usual ([Switch
-setup](switch-setup.md)), with the address `127.0.0.1`, port `443` and an admin
-login. The account name must not already exist on the switch. Setup saves the
-switch configuration.
+appear. Sign in with the name `admin` (or your `--user`) and the password you
+chose during the install. Then open **Switch** and fill in the form ([Switch
+setup](switch-setup.md)): **Switch address** `127.0.0.1`, **NX-API port**
+`443`, the switch's own **admin username and password**, and a **Name for
+NXray's account on the switch** that does not exist there yet (for example
+`nxray`). Tick the box that confirms the save and press **Create the account
+and connect**. Setup saves the switch configuration.
 
 ### Start after a reload
 
@@ -267,6 +283,45 @@ the saved copies of the configuration stay. NXray's own account on the switch
 is not removed: delete it first on the Switch page in NXray. Add `--save` to
 save the configuration.
 
+## Changing a setting
+
+NXray on the switch reads its settings from `/bootflash/nxray-switch/settings`
+(the file the install wrote, owned by `admin`, which NXray runs as, and
+readable only by it and root, as it holds the sign-in password's hash). The
+names and meanings are those in [Configuration](configuration.md). One value
+per line, as `NAME=value`, with no quotes and no spaces around the `=`: the
+tool takes each line as it stands.
+
+To add a setting, for example `NXRAY_SFLOW_PORT=6343` so NXray listens for sFlow
+(the Traffic page's collector; `install --sflow` writes the same line), in the
+switch's command line:
+
+    run bash sudo -u admin sh -c 'echo NXRAY_SFLOW_PORT=6343 >> /bootflash/nxray-switch/settings'
+
+Then restart, so NXray reads the file again (the page is gone for a minute or
+two):
+
+    run bash sudo sh /bootflash/nxray-switch.sh restart
+
+Use `sudo -u admin`, not plain `sudo`, so the file stays `admin`'s: NXray runs
+as `admin` and cannot read a file only root owns. To change a line that is
+already there, edit the file the same way: `run bash sudo -u admin vi
+/bootflash/nxray-switch/settings` (`vi` and `vim` are on the switch, `nano` is
+not). There is no compose file to change. The same setting on a Docker install
+is in [Traffic per VLAN and per device](traffic.md#measured-with-sflow).
+
+Tried on the switch: the append line on the real settings file, then the
+restart (NXray was back in about half a minute, the page answered and UDP 6343
+was listening), then the original file put back and a second restart. Not
+tried: changing an existing line with `vi`.
+
+## A forgotten password
+
+Another NXray admin can set a new one on the Users page. If nobody who can is
+able to sign in, the command Docker installs use (`python -m app.resetpw`,
+[Installation](installation.md#forgotten-password)) is not wrapped by the
+install tool yet, and has not been tried on a switch.
+
 ## If it does not work
 
 - **The page shows 502 Bad Gateway.** NXray is still starting; wait a minute.
@@ -298,10 +353,10 @@ switch's older C library accepts) and its own nginx 1.26 for HTTPS, because the
 switch has Python 3.4, glibc 2.22 and an nginx 1.7 that belongs to NX-API and
 is left alone.
 
-## Way 2: Docker on the switch
+## Way 3: Docker on the switch
 
 **Not recommended.** It ran by hand and its pages loaded, but it needs more than
-way 3 does:
+way 1 does:
 
 - The switch's own Docker is too old to pull the image, so a current Docker is
   added by hand (below).
@@ -312,7 +367,7 @@ way 3 does:
   the page is not reachable at the address people use. The only way found to
   make it work was a relay program on the switch (two small Python scripts) that
   joins the two networks. The relay is not part of the steps below, and nothing
-  starts it after a reload. Way 3 needs no relay.
+  starts it after a reload. Way 1 needs no relay.
 - A try at packaging it into the install tool (a script that mounts a 2 GB file
   as Docker's store and starts Docker in its own mount namespace) ended in a
   kernel panic and the switch restarted, so it is not part of the tool. Nothing
@@ -323,8 +378,8 @@ The switch's own Docker (1.13.1) cannot pull from ghcr.io (it answers "image
 not found"), so a current static Docker is unpacked into the memory disk; it
 pulls the image. Docker needs a store for images: the script below uses a 2 GB
 file on bootflash, as the switch's own Docker does. The address, route and NX-API
-setting are the same as for way 3 (run `plan` for the lines; `install` is for
-way 3). Save this as `d27.sh` and copy it to `/bootflash` as in step 1 above:
+setting are the same as for way 1 (run `plan` for the lines; `install` is for
+way 1). Save this as `d27.sh` and copy it to `/bootflash` as in step 1 above:
 
     # usage: sh d27.sh start mgmt|default | stop
     export PATH=/volatile/dnew/docker:$PATH
@@ -385,6 +440,6 @@ point, a file written to and read from bootflash, a command's output).
 Not tried: a factory-default switch; other models or NX-OS releases; the
 download from GitHub (a release with the package files is needed first); a
 reload after an install made by the tool; the password prompt; the NXray page
-against a real switch; the Switch page's Turn on button and a restart from the
+against a real switch; a line of the settings file changed with `vi`; the Switch page's Turn on button and a restart from the
 Config page on the switch itself; Docker on the switch started by a script (it ended in a kernel
 panic and a restart of the switch).

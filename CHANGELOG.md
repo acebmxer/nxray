@@ -40,8 +40,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   the new one does not answer) are there too. A new **NXray on the switch** page (Switch, NXray
   admin, stored admin login) shows whether it runs, its address and whether it starts after a
   reload, and starts, stops, restarts, updates and removes it. [Running NXray on the switch
-  itself](docs/install-on-switch.md) covers the three ways (Docker on another machine as before,
-  Python on the switch, and Docker on the switch by hand, not recommended: the switch's Docker is
+  itself](docs/install-on-switch.md) covers the three ways (Python on the switch, the main way;
+  Docker on another machine as before, the second choice; and Docker on the switch by hand, not recommended: the switch's Docker is
   too old, the page is not reachable on the management address without a relay program, and a
   scripted try ended in a kernel panic), a factory-default and a production switch, and the limits. Tried on one
   switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)); not on a factory-default one.
@@ -79,6 +79,19 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   to year, or that has no letters for a name, such as `-03`).
 
 ### Changed
+
+- **NXray on the switch is the main way to run NXray; Docker on another machine is the second
+  choice.** From this release the README, the Quick start, the requirements and the reading list
+  lead with the install on the Nexus switch itself (Python, no Docker, no second machine), and
+  Docker on another machine is described as the alternative that still works and is kept up to
+  date. [Running NXray on the switch itself](docs/install-on-switch.md) now opens as the main
+  install guide and orders the three ways Python on the switch, Docker on another machine, Docker
+  on the switch (not recommended); [Installation](docs/installation.md) says which of its parts
+  apply to an NXray on the switch too; [Configuration](docs/configuration.md) says where the
+  settings live and how to apply a change in each way; the sFlow steps on the
+  [Traffic](docs/traffic.md#measured-with-sflow) page and the threat model in
+  [SECURITY.md](SECURITY.md) cover the switch; and the bug report form asks how NXray runs and
+  where its log is.
 
 - **The Dashboard explains Intake and Exhaust (#111).** With the fans blowing back-to-front, the
   Exhaust sensor can read a degree or two below Intake, which looked like a fault. When the
