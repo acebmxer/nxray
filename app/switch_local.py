@@ -36,11 +36,22 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
+import httpx
+
+from app.nxapi import (
+    NxapiAuthError,
+    NxapiClient,
+    NxapiError,
+    NxapiUnreachable,
+    SwitchTarget,
+)
+from app.port_changes import account_roles
 from app.switch_ssh import (
     TERMINAL_WIDTH,
     ChannelShell,
     Session,
     Shell,
+    SshAuthError,
     SshCommandError,
     SshUnreachable,
     open_paramiko_session,
@@ -92,6 +103,44 @@ def is_this_switch(host: str) -> bool:
         return False
     mine = _local_addresses()
     return any(address.startswith("127.") or address in mine for address in resolved)
+
+
+def check_admin_login(
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    *,
+    timeout: float,
+    transport: httpx.BaseTransport | None = None,
+) -> None:
+    """Raise unless ``username`` and ``password`` are a network-admin login on the switch.
+
+    The command line this module opens belongs to the user NXray runs as, so it never looks
+    at the login a page asked for. A page that asks the person for the switch's admin login
+    (the restart) must therefore check it here first, over the switch's NX-API at ``host``
+    and ``port``, or anyone signed in to NXray as an admin could use the command line with
+    any text typed in. Over SSH the switch makes this check itself. Do not add a second way
+    to open the command line for a typed login that skips it.
+
+    SshAuthError when the switch refuses the login or it is not a network-admin account;
+    SshUnreachable when the switch's NX-API does not answer.
+    """
+    target = SwitchTarget(
+        host=host, port=port, username=username, password=password, timeout=timeout
+    )
+    try:
+        with NxapiClient(target, transport=transport) as client:
+            (accounts,) = client.show("show user-account")
+    except NxapiAuthError as exc:
+        raise SshAuthError("the switch refused the admin username or password") from exc
+    except NxapiUnreachable as exc:
+        raise SshUnreachable(f"the switch's NX-API did not answer: {exc}") from exc
+    except NxapiError as exc:
+        # The login was accepted but the account may not read the account list: not an admin.
+        raise SshAuthError("that account may not read the switch's accounts") from exc
+    if "network-admin" not in account_roles(accounts, username):
+        raise SshAuthError(f"{username} does not have the network-admin role")
 
 
 def _environment() -> dict[str, str]:

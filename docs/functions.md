@@ -521,12 +521,14 @@ NX-API certificate is. Tests pass a pretend opener through
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `is_this_switch` | `(host) -> bool` | Whether an address or name is this machine: a loopback address or one the kernel lists as its own (`/proc/net/fib_trie`) | `open_local_shell`, `open_local_session` | v0.4.0 |
-| `open_local_shell` | `(host, port, username, password, timeout) -> Shell` | The NX-OS command line through a `vsh` process when `host` is this switch (no password: it runs as the switch's own admin user), else `open_paramiko_shell` | `main.create_app` (`app.state.ssh_opener`, only when `NXRAY_ON_SWITCH` is on) | v0.4.0 |
+| `check_admin_login` | `(host, port, username, password, *, timeout, transport=None) -> None` | Raises SshAuthError unless the login is a `network-admin` account on the switch's NX-API (`show user-account`), SshUnreachable when NX-API does not answer: the check the switch's SSH makes itself and the local command line does not | `routes/config_page.config_reload` | v0.4.0 |
+| `open_local_shell` | `(host, port, username, password, timeout) -> Shell` | The NX-OS command line through a `vsh` process when `host` is this switch (no password asked: it runs as the switch's own admin user, so a typed login must go through `check_admin_login` first), else `open_paramiko_shell` | `main.create_app` (`app.state.ssh_opener`, only when `NXRAY_ON_SWITCH` is on) | v0.4.0 |
 | `open_local_session` | `(host, port, username, password, timeout) -> Session` | One long command (`vsh -c`) and the copies to and from bootflash as file reads and writes when `host` is this switch, else `open_paramiko_session` | `main.create_app` (`app.state.ssh_session_opener`, only when `NXRAY_ON_SWITCH` is on) | v0.4.0 |
 
 An NXray on the switch cannot sign in to the switch over SSH (the switch refuses a password
 sign-in from itself), so it passes these openers instead; every caller of `switch_ssh` takes them
-unchanged. The password typed on the page is not used for the switch it runs on.
+unchanged. The command line never asks for a password, so a page that asks for the admin login
+checks it with `check_admin_login` first (the restart does).
 
 ## `app/port_changes.py` — turning on port changes
 

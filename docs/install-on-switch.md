@@ -71,8 +71,10 @@ Read this before you start, especially on a switch other people depend on.
   line directly, as the `admin` user it runs as. It does this only for the
   switch whose address is the switch NXray runs on (`127.0.0.1` or its own
   address); another switch added to this NXray is still reached over SSH. The
-  admin password you type on those pages is not used on this route (the pages
-  are for NXray's admin role, and NXray itself runs as the switch's `admin`).
+  command line itself never asks for a password, so NXray checks the admin login
+  you type on a page first, with the switch's NX-API, and refuses a wrong one or
+  an account without the `network-admin` role, as an SSH sign-in would. A stored
+  admin login is used as stored.
 
 ## Requirements
 

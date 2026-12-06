@@ -143,7 +143,10 @@ Docker socket to mount: **Update now** asks the install tool to download the
 release's package from GitHub, once a day for the check and on **Update now**,
 and checks it against its published checksum; GitHub is the only outside address that update contacts.
 Its admin steps use the switch's own command line instead of SSH, because the
-switch refuses an SSH sign-in from itself.
+switch refuses an SSH sign-in from itself. That command line never asks for a
+login, so where a page asks for the switch's admin login (restarting the switch)
+NXray first checks it with the switch's NX-API and refuses a wrong login or an
+account without the `network-admin` role; a stored admin login is used as stored.
 
 **Self-update.** Off by default, and then NXray never contacts Docker or
 ghcr.io. Turning it on means mounting the Docker socket into the container,

@@ -101,6 +101,15 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **On the switch install, the switch admin login typed to restart the switch was never checked.**
+  The switch's own command line, which an NXray on the switch uses instead of SSH, never asks for
+  a login, so **Config > Restart the switch** restarted the switch for any username and password
+  typed in (the reload form accepted made-up ones). It now checks the typed login with the
+  switch's NX-API first, as the switch's SSH sign-in would, and refuses a wrong login, an unknown
+  account and an account without the `network-admin` role. SECURITY.md already said the login is
+  asked each time; it now also says the on-switch install checks it. Checked with a pretend
+  command line and a pretend switch; not tried on a real switch.
+
 - **On the switch install, sFlow never reached NXray, and the page said it was already set up
   (#132).** A switch does not deliver sFlow to an address it has itself: with the collector set to
   the switch's own address in VRF default the switch counted the datagrams as sent, and none
@@ -139,8 +148,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   instead, as the `admin` user it runs as, for the switch whose address is the one it runs on
   (`127.0.0.1` or its own address). That covers turning on port changes and the role upgrade at
   start, the Config page's restart, a pasted CA certificate, and the file copies, install
-  checks and `show tech-support` of the Files and Software pages; the password typed on those
-  pages is not used on this route. Another switch added to the same NXray is still reached
+  checks and `show tech-support` of the Files and Software pages. Another switch added to the same NXray is still reached
   over SSH. Tried on one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)) with a throwaway VLAN, a
   throwaway trust point with a pasted certificate, and a test file on bootflash, all removed
   afterwards; not tried: the Switch page's button itself, which would rewrite the role other

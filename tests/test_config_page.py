@@ -3,6 +3,7 @@ the functions to the Config page against the fake switch."""
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 import sqlite3
@@ -317,3 +318,76 @@ def test_restart_is_refused_when_the_role_lacks_the_rule(
     page = _post(logged_in, "/config/reload", confirm="yes")
     assert "Enter the switch" in _text(page.text)
     assert enabled.reloads == 0
+
+
+# ---- restarting from an NXray that runs on the switch ----------------------------------------
+#
+# The switch's own command line (app/switch_local.py) never asks for a login, so the restart
+# page has to check the typed one itself.
+
+
+@pytest.fixture
+def on_the_switch(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> FakeSwitch:
+    """NXray running on the switch it manages, whose command line takes any login."""
+    logged_in.app.state.settings = dataclasses.replace(settings, on_switch=True)  # type: ignore[attr-defined]
+    # The fake switch's address is this machine's own (what is_this_switch reads).
+    monkeypatch.setattr("app.switch_local._local_addresses", lambda: {"192.0.2.10"})
+    checking = enabled.ssh_opener()
+
+    def opener(host: str, port: int, username: str, password: str, timeout: float):
+        # As the real one: signed in as the user NXray runs as, whatever was typed.
+        return checking(host, port, "admin", ADMIN_PASSWORD, timeout)
+
+    logged_in.app.state.ssh_opener = opener  # type: ignore[attr-defined]
+    enabled.users["viewer"] = ("Viewer-pw-1", "network-operator")
+    # A role from before the restart rules: the page asks for the admin login.
+    _db(settings, "UPDATE switch_connection SET role_version = 17")
+    enabled.ssh_lines.clear()
+    return enabled
+
+
+def _restart_with(client: TestClient, user: str, password: str) -> str:
+    return _text(
+        _post(
+            client,
+            "/config/reload",
+            confirm="yes",
+            admin_user=user,
+            admin_password=password,
+            ssh_port="22",
+        ).text
+    )
+
+
+def test_on_the_switch_a_wrong_admin_password_does_not_restart_it(
+    logged_in: TestClient, on_the_switch: FakeSwitch
+) -> None:
+    shown = _restart_with(logged_in, "admin", "definitely-wrong")
+    assert "the switch refused that admin username or password" in shown
+    assert "reload" not in on_the_switch.ssh_lines
+
+
+def test_on_the_switch_a_made_up_user_does_not_restart_it(
+    logged_in: TestClient, on_the_switch: FakeSwitch
+) -> None:
+    shown = _restart_with(logged_in, "notarealuser", "whatever-1")
+    assert "the switch refused that admin username or password" in shown
+    assert "reload" not in on_the_switch.ssh_lines
+
+
+def test_on_the_switch_an_account_that_is_not_a_network_admin_does_not_restart_it(
+    logged_in: TestClient, on_the_switch: FakeSwitch
+) -> None:
+    shown = _restart_with(logged_in, "viewer", "Viewer-pw-1")
+    assert "Not restarted" in shown
+    assert "reload" not in on_the_switch.ssh_lines
+
+
+def test_on_the_switch_the_right_admin_login_restarts_it(
+    logged_in: TestClient, on_the_switch: FakeSwitch
+) -> None:
+    shown = _restart_with(logged_in, "admin", ADMIN_PASSWORD)
+    assert "the switch is restarting" in shown
+    assert on_the_switch.ssh_lines[-2:] == ["terminal dont-ask", "reload"]
