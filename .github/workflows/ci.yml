@@ -195,3 +195,22 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
           trivyignores: .trivyignore
+
+  switch-package:
+    name: Switch package build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The package for running NXray on a Nexus switch (switch/build-package.sh).
+      - name: Build the package
+        run: sh switch/build-package.sh switch/out
+
+      - name: Check what is in it
+        run: |
+          listing=$(tar -tzf switch/out/nxray-switch.tgz)
+          for name in python/bin/python3 app/__init__.py nginx/sbin/nginx tool/nxray-switch.sh VERSION; do
+            printf '%s\n' "$listing" | grep -qx "$name" || { echo "::error::$name is missing from the package"; exit 1; }
+          done
+          (cd switch/out && sha256sum -c nxray-switch.tgz.sha256)
+

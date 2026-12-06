@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger("nxray.jobs")
 
-KINDS = ("techsupport", "checksum", "impact", "install", "upload")
+KINDS = ("techsupport", "checksum", "impact", "install", "upload", "onswitch")
 RUNNING, DONE, FAILED = "running", "done", "failed"
 
 

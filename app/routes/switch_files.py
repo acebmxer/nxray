@@ -83,11 +83,12 @@ def _can_change(request: Request, connection: SwitchConnection | None) -> bool:
 
 
 def _session_opener(
-    request: Request, connection: SwitchConnection
+    request: Request, connection: SwitchConnection, off: str = FILE_CHANGES_OFF
 ) -> tuple[Callable[[], Session] | None, str]:
-    """A way to open an SSH session with the stored admin login, or why there is none."""
+    """A way to open an SSH session with the stored admin login, or why there is none
+    (``off`` is said when the stored login is not set up; other pages pass their own)."""
     if not connection.file_changes_enabled:
-        return None, FILE_CHANGES_OFF
+        return None, off
     login = admin_login(request, connection)
     if login is None:
         return None, NO_ADMIN_LOGIN[0].upper() + NO_ADMIN_LOGIN[1:]

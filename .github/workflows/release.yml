@@ -57,3 +57,23 @@ jobs:
             OUI_REFRESH=${{ github.run_id }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The package for running NXray on a Nexus switch itself (docs/install-on-switch.md),
+  # attached to the release the tag was made from. Its version is the tag's.
+  package:
+    name: Build the switch package and attach it to the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the package
+        run: NXRAY_VERSION="${GITHUB_REF_NAME#v}" sh switch/build-package.sh switch/out
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            switch/out/nxray-switch.tgz switch/out/nxray-switch.tgz.sha256 switch/out/nxray-switch.sh

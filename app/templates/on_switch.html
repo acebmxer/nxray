@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}NXray on the switch — NXray{% endblock %}
+{% block head_extra %}{% if running %}<meta http-equiv="refresh" content="5;url=/on-switch">{% endif %}{% endblock %}
+
+{% block content %}
+<p class="breadcrumb"><a href="/switch-admin">← Switch admin</a></p>
+<h1 class="page-title">NXray on the switch</h1>
+<p class="lead">NXray can run on the Nexus switch itself, with no second machine. This page shows that install and starts, stops, updates and removes it.</p>
+{% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
+{% with what = "The action" %}{% include "_switch_job.html" %}{% endwith %}
+
+{% if not connection %}
+<div class="card"><p>No switch is set up yet.</p></div>
+{% elif problem %}
+<div class="card"><p class="alert alert-error" role="alert">{{ problem }}</p></div>
+{% elif tool_missing or (state and not state.installed) %}
+<section class="card">
+  <h2 class="card-title">Not installed on this switch</h2>
+  <p>{% if tool_missing %}The install tool is not on the switch.{% else %}The install tool is on the switch, and NXray is not installed.{% endif %}
+  The install is made from the switch's own command line, so it can show every change before it makes it and save a copy of the configuration first.
+  Both ways (Python on the switch, or Docker on the switch) are described in
+  <a href="https://github.com/acebmxer/nxray/blob/main/docs/install-on-switch.md">Running NXray on the switch itself</a>.</p>
+</section>
+{% elif state %}
+<section class="card">
+  <h2 class="card-title">NXray on this switch</h2>
+  <dl class="facts">
+    <dt>Runs as</dt><dd>{{ state.way_words }}</dd>
+    <dt>Version</dt><dd>{{ state.version or "-" }}</dd>
+    <dt>Running now</dt><dd>{% if state.running %}<span class="badge badge-ok">yes</span>{% else %}<span class="badge">no</span>{% endif %}</dd>
+    <dt>Address</dt><dd>{% if state.url %}<a href="{{ state.url }}">{{ state.url }}</a>{% else %}-{% endif %}{% if state.interface %} <span class="dim">({{ state.interface }}, {{ state.address }})</span>{% endif %}</dd>
+    <dt>Starts after a reload</dt><dd>{% if not state.rule %}<span class="warning">no: the start rule is missing from the switch</span>{% elif not state.rule_saved %}<span class="warning">not yet: the start rule is not in the startup configuration. Save the configuration on the Config page.</span>{% else %}yes{% endif %}</dd>
+    <dt>NX-API answers in</dt><dd>{{ state.nxapi_vrf or "-" }}{% if state.nxapi_vrf and state.nxapi_vrf != "default" %} <span class="warning">NXray on the switch can only reach NX-API in the default VRF</span>{% endif %}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Actions</h2>
+  <p class="note">Each runs on the switch as its admin. If this page is NXray running on the switch itself, stop, restart, update and remove take the page away for a while.</p>
+  <div class="form-grid">
+  {% if not state.running %}
+  <form method="post" action="/on-switch/start" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <p class="label">Start</p>
+    <p class="hint">The first start can take a minute or two.</p>
+    <div class="button-row"><button type="submit" class="btn btn-primary" {% if running %}disabled{% endif %}>Start</button></div>
+  </form>
+  {% else %}
+  <form method="post" action="/on-switch/stop" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <p class="label">Stop</p>
+    <div class="button-row"><button type="submit" class="btn btn-quiet" {% if running %}disabled{% endif %}>Stop…</button></div>
+  </form>
+  <form method="post" action="/on-switch/restart" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <p class="label">Restart</p>
+    <div class="button-row"><button type="submit" class="btn btn-quiet" {% if running %}disabled{% endif %}>Restart…</button></div>
+  </form>
+  {% endif %}
+  <form method="post" action="/on-switch/update" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <p class="label">Update</p>
+    <label for="update-version">Version</label>
+    <input id="update-version" name="version" type="text" spellcheck="false" placeholder="newest release">
+    <p class="hint">Leave it empty for the newest release, or type one such as 0.5.0 or 0.5.0-beta.1. The switch downloads it from GitHub. Settings and data stay.</p>
+    <div class="button-row"><button type="submit" class="btn btn-quiet" {% if running %}disabled{% endif %}>Update…</button></div>
+  </form>
+  <form method="post" action="/on-switch/remove" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <p class="label">Remove</p>
+    <p class="hint">Puts the switch back as it was before the install, and deletes NXray's files. Its data stays on bootflash.</p>
+    <div class="button-row"><button type="submit" class="btn btn-quiet" {% if running %}disabled{% endif %}>Remove…</button></div>
+  </form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

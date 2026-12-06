@@ -152,7 +152,7 @@ trustpoint both certificates and a key pair of its name, as on cisco-25gb. Bootf
 live in ``flash`` (name -> bytes); ``dir bootflash:`` lists them and ``delete bootflash:<f>
 no-prompt`` (network-admin only) removes one. ``session_opener()`` gives a pretend SSH
 session for the long commands and SCP copies (``app/switch_ssh.py``), answering from
-``flash``, ``impact_text``, ``install_text`` and ``tech_text``.
+``flash``, ``impact_text``, ``install_text``, ``tech_text`` and ``on_switch_output``.
 
 VRFs made on the switch live in ``vrfs`` (default and management are always
 there), an interface's VRF in its ``port_state`` (``vrf``). As on cisco-25gb,
@@ -699,6 +699,10 @@ class FakeSwitch:
     tech_text: bytes = b"`show switchname`\nnexus-lab\n" * 100
     # What the pretend SSH sessions ran, and whether they may sign in.
     session_commands: list[str] = field(default_factory=list)
+    # What `run bash sudo sh /bootflash/nxray-switch/nxray-switch.sh <word>` prints, by the
+    # first word after the tool's name (status, start, ...); a word with no entry prints the
+    # shell's "No such file" for the tool, as on a switch the installer was never run on.
+    on_switch_output: dict[str, str] = field(default_factory=dict)
     # When set, the CA fingerprint the pretend switch shows instead of the real one.
     ca_fingerprint: str = ""
     installs: list[str] = field(default_factory=list)
@@ -6057,6 +6061,15 @@ class FakeSession:
             yield text.encode()
             if "reboot" in text or "reloaded" in text:
                 raise SshUnreachable("the switch closed the SSH session")
+            return
+        if match := re.fullmatch(
+            r"run bash sudo sh /bootflash/nxray-switch/nxray-switch\.sh (\w+)(?: .*)?", command
+        ):
+            text = self.switch.on_switch_output.get(
+                match.group(1),
+                "sh: 0: Can't open /bootflash/nxray-switch/nxray-switch.sh: No such file\n",
+            )
+            yield text.encode()
             return
         if command == "show tech-support":
             data = self.switch.tech_text

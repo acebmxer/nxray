@@ -1,0 +1,28 @@
+# The NXray package for a Cisco Nexus switch (nxray-switch.tgz): NXray's code, its own Python
+# and libraries, and its own nginx, all built here so the switch needs nothing from outside.
+# Built by switch/build-package.sh; the result is the last stage's files.
+#
+# The switch has Python 3.4 and glibc 2.22, and its own nginx 1.7 belongs to NX-API, so nothing
+# of the switch's is used: Python is a standalone build, the libraries are wheels made for an
+# old C library (switch/build-python.py), and nginx comes with the C library it was built for.
+
+FROM python:3.13-slim AS python
+COPY pyproject.toml switch/build-python.py /build/
+RUN python /build/build-python.py /build/pyproject.toml /out
+
+# The same nginx the container image carries (Dockerfile: python:3.15-slim, Debian's nginx).
+FROM python:3.15-slim AS nginx
+RUN apt-get update && apt-get install -y --no-install-recommends nginx \
+    && mkdir -p /out/sbin /out/lib /out/etc \
+    && cp /usr/sbin/nginx /out/sbin/ \
+    && ldd /usr/sbin/nginx | awk '/=>/ { print $3 }' | while read -r f; do cp -L "$f" /out/lib/; done \
+    && cp -L /lib64/ld-linux-x86-64.so.2 /out/lib/ \
+    && cp /etc/nginx/mime.types /out/etc/
+
+FROM scratch
+COPY --from=python /out/python /python
+COPY --from=python /out/lib /lib
+COPY --from=nginx /out /nginx
+COPY docker/nginx.conf.template /nginx/etc/nginx.conf.template
+COPY app/ /app/
+COPY switch/nxray-switch.sh /tool/nxray-switch.sh

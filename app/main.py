@@ -63,6 +63,7 @@ from app.routes import (
     nbm,
     neighbors,
     ngoam,
+    on_switch,
     pbr,
     pfc,
     pki,
@@ -279,6 +280,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(aaa.router)
     app.include_router(pki.router)
     app.include_router(switch_files.router)
+    app.include_router(on_switch.router)
     app.include_router(pbr.router)
     app.include_router(itd.router)
     app.include_router(epbr.router)

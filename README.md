@@ -84,7 +84,7 @@ Taken against the test suite's pretend switch, with made-up devices.
 | Page | What it covers |
 | --- | --- |
 | [Installation](docs/installation.md) | Getting the container running |
-| [On the switch itself](docs/install-on-switch.md) | Running NXray on the Nexus switch: Docker on the switch or Python with no Docker, on a factory-default or a production switch |
+| [On the switch itself](docs/install-on-switch.md) | Running NXray on the Nexus switch with no second machine: an install tool, the NXray on the switch page, on a factory-default or a production switch |
 | [Configuration](docs/configuration.md) | Every setting, its default and what it does |
 | [Switch setup](docs/switch-setup.md) | What setup does on the switch, and how to undo it |
 | [Live figures](docs/live.md) | Pages that refresh themselves: the intervals, what it costs the switch, what Live measures |
@@ -343,6 +343,14 @@ default: *(built)*.
 20. **Several switches** in one NXray: add more on the Switch page, pick one
     in the top bar; each has its own history, port labels, backups and
     alerts. *(built)*
+21. **NXray on the switch itself**: run NXray on the Nexus switch it manages, as
+    a package with its own Python, with no Docker and no second machine. An
+    install tool that checks the switch, saves a copy of the configuration,
+    shows every change, starts NXray after a reload and has an undo; a
+    **NXray on the switch** page to start, stop, update and remove it; a
+    package built with each release. *(built; Python on the switch tried on one
+    switch, not on a factory-default one; Docker on the switch only by hand and
+    not recommended)*
 
 ## Contributing
 

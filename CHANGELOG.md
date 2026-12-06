@@ -11,14 +11,22 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
-- **Running NXray on the switch itself, written up (#125).** NXray needed a second machine
-  (a Docker host or VM) to reach the switch. A new page, [Running NXray on the switch
-  itself](docs/install-on-switch.md), describes the three ways to run it (Docker on another
-  machine as before, Docker on the switch, or Python with no Docker on the switch), and the
-  steps for the last two on a factory-default switch and on a switch already in production:
-  building the package, the address and NX-API setting the switch needs, starting NXray after
-  a reload, updating and taking it off. The steps are done by hand; a packaged install and a
-  page for it are still to be built (#125 stays open).
+- **Run NXray on the Nexus switch itself (#125).** NXray needed a second machine (a Docker host
+  or VM) to reach the switch, and had no web page when that machine was down. Each release (and
+  beta) now carries `nxray-switch.tgz`: NXray's own Python, libraries and nginx, about 60 MB,
+  built for the switch's older C library, plus `nxray-switch.sh`, a tool run in the switch's bash
+  shell. `check` and `plan` look at the switch and list every change; `install` saves a copy of
+  the running configuration, asks, gives a VLAN interface an address, keeps or adds the default
+  route, moves NX-API to the default VRF (the install says it replaces the management listener),
+  adds an EEM rule that starts NXray after "System ready" and starts it; `undo` puts back only
+  what the install added. `start`, `stop`, `status` and `update` (with the old version put back if
+  the new one does not answer) are there too. A new **NXray on the switch** page (Switch, NXray
+  admin, stored admin login) shows whether it runs, its address and whether it starts after a
+  reload, and starts, stops, restarts, updates and removes it. [Running NXray on the switch
+  itself](docs/install-on-switch.md) covers the three ways (Docker on another machine as before,
+  Python on the switch, and Docker on the switch by hand, not recommended: a scripted try ended
+  in a kernel panic), a factory-default and a production switch, and the limits. Tried on one
+  switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)); not on a factory-default one.
 
 - **A time zone for the times NXray shows (#110).** Every time was in UTC with no way to
   change it, so graph labels, the activity log and alert times were hours off for anyone not on

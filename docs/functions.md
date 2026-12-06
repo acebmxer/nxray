@@ -88,6 +88,7 @@ prose columns; those are a reviewer's job.
 | Read the files on bootflash, or (stored admin login, NXray admin) copy one to or from the switch with SCP, or delete one (never the image in use) | `app/switch_files.py` (`load_files_page`, `check_delete`, `check_upload`, `upload_work`); `NxapiClient.list_files`, `NxapiClient.delete_file`; copies through `switch_ssh.Session` |
 | Read the running and boot images and the last install, or (stored admin login, NXray admin) check an image's checksum, run the compatibility check and install it | `app/switch_files.py` (`load_software_page`, `checksum_work`, `impact_work`, `ready_to_install`, `install_work`), as background jobs (`app/switch_jobs.py`) |
 | Collect `show tech-support` (stored admin login, NXray admin), keep it gzipped and download it | `app/switch_files.py` (`tech_work`, `tech_file`), as a background job (`app/switch_jobs.py`) |
+| Read NXray running on the switch itself (installed with `switch/nxray-switch.sh`), or (stored admin login, NXray admin) start, stop, restart, update or remove it | `app/on_switch.py` (`read_on_switch`, `action_work`, `action_command`), as a background job (`app/switch_jobs.py`); the on-switch tool is `switch/nxray-switch.sh` |
 | Run slow switch work after the page has answered, one job of each kind per switch | `app/switch_jobs.py` (`Jobs.start`, `Jobs.get`) |
 | Read policy-based routing (route-maps, where they are applied, their counters) or change it: a route-map entry's ACL match, next hops or drop, a route-map's counters or deletion, an interface's IPv4 or IPv6 policy | `app/pbr.py` (`load_pbr_page`, `build_pbr_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_pbr` |
 | Read ITD (device groups, nodes, services, counters) or change it: a device group's probe, a node's weight, standby or hot standby, a service's device group, ingress, virtual address, spreading and state, a service's counters | `app/itd.py` (`load_itd_page`, `build_itd_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_itd` |
@@ -1990,6 +1991,18 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 
 `app/switch_jobs.py` holds the background jobs (`Jobs`, `Job`): one of each kind per
 switch at a time, in memory only, run at once in tests (`Jobs(background=False)`).
+
+## `app/on_switch.py` — NXray running on the switch itself
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `status_command` | `() -> str` | The command that has the install tool print its status | `read_on_switch` | v0.4.0 |
+| `action_command` | `(action, version="") -> str` | The command for start, stop, restart, update (newest release or a checked version) or remove (the tool's `undo --yes`); ValueError for anything else | `action_work` | v0.4.0 |
+| `parse_status` | `(printed) -> OnSwitch \| None` | The tool's `key: value` lines as a result; not installed, or None when the tool is not on the switch | `read_on_switch` | v0.4.0 |
+| `read_on_switch` | `(session) -> OnSwitch \| None` | Asks the switch over SSH what the tool says | `routes/on_switch` | v0.4.0 |
+| `action_work` | `(session, action, version="") -> Callable` | The job running one action; it ends well only when the tool printed that it went through | `on_switch_action` | v0.4.0 |
+| `on_switch_page` | `(request, username) -> Response` | `GET /on-switch`: what the install tool says about NXray on this switch; NXray admin only | router | v0.4.0 |
+| `on_switch_action` | `(request, action, username, csrf, confirm, version) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start | router | v0.4.0 |
 
 ## `app/vxlan.py` — VXLAN and EVPN: the NVE interface, VNIs, EVPN settings, and every setting
 

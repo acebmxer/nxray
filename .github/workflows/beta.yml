@@ -124,6 +124,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The package for running NXray on a Nexus switch itself (docs/install-on-switch.md),
+      # with the beta's own name, attached to the pre-release.
+      - name: Build the switch package
+        env:
+          BETA: ${{ needs.prepare.outputs.beta }}
+        run: NXRAY_VERSION="$BETA" sh switch/build-package.sh switch/out
+
       - name: Create the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,4 +142,5 @@ jobs:
           unreleased=$(awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f' CHANGELOG.md)
           notes=$(printf '%s\n\n%s' "Beta build from the dev branch, for testing before it reaches main. To run it, use the image tag :beta (or :$BETA to pin this build): $image:beta" "$unreleased")
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$tag" --prerelease --notes "$notes"
+            --title "$tag" --prerelease --notes "$notes" \
+            switch/out/nxray-switch.tgz switch/out/nxray-switch.tgz.sha256 switch/out/nxray-switch.sh
