@@ -11,9 +11,13 @@ updates:
     labels:
       - "dependencies"
 
-  # Python dependencies declared in pyproject.toml.
+  # Python dependencies declared in pyproject.toml. switch/requirements.txt is left out: it is
+  # generated (switch/build-python.py --lock) with only versions that have a wheel for the
+  # switch's C library, so a plain version bump there breaks the package build.
   - package-ecosystem: "pip"
     directory: "/"
+    exclude-paths:
+      - "switch/**"
     target-branch: "dev"
     schedule:
       interval: "weekly"
