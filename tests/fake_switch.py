@@ -152,7 +152,7 @@ trustpoint both certificates and a key pair of its name, as on cisco-25gb. Bootf
 live in ``flash`` (name -> bytes); ``dir bootflash:`` lists them and ``delete bootflash:<f>
 no-prompt`` (network-admin only) removes one. ``session_opener()`` gives a pretend SSH
 session for the long commands and SCP copies (``app/switch_ssh.py``), answering from
-``flash``, ``impact_text``, ``install_text`` and ``tech_text``.
+``flash``, ``impact_text``, ``install_text``, ``tech_text`` and ``on_switch_output``.
 
 VRFs made on the switch live in ``vrfs`` (default and management are always
 there), an interface's VRF in its ``port_state`` (``vrf``). As on cisco-25gb,
@@ -464,6 +464,7 @@ _ADMIN_KEYS = tuple(
         r"(ip domain-name)",
         r"(clock timezone)",
         r"(clock summer-time)",
+        r"(clock protocol)",
         r"(logging logfile)",
         r"(logging console)",
         r"(logging monitor)",
@@ -698,6 +699,10 @@ class FakeSwitch:
     tech_text: bytes = b"`show switchname`\nnexus-lab\n" * 100
     # What the pretend SSH sessions ran, and whether they may sign in.
     session_commands: list[str] = field(default_factory=list)
+    # What `run bash sudo sh /bootflash/nxray-switch/nxray-switch.sh <word>` prints, by the
+    # first word after the tool's name (status, start, ...); a word with no entry prints the
+    # shell's "No such file" for the tool, as on a switch the installer was never run on.
+    on_switch_output: dict[str, str] = field(default_factory=dict)
     # When set, the CA fingerprint the pretend switch shows instead of the real one.
     ca_fingerprint: str = ""
     installs: list[str] = field(default_factory=list)
@@ -706,6 +711,9 @@ class FakeSwitch:
     admin_lines: list[str] = field(default_factory=list)
     context_name_servers: list[tuple[str, str]] = field(default_factory=list)
     clock_sets: list[str] = field(default_factory=list)
+    # When set, "clock set" is refused as NX-OS does while the clock follows NTP or PTP,
+    # until "clock protocol none vdc 1" is in admin_lines.
+    clock_set_needs_none: bool = False
     log_text: str = field(
         default_factory=lambda: FIXTURES.joinpath("show_logging_last_doc.txt").read_text()
     )
@@ -3643,6 +3651,13 @@ class FakeSwitch:
         if cmd.startswith("clock set "):
             if not (is_admin or self._role_matches(user, cmd, None)):
                 return denied, context
+            if self.clock_set_needs_none and "clock protocol none vdc 1" not in self.admin_lines:
+                return _error(
+                    ident,
+                    "Setting clock from CLI is not allowed in this VDC. Use the following "
+                    'config command to use the "clock set" command. clock protocol none '
+                    "vdc <vdc_id>\n",
+                ), context
             self.clock_sets.append(cmd.removeprefix("clock set "))
             return _ok(ident, None), context
         if bare.startswith("hostname "):
@@ -3662,6 +3677,9 @@ class FakeSwitch:
             return None
         if not (is_admin or self._role_matches(user, f"conf t ; {cmd}", None)):
             return denied, context
+        if not undo and key.startswith("ntp server ") and not self._ntp_name_resolves(bare):
+            # As on cisco-25gb: the line is accepted, then the switch drops the server.
+            return _ok(ident, None), context
         if (
             undo
             and not any(line == key or line.startswith(key + " ") for line in self.admin_lines)
@@ -3678,6 +3696,22 @@ class FakeSwitch:
         elif not undo:
             self.admin_lines.append(cmd)
         return _ok(ident, None), context
+
+    def _ntp_name_resolves(self, line: str) -> bool:
+        """Whether the switch keeps ``ntp server <server> [use-vrf <vrf>]``: an address
+        always; a name only when a DNS server is set inside that VRF's own configuration
+        (the default VRF: a plain ``ip name-server``), as checked on cisco-25gb (#118)."""
+        words = line.split()
+        try:
+            ipaddress.ip_address(words[2])
+        except ValueError:
+            pass
+        else:
+            return True
+        vrf = words[words.index("use-vrf") + 1] if "use-vrf" in words else "default"
+        if vrf == "default":
+            return any(re.fullmatch(r"ip name-server \S+", ln) for ln in self.admin_lines)
+        return any(v == vrf for _, v in self.context_name_servers)
 
     def _protocol(
         self, user: str, is_admin: bool, cmd: str, ident: int, context: tuple[str, str] | None
@@ -6027,6 +6061,15 @@ class FakeSession:
             yield text.encode()
             if "reboot" in text or "reloaded" in text:
                 raise SshUnreachable("the switch closed the SSH session")
+            return
+        if match := re.fullmatch(
+            r"run bash sudo sh /bootflash/nxray-switch/nxray-switch\.sh (\w+)(?: .*)?", command
+        ):
+            text = self.switch.on_switch_output.get(
+                match.group(1),
+                "sh: 0: Can't open /bootflash/nxray-switch/nxray-switch.sh: No such file\n",
+            )
+            yield text.encode()
             return
         if command == "show tech-support":
             data = self.switch.tech_text

@@ -80,6 +80,7 @@
   ("Switch", "/files", "Files", "switch-admin", "/files", false),
   ("Switch", "/software", "Software", "switch-admin", "/software", false),
   ("Switch", "/tech-support", "Tech support", "switch-admin", "/tech-support", false),
+  ("Switch", "/on-switch", "NXray on the switch", "switch-admin", "/on-switch", true),
   ("Switch", "/config", "Config", "config", "/config", true),
   ("Switch", "/switch", "Switch", "switch", "/switch", true),
   ("Admin", "/users", "Users", "users", "/users", true),
@@ -171,15 +172,17 @@
       {% set live_own = live_page is defined and live_page %}
       {% set live_whole = not live_own and refreshes_whole_page(request.method, request.url.path) %}
       {% set live_floor = request.app.state.settings.live_clients_min_interval if live_own and live_page == "clients" else request.app.state.settings.live_min_interval %}
-      <form method="post" action="/preferences" class="live-picker" data-live-picker{% if live_own %} data-live-url="{{ live_url }}"{% elif live_whole %} data-live-url="{{ back_to }}" data-live-whole{% else %} data-live-none{% endif %} data-live-floor="{{ live_floor }}" aria-label="Refresh">
+      <form method="post" action="/preferences" class="live-picker" data-live-picker{% if live_own %} data-live-url="{{ live_url }}"{% elif live_whole %} data-live-url="{{ back_to }}" data-live-whole{% else %} data-live-none{% endif %} data-live-floor="{{ live_floor }}" data-time-zone="{{ time_zone_name() }}" data-clock-format="{{ clock_format() }}" aria-label="Refresh">
         <input type="hidden" name="csrf" value="{{ form_token(request) }}">
         <input type="hidden" name="next" value="{{ back_to }}">
         <span class="live-stamp" data-live-stamp aria-live="off"></span>
         <button type="button" class="btn btn-quiet live-pause" data-live-pause hidden>Pause</button>
         <label for="live_choice" class="live-label">Refresh</label>
+        {#- The Live window of Traffic and History moves on its own: a browser set to Off sees Live there. -#}
+        {% set live_shown = live_default if (live_default is defined and live_default and prefs.live == "off") else prefs.live %}
         <select id="live_choice" name="live">
           {% for key, words in live_choices.items() %}
-          <option value="{{ key }}"{% if prefs.live == key %} selected{% endif %}>{{ words }}</option>
+          <option value="{{ key }}"{% if live_shown == key %} selected{% endif %}>{{ words }}</option>
           {% endfor %}
         </select>
         <button type="submit" class="btn btn-quiet live-set">Set</button>
@@ -238,9 +241,6 @@
 <main class="{{ self.main_class() }} wrap-alone">
   {{ self.content() }}
 </main>
-<footer class="footer">
-  <span>NXray v{{ app_version }}</span>
-</footer>
 {% endif %}
 </body>
 </html>

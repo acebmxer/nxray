@@ -28,3 +28,6 @@ venv/
 build/
 .pytest_cache/
 .ruff_cache/
+
+# The package built by switch/build-package.sh.
+switch/out/

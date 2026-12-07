@@ -9,6 +9,287 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- **A sign-in has a longest life (#137).** A sign-in used to last as long as it was used: every
+  click moved its end forward, so a copied session cookie stayed good for months for anyone who
+  kept using it. A sign-in now also ends `NXRAY_SESSION_MAX_HOURS` after it began (default 168,
+  7 days; 1 to 8760), however much it is used, and the sign-in page says why: "You were signed
+  out because a sign-in lasts at most 7 days, however much it is used." The browser's cookie is
+  kept no longer than that either. Sessions already open when this version starts count from
+  the time they were signed in, so one older than the setting ends at its next click.
+  `NXRAY_SESSION_HOURS` (idle time) is unchanged. Described in `SECURITY.md`,
+  `docs/configuration.md` and `nxray.env.example`.
+
+- **The switch package and the install tool are signed by the release build (#134).** An update
+  on the switch runs as root and was checked only against a checksum published next to the
+  package, so anyone who could replace a release's files could replace the checksum too. The
+  release and beta workflows now sign `nxray-switch.tgz` and `nxray-switch.sh` (ECDSA P-256, with
+  the secret `NXRAY_RELEASE_SIGNING_KEY`; they stop when it is missing) and attach the `.sig`
+  files. The tool has the public key built in (also `switch/nxray-release.pub`, whose fingerprint
+  is in the docs) and refuses an install or update, from the command line or from **Update now**,
+  of a package it did not sign, before anything is stopped or replaced; the tool inside the package
+  is covered by that signature. A package given with `--package` needs its `.sig` beside it, or
+  `--allow-unsigned` for one you built yourself. The install steps now have you check the tool's
+  signature before the first run. An install made before this updates once with its old tool
+  (checksum only); that update brings the new tool. Tried with OpenSSL 1.0.2 on the switch (a
+  throwaway key, nothing installed); the build of v0.4.0-beta.9 made the signatures and the
+  tool's signature checks out against the built-in key, but an install or update on the switch
+  from a signed release has not been tried.
+
+- **An NXray on the switch sees new versions and updates itself (#126).** An NXray that runs on
+  the Nexus switch (Python on the switch) never learned that a newer release was out, and its
+  Settings page told the reader to run `docker compose`, which does not exist there. Its
+  **Settings > Updates** card now checks GitHub's list of releases once a day (and on **Check
+  now**), shows the version that runs and the newest one, and speaks of the switch instead of
+  Docker. **Include beta versions** works as before. **Update now** has the install tool download
+  the release's switch package, replace the one on bootflash and restart NXray; the accounts,
+  saved switches and history stay, and if the download or the start fails the old package keeps
+  running and the card says what the tool printed. The by-hand command is on the card and in
+  [Running NXray on the switch itself](docs/install-on-switch.md#updating-from-the-settings-page).
+  The tool writes `NXRAY_ON_SWITCH=true` into the settings it starts NXray with, and adds it to an
+  install made before it existed. The check reads GitHub with certifi's list of certificate
+  authorities, because the switch's Python found none of its own and every check failed. Tried on
+  one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)): the check, and Update now run as NXray's own
+  user through `sudo` (a version with no package failed at the download and left NXray running);
+  not yet an update to a newer release.
+
+- **Run NXray on the Nexus switch itself (#125).** NXray needed a second machine (a Docker host
+  or VM) to reach the switch, and had no web page when that machine was down. Each release (and
+  beta) now carries `nxray-switch.tgz`: NXray's own Python, libraries and nginx, about 60 MB,
+  built for the switch's older C library, plus `nxray-switch.sh`, a tool run in the switch's bash
+  shell. `check` and `plan` look at the switch and list every change; `install` saves a copy of
+  the running configuration, asks, gives a VLAN interface an address, keeps or adds the default
+  route, moves NX-API to the default VRF (the install says it replaces the management listener),
+  adds an EEM rule that starts NXray after "System ready" and starts it; `undo` puts back only
+  what the install added. `start`, `stop`, `status` and `update` (with the old version put back if
+  the new one does not answer) are there too. A new **NXray on the switch** page (Switch, NXray
+  admin, stored admin login) shows whether it runs, its address and whether it starts after a
+  reload, and starts, stops, restarts, updates and removes it. [Running NXray on the switch
+  itself](docs/install-on-switch.md) covers the three ways (Python on the switch, the main way;
+  Docker on another machine as before, the second choice; and Docker on the switch by hand, not recommended: the switch's Docker is
+  too old, the page is not reachable on the management address without a relay program, and a
+  scripted try ended in a kernel panic), a factory-default and a production switch, and the limits. Tried on one
+  switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)); not on a factory-default one.
+
+- **A time zone for the times NXray shows (#110).** Every time was in UTC with no way to
+  change it, so graph labels, the activity log and alert times were hours off for anyone not on
+  UTC. **Settings** now has a **Time zone** card: an admin picks a zone from the list and the
+  graph labels, the activity log, the alert history, the times in alert e-mails and messages, the
+  backups, the Traffic page and the update check all show that zone's clock, with its summer
+  time. UTC stays the default. The notes under the graphs name the zone, and the activity CSV
+  (`time_utc`) and the webhook times stay UTC. The switch's own clock is not changed.
+- **Live traffic cards on the Dashboard (#107).** The Dashboard now opens with **Traffic, last 40
+  minutes**: a card for each of the eight busiest ports and port-channels, drawn like TrueNAS's
+  network interface cards, with the name, the newest In and Out, whether the link is up, and a
+  chart with In as a filled area above the line and Out below it. A port-channel's card adds up
+  its member ports. The newest part is measured from the byte counters at each refresh (every 2
+  seconds on Live) and the part before it comes from the stored one-minute samples, so the cards
+  are full as soon as the page opens. The Dashboard refreshes by itself (the Refresh box shows
+  Live there, even for a browser set to Off); the health figures are then read at most every 10
+  seconds, and the list of port-channels once a minute.
+
+- **A 12-hour or 24-hour clock for every time NXray shows (#123).** **Settings** now has a
+  **Clock** choice next to the time zone: 24-hour (18:30) or 12-hour (6:30 PM). The graph
+  labels, the pages, the activity log, the alert messages and the "Updated" time at the top
+  of a page all follow it and the chosen zone. The "Updated" time used the browser's own
+  clock and zone before.
+- **The switch's time zone is a drop-down, and its time can be set from NXray (#124).** Settings
+  only changes how NXray writes times; the switch keeps its own zone. On Switch admin, under
+  **Clock**, **Time zone** is now a list of zone names like the Settings one (starting at NXray's
+  zone) that sets the switch's `clock timezone` and `clock summer-time` (for America/New_York:
+  `clock timezone EST -5 0` and the US March-to-November rule), and **Set the time from NXray**
+  sets the switch's clock from NXray's clock, written in the switch's own zone. Both show the
+  lines on the confirm page. The old typed-in forms moved into **Zone and summer time, typed
+  in**, for a zone the list cannot give the switch (one whose summer-time dates change from year
+  to year, or that has no letters for a name, such as `-03`).
+
+### Changed
+
+- **NXray on the switch is the main way to run NXray; Docker on another machine is the second
+  choice.** From this release the README, the Quick start, the requirements and the reading list
+  lead with the install on the Nexus switch itself (Python, no Docker, no second machine), and
+  Docker on another machine is described as the alternative that still works and is kept up to
+  date. [Running NXray on the switch itself](docs/install-on-switch.md) now opens as the main
+  install guide and orders the three ways Python on the switch, Docker on another machine, Docker
+  on the switch (not recommended); [Installation](docs/installation.md) says which of its parts
+  apply to an NXray on the switch too; [Configuration](docs/configuration.md) says where the
+  settings live and how to apply a change in each way; the sFlow steps on the
+  [Traffic](docs/traffic.md#measured-with-sflow) page and the threat model in
+  [SECURITY.md](SECURITY.md) cover the switch; and the bug report form asks how NXray runs and
+  where its log is.
+
+- **The Dashboard explains Intake and Exhaust (#111).** With the fans blowing back-to-front, the
+  Exhaust sensor can read a degree or two below Intake, which looked like a fault. When the
+  switch reports its fans as back-to-front, a note under **Temperatures** now says that Intake
+  and Exhaust are the switch's names for where the sensors sit, that air goes in at the power
+  supplies and out at the ports, and that a colder Exhaust is not a fault.
+
+### Fixed
+
+- **The exact version is no longer shown to anyone who is not signed in (#136).** `/healthz`
+  answered with the version, and the sign-in page's footer said `NXray v…`, so a scan of a
+  network could pick out installs of a release with a known problem. `/healthz` now answers
+  `{"status": "ok"}` only (the container health check and the install tool look at the status
+  code, so they are unaffected) and the sign-in page has no footer. The version stays in the
+  left-hand menu after sign-in and under Settings. The bug report template no longer points at
+  `/healthz` for the version.
+
+- **NXray on the switch answers on the address it was installed on only (#135).** Its sign-in
+  page (plain HTTP and the built-in HTTPS) and the sFlow listener answered on every address the
+  switch has in the default VRF, so every other VLAN interface and loopback was one more place to
+  reach the sign-in page. The install tool now writes `NXRAY_LISTEN_ADDRESS` to the settings file;
+  the web page, nginx and the sFlow listener bind to that address only, and the tool's own
+  readiness check asks that address. An install made before this starts with its address from the
+  tool's state file at its next start (set the line to nothing to go back to every address).
+  Docker installs are unchanged: the setting is empty there. Not tried on a switch.
+
+- **The package built for the switch is built and checked as carefully as the Docker image
+  (#133).** Its nginx libraries were copied from a Debian image that was never upgraded, so the
+  switch ran OpenSSL 3.5.9 where the image had 3.5.10; the build now runs the image's
+  `apt-get upgrade` first. The standalone Python it carries is refused unless it matches a
+  pinned SHA-256, and the libraries come from `switch/requirements.txt`, exact versions with the
+  checksum of each file (made for the switch's older C library), so two builds of one version
+  carry the same libraries and a changed download stops the build. pip is left out of the
+  package after the install, as in the image. CI now scans the package's Python and libraries
+  and nginx's Debian packages with Trivy (high and critical, same exceptions as the image), and
+  Dependabot watches `switch/Dockerfile.package`, which it skipped, so its base images follow the
+  image's. A weekly check opens an issue when the pinned Python or the library list is behind.
+  Built and scanned in containers; the weekly check and Dependabot's new entry have not run yet.
+
+- **On the switch install, the switch admin login typed to restart the switch was never checked.**
+  The switch's own command line, which an NXray on the switch uses instead of SSH, never asks for
+  a login, so **Config > Restart the switch** restarted the switch for any username and password
+  typed in (the reload form accepted made-up ones). It now checks the typed login with the
+  switch's NX-API first, as the switch's SSH sign-in would, and refuses a wrong login, an unknown
+  account and an account without the `network-admin` role. SECURITY.md already said the login is
+  asked each time; it now also says the on-switch install checks it. Checked with a pretend
+  command line and a pretend switch; not tried on a real switch.
+
+- **On the switch install, sFlow never reached NXray, and the page said it was already set up
+  (#132).** A switch does not deliver sFlow to an address it has itself: with the collector set to
+  the switch's own address in VRF default the switch counted the datagrams as sent, and none
+  arrived (tried with the VLAN address, another VLAN address and 127.0.0.1 in VRF default, and
+  the management port's address and 127.0.0.1 in VRF management). What does arrive is the setup
+  where the collector is the address NXray is opened at, reached in VRF **management**: the
+  samples leave through the management port and come back in over the network, from the
+  management port's address, so that address also has to be the **agent address** or NXray
+  ignores the samples. On an NXray that runs on the switch, **Send sFlow to NXray** now fills the
+  form with that setup (the management port's address is read from the switch), also when the
+  switch already sends to itself, so the page offers the change instead of "Nothing to change".
+  A setup that cannot arrive (the switch's own address in a VRF other than management, the
+  management port's address as the collector, or another agent address) is refused with the
+  reason. A collector on another machine is left as it is. The hints under the form say why. The
+  management port has to be on the same network as the switch's address. NXray on another
+  machine is unchanged. Tried on one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)): the setup
+  made from the Traffic page filled the VLAN and device charts.
+
+- **An NXray on the switch did not listen for sFlow, and the Traffic page told it to do Docker
+  steps (#131).** On the Python install on the Nexus switch, **Send sFlow to NXray** set the
+  switch up but NXray's collector stayed **Off**, and the page, the hint under **UDP port** and the
+  "Done" message told the reader to edit `nxray.env` and `docker-compose.yml` and run `docker
+  compose up -d`, none of which exist there. **Set up sFlow** now also makes NXray start
+  listening on the UDP port in the form, at once and with no restart, and keeps
+  `NXRAY_SFLOW_PORT` in `/bootflash/nxray-switch/settings` (the line `install --sflow` writes) so
+  it listens again after a restart. It does this when the switch already has the sFlow lines, too
+  ("Nothing to change"). If the port is taken, or the file cannot be written, the message says
+  so and what to do. NXray on another machine keeps its text and behaviour: the port has to be
+  published in its compose file, which NXray cannot change.
+
+- **An NXray on the switch could not turn on port changes or do any other step that needs the
+  admin login (#129).** Those steps type configuration lines into the switch over SSH, and the
+  switch refuses a password SSH sign-in from itself, so **Turn on** on the Switch page stopped
+  at "The switch refused the admin username or password over SSH" with the right password.
+  An NXray that runs on the switch now types those lines into the switch's own command line
+  instead, as the `admin` user it runs as, for the switch whose address is the one it runs on
+  (`127.0.0.1` or its own address). That covers turning on port changes and the role upgrade at
+  start, the Config page's restart, a pasted CA certificate, and the file copies, install
+  checks and `show tech-support` of the Files and Software pages. Another switch added to the same NXray is still reached
+  over SSH. Tried on one switch (Nexus N9K-C92160YC-X, NX-OS 9.3(16)) with a throwaway VLAN, a
+  throwaway trust point with a pasted certificate, and a test file on bootflash, all removed
+  afterwards; not tried: the Switch page's button itself, which would rewrite the role other
+  installs use, and a real restart.
+
+- **An NTP server added by name was dropped by the switch even with a DNS server set (#118).**
+  On the Nexus 9300 here the name resolves, the line is taken and the switch then removes it,
+  also with the DNS server set inside the management VRF and with **Preferred** ticked. After
+  adding a name NXray now reads the configuration back and, when the name is gone, adds the
+  IPv4 address it finds for the name (same VRF, same Preferred setting) and says so on the page.
+- **The Time line on Switch admin fell back to the switch's own text once the switch had a
+  summer-time rule (#124).** Its clock text then ends in the summer-time name; NXray now reads
+  that name too and shows the time in the chosen zone.
+- **Switch admin showed the switch's clock in the switch's own zone, not the one chosen under
+  Settings (#121).** The Time line under Whole switch read, for example, `13:27:42 UTC` while the
+  graphs read 08:27 in the chosen zone. It now shows the switch's clock in that zone, like the
+  other pages (`2026-11-28 08:27:42 EST`). When the switch's own text cannot be turned into a
+  moment safely (a summer-time rule on the switch, or a zone other than UTC and the one the
+  switch is set to), the page keeps the switch's own text.
+- **An NTP server added by name showed "Done" though the switch dropped it (#118).** The switch
+  answers the command and then discards a name it cannot resolve in that VRF, so NXray reported
+  success for a server that was never kept. After adding an NTP server NXray now reads the
+  configuration back and, when the server is not there, shows that the switch did not keep it,
+  what a name needs and to use the IPv4 address, instead of "Done"; nothing is then marked as
+  unsaved. A server that is listed but has not answered (stratum 16, reach 0) now gets a note
+  under the page's title: normal in the first minute; if it stays so, a name may have made the
+  switch pick an IPv6 address, which never answers in a VRF with no IPv6 route.
+- **There was no way to add a DNS server inside a VRF (#119).** The DNS card only added servers
+  with `use-vrf`, which answer lookups from the default VRF; on a switch whose only default route
+  is in the management VRF, a lookup made inside that VRF (an NTP server by name) found no
+  server, and the help text said the two kinds work alike. **DNS servers set inside a VRF** now
+  has an **Add** form (`vrf context <vrf>` then `ip name-server`), and the DNS texts say which
+  kind answers which lookups. The limited role needs **Update** on the Switch page once (role
+  version 22, which uses the last of the 256 rule numbers a role takes); the broad role needs
+  nothing.
+- **The NTP servers card said only "type its address" (#120).** It now says the Server box takes
+  an IP address or a name, shows an example of each, and says the switch drops a name, so NXray
+  adds the IPv4 address it finds for the name instead (#118).
+- **"Set the time now" was refused with no way forward (#117).** The switch refuses `clock set`
+  while its clock follows NTP or PTP, which is its default even with no NTP server set, and
+  NXray only repeated the switch's message. The Switch admin page now says in plain words, above
+  the forms, when the clock comes from NTP or PTP and the time cannot be set by hand; a refusal
+  is explained the same way; and **Clock** has a new **Clock source** setting (none, ntp or ptp,
+  with a warning that none stops NTP and PTP setting the clock) to make it possible. The limited
+  role needs **Update** on the Switch page once (role version 21); the broad role needs nothing.
+- **One oversized sFlow datagram stopped the sFlow collector for good (#113).** A datagram with an
+  absurd sampling rate and frame length stood for more bytes than the database can hold, so
+  writing the minute failed and ended the collector's thread: nothing more was stored until NXray
+  restarted, while Traffic still said it was listening. A sample claiming a frame over 65,535
+  bytes or a sampling rate over 1 in 1,000,000,000 is now refused as damaged, a stored figure
+  is capped, and a failed write is logged and skipped so the next minute is still stored.
+- **Alerts accepted an e-mail password or webhook secret ending in a line break (#114).** The check
+  that refuses control characters let one through at the very end, so the value stored and used
+  differed from the one meant. It is now refused like one in the middle.
+- **Copying an NX-OS image failed with built-in HTTPS on (#112).** The nginx in front of NXray
+  refused any upload over 2 MB with "413 Request Entity Too Large" before NXray saw it, so the
+  Files page's **Copy a file to the switch** worked only for small files. Files up to 8 GB are
+  now let through on that one page, handed on as they arrive instead of being stored by nginx
+  first; every other form keeps the 2 MB limit. With built-in HTTPS off nothing changes.
+- **Settings said an uploaded certificate was "in use" when it was only saved (#115).** If NXray
+  could not tell nginx to load the new certificate, the page still said "Certificate saved and in
+  use" and visitors kept getting the old one. The page now says the certificate is saved but not
+  yet in use, and to restart the container.
+- **Traffic bursts missing from the stored history (#109).** Each stored minute of a port's In
+  and Out was the switch's average over the 30 seconds before the sample, so the other half of
+  every minute was never counted: a burst of a few seconds at 25 Gb/s could show as a fraction of
+  that, or not at all, on the Dashboard's traffic cards and the History page. Each minute now
+  stores what the port's byte counters moved since the previous sample, so every byte is counted.
+  The first sample after NXray starts still stores the switch's own figure.
+- **Holes in the Dashboard's CPU and memory chart (#108).** The chart was drawn only from the
+  readings taken while a Dashboard was open and in view, so each time the tab was in the
+  background, or no page was open, left a hole in both lines. It now fills that time from the
+  stored samples, one a minute, as the History page's Live window and the traffic cards do, so
+  the lines run through the whole 10 minutes.
+- **Live graphs on the Traffic and History pages (#106).** Both pages now open on a **Live, 40
+  minutes** window and move by themselves, at the pace of the Refresh box in the top bar (it shows
+  Live there, even for a browser set to Off). The Traffic page's VLAN cards are drawn from the
+  sFlow samples NXray holds in memory, a point every 10 seconds, so a burst shows as it happens and
+  the switch is not asked at all. The History page's charts take the newest part from the live
+  readings (ports measured from the byte counters, temperatures, fans, power, CPU and memory) and
+  the part before it from the stored samples. 1 hour to 30 days stay as they were, one point a
+  minute. Live readings are kept in memory only, and only while a page is open.
+
 ## [0.3.0] - 2026-11-14
 
 ### Added

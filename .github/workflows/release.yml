@@ -18,6 +18,13 @@ jobs:
     name: Build and push to GHCR
     runs-on: ubuntu-latest
     steps:
+      # The switch package is signed at the end; stop now rather than after the image is pushed.
+      - name: The release signing key is set
+        env:
+          SIGNING_KEY: ${{ secrets.NXRAY_RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set (see docs/install-on-switch.md, Build the package)"; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -57,3 +64,32 @@ jobs:
             OUI_REFRESH=${{ github.run_id }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The package for running NXray on a Nexus switch itself (docs/install-on-switch.md),
+  # attached to the release the tag was made from. Its version is the tag's.
+  package:
+    name: Build the switch package and attach it to the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Signed with the release key, which the install tool checks before it installs or updates.
+      - name: Build and sign the package
+        env:
+          SIGNING_KEY: ${{ secrets.NXRAY_RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set"; exit 1; }
+          keyfile="$RUNNER_TEMP/release.key"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$keyfile")
+          NXRAY_SIGNING_KEY="$keyfile" NXRAY_VERSION="${GITHUB_REF_NAME#v}" sh switch/build-package.sh switch/out
+          rm -f "$keyfile"
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            switch/out/nxray-switch.tgz switch/out/nxray-switch.tgz.sha256 switch/out/nxray-switch.tgz.sig \
+            switch/out/nxray-switch.sh switch/out/nxray-switch.sh.sig

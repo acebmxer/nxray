@@ -25,6 +25,7 @@ from app.dependencies import (
     share_switch_reads,
     templates,
 )
+from app.display_time import load_zone
 from app.history import start_sampler
 from app.live import LiveCache
 from app.logging_conf import configure_logging
@@ -62,6 +63,7 @@ from app.routes import (
     nbm,
     neighbors,
     ngoam,
+    on_switch,
     pbr,
     pfc,
     pki,
@@ -99,10 +101,16 @@ from app.routes import (
     vtp,
     vxlan,
 )
-from app.security import current_user, purge_expired_sessions, purge_old_login_attempts
+from app.security import (
+    TOO_OLD_QUERY,
+    current_user,
+    purge_expired_sessions,
+    purge_old_login_attempts,
+)
 from app.sflow import SflowCollector, start_collector
 from app.switch_jobs import Jobs
-from app.update import finish_pending_update, start_background_checker
+from app.switch_local import open_local_session, open_local_shell
+from app.update import finish_pending_update, start_background_checker, switch_update_log
 from app.users import bootstrap_admin
 
 
@@ -135,16 +143,21 @@ async def lifespan(app: FastAPI):
             )
         # An update still marked in progress means this is the container the
         # update just created; see app/update.py.
-        finish_pending_update(conn)
+        finish_pending_update(
+            conn, switch_log=switch_update_log(settings.data_dir) if settings.on_switch else None
+        )
+        zone = load_zone(conn)
         sessions = purge_expired_sessions(conn)
         attempts = purge_old_login_attempts(conn, settings.login_lockout_minutes)
     log.info(
-        "NXray %s started (data=%s, schema v%d, purged %d sessions, %d login attempts)",
+        "NXray %s started (data=%s, schema v%d, purged %d sessions, %d login attempts, "
+        "times in %s)",
         __version__,
         settings.data_dir,
         schema,
         sessions,
         attempts,
+        zone,
     )
 
     start_background_checker(settings)
@@ -167,16 +180,22 @@ async def lifespan(app: FastAPI):
         lambda: app.state.alert_transport,
         app.state.sflow_collector,
     )
-    stop_sflow = start_collector(
-        settings.sflow_port, app.state.sflow_collector, settings.db_path, settings.sflow_keep_days
+    # On app.state because the Traffic page can start the collector later (an install on the
+    # switch), and it is stopped here either way.
+    app.state.sflow_stop = start_collector(
+        settings.sflow_port,
+        app.state.sflow_collector,
+        settings.db_path,
+        settings.sflow_keep_days,
+        settings.listen_address,
     )
 
     yield
 
     if stop_sampler is not None:
         stop_sampler.set()
-    if stop_sflow is not None:
-        stop_sflow.set()
+    if app.state.sflow_stop is not None:
+        app.state.sflow_stop.set()
     log.info("NXray stopped")
 
 
@@ -204,9 +223,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # only with NXRAY_SFLOW_PORT set.
     app.state.sflow_collector = SflowCollector()
     # ...and a pretend SSH shell opener here (app/switch_ssh.py), and a pretend SSH
-    # session opener for the switch file pages' commands and copies.
-    app.state.ssh_opener = None
-    app.state.ssh_session_opener = None
+    # session opener for the switch file pages' commands and copies. An NXray on the switch
+    # uses the switch's own command line for the switch it runs on: the switch refuses an SSH
+    # password sign-in from itself (app/switch_local.py).
+    app.state.ssh_opener = open_local_shell if app.state.settings.on_switch else None
+    app.state.ssh_session_opener = open_local_session if app.state.settings.on_switch else None
     # The switch file pages' slow work (app/switch_jobs.py); tests run it at once.
     app.state.jobs = Jobs()
     # ...and an httpx.MockTransport for webhooks here (app/alerts.py), and set
@@ -216,7 +237,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RedirectToLogin)
     async def _redirect_to_login(request: Request, exc: RedirectToLogin) -> RedirectResponse:
-        return RedirectResponse(url=f"/login?next={quote(exc.next_url, safe='/')}", status_code=303)
+        url = f"/login?next={quote(exc.next_url, safe='/')}"
+        if getattr(request.state, "session_too_old", False):
+            url += f"&{TOO_OLD_QUERY}"
+        return RedirectResponse(url=url, status_code=303)
 
     @app.exception_handler(CsrfFailed)
     async def _csrf_failed(request: Request, exc: CsrfFailed) -> Response:
@@ -275,6 +299,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(aaa.router)
     app.include_router(pki.router)
     app.include_router(switch_files.router)
+    app.include_router(on_switch.router)
     app.include_router(pbr.router)
     app.include_router(itd.router)
     app.include_router(epbr.router)

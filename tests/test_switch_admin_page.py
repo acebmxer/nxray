@@ -104,7 +104,7 @@ def test_page_reads_the_switch(logged_in: TestClient, switch: FakeSwitch) -> Non
     assert page.status_code == 200, _text(page.text)
     text = _text(page.text)
     assert "Switch admin" in text and "Hostname nexus-lab" in text
-    assert "18:42:07.512 UTC Sat Oct 31 2026 (from NTP)" in text
+    assert "2026-10-31 18:42:07 UTC (from NTP)" in text
     # NTP servers in use, from show ntp peer-status.
     assert "192.0.2.123" in text and "the clock follows it" in text
     assert "not reached yet" in text
@@ -124,7 +124,7 @@ def test_changes_off_before_role_version_12(
     assert "Switch admin changes are off" in _text(page)
     assert (
         "Turn on switch admin, security and config, layer 2 security, traffic measuring, reset "
-        "to defaults, sFlow status, switch restart, vPC and VXLAN "
+        "to defaults, sFlow status, switch restart, vPC, VXLAN, clock source and VRF DNS server "
         "changes" in _text(logged_in.get("/switch").text)
     )
     refused = _change(logged_in, scope="system", setting="hostname", action="set",
@@ -151,7 +151,8 @@ def test_role_version_11_turns_on_switch_admin_without_a_wait(
     text = _text(response.text)
     assert (
         "Switch admin, security and config, layer 2 security, traffic measuring, reset to "
-        "defaults, sFlow status, switch restart, vPC and VXLAN changes are "
+        "defaults, sFlow status, switch restart, vPC, VXLAN, "
+        "clock source and VRF DNS server changes are "
         "on: nxray may now also "
         "change the "
         "switch's hostname" in text
@@ -232,6 +233,70 @@ def test_clock_set_is_not_configuration(logged_in: TestClient, enabled: FakeSwit
     assert enabled.clock_sets == ["09:05:00 31 October 2026"]
 
 
+_CLOCK_SET = {
+    "scope": "system",
+    "setting": "clock_set",
+    "action": "set",
+    "v_time": "9:05:00",
+    "v_day": "31",
+    "v_month": "October",
+    "v_year": "2026",
+}
+
+
+def test_the_page_says_why_the_time_cannot_be_set_while_the_clock_follows_ntp(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    text = _text(logged_in.get("/switch-admin").text)
+    assert "clock comes from NTP, so the switch refuses" in text
+    assert "Clock source" in text and "ntp (default)" in text
+
+
+def test_a_refused_clock_set_is_explained_in_plain_words(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    enabled.clock_set_needs_none = True
+    refused = _change(logged_in, **_CLOCK_SET)
+    text = _text(refused.text)
+    assert refused.status_code == 400 and enabled.clock_sets == []
+    assert "not allowed while the switch's clock follows NTP or PTP" in text
+    assert "Choose the Clock source none under Clock first" in text
+
+
+def test_choosing_the_clock_source_none_lets_the_time_be_set(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    enabled.clock_set_needs_none = True
+    source = {"scope": "system", "setting": "clock_source", "action": "set", "v_source": "none"}
+    asked = _text(_change(logged_in, confirm=False, **source).text)
+    assert "clock protocol none vdc 1" in asked
+    assert "NTP and PTP stop setting the switch's clock" in asked
+    enabled.requests.clear()
+    done = _text(_change(logged_in, **source).text)
+    assert "Done:" in done and "Not saved yet" in done  # a configuration line, so Save config
+    assert _config_requests(enabled) == [["clock protocol none vdc 1"]]
+    assert "Clock source none" in done
+    assert "Done:" in _text(_change(logged_in, **_CLOCK_SET).text)
+    assert enabled.clock_sets == ["09:05:00 31 October 2026"]
+
+
+def test_an_old_limited_role_is_told_to_update_for_the_clock_source(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings
+) -> None:
+    _db(settings, "UPDATE switch_connection SET role_version = 20")
+    source = {"scope": "system", "setting": "clock_source", "action": "set", "v_source": "none"}
+    refused = _change(logged_in, **source)
+    assert refused.status_code == 400
+    assert "written before it could choose the clock source" in _text(refused.text)
+    assert _config_requests(enabled) == []
+    # The other Switch admin changes still work on that role.
+    assert _change(logged_in, scope="system", setting="hostname", action="set",
+                   v_name="core-1").status_code == 200  # fmt: skip
+    # The broad role allows every configuration line, so it needs no newer version.
+    _db(settings, "UPDATE switch_connection SET role_mode = 'broad'")
+    assert _change(logged_in, **source).status_code == 200
+
+
 def test_ntp_server_added_and_deleted(logged_in: TestClient, enabled: FakeSwitch) -> None:
     done = _change(logged_in, scope="ntp", setting="server", action="set",
                    id_address="192.0.2.123", v_prefer="yes", v_vrf="management")  # fmt: skip
@@ -244,6 +309,165 @@ def test_ntp_server_added_and_deleted(logged_in: TestClient, enabled: FakeSwitch
     assert gone.status_code == 200, _text(gone.text)
     assert _config_requests(enabled) == [["no ntp server 192.0.2.123"]]
     assert enabled.admin_lines == []
+
+
+def test_an_ntp_name_the_switch_drops_is_not_reported_as_done(
+    logged_in: TestClient, enabled: FakeSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The switch answers "ok" and then drops a name it cannot resolve in that VRF (#118)."""
+    monkeypatch.setattr("app.routes.switch_admin._KEEP_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.routes.switch_admin._ipv4_of", lambda name: None)
+    named = {"scope": "ntp", "setting": "server", "action": "set",
+             "id_address": "time.google.com", "v_vrf": "management"}  # fmt: skip
+    refused = _change(logged_in, **named)
+    assert refused.status_code == 400
+    text = _text(refused.text)
+    assert "did not keep NTP server time.google.com" in text and "Done" not in text
+    assert "IPv4 address" in text
+    assert "ntp server time.google.com" not in enabled.admin_lines
+    # Not a change, so nothing is waiting to be saved.
+    assert "Not saved yet" not in text
+
+
+def test_an_ntp_name_the_switch_drops_is_added_again_as_its_address(
+    logged_in: TestClient, enabled: FakeSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On cisco-25gb a name is dropped even with DNS set inside the VRF, so the address NXray
+    finds for it is added, preferred and in the same VRF as asked."""
+    monkeypatch.setattr("app.routes.switch_admin._KEEP_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.routes.switch_admin._ipv4_of", lambda name: "216.239.35.0")
+    done = _change(logged_in, scope="ntp", setting="server", action="set",
+                   id_address="time.google.com", v_prefer="yes", v_vrf="management")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    text = _text(done.text)
+    assert "Done" in text and "added 216.239.35.0 instead" in text
+    assert "ntp server 216.239.35.0 prefer use-vrf management" in enabled.admin_lines
+    assert "ntp server time.google.com prefer use-vrf management" not in enabled.admin_lines
+
+
+def test_an_ntp_name_is_kept_once_a_dns_server_is_set_inside_the_vrf(
+    logged_in: TestClient, enabled: FakeSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.routes.switch_admin._KEEP_PAUSE_SECONDS", 0)
+    added = _change(logged_in, scope="dns_context", setting="server", action="set",
+                    id_address="192.0.2.53", id_context="management")  # fmt: skip
+    assert added.status_code == 200, _text(added.text)
+    assert enabled.context_name_servers == [("192.0.2.53", "management")]
+    done = _change(logged_in, scope="ntp", setting="server", action="set",
+                   id_address="time.google.com", v_vrf="management")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    assert "Done" in _text(done.text)
+    assert "ntp server time.google.com use-vrf management" in enabled.admin_lines
+
+
+def test_the_switch_zone_is_picked_from_a_list_like_the_settings_one(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    from app.display_time import set_zone
+
+    set_zone("America/New_York")
+    page = logged_in.get("/switch-admin").text
+    # a drop-down of zone names, starting at NXray's zone, and no "set" badge on it
+    assert re.search(r'name="v_zone"[^>]*>(?:\s*<option[^>]*>[^<]*</option>)*', page)
+    assert '<option value="America/New_York" selected>' in page
+    assert "Time zone <span" not in re.sub(r"\s+", " ", page)
+    asked = _change(logged_in, confirm=False, scope="system", setting="zone_match",
+                    action="set", v_zone="America/New_York")  # fmt: skip
+    assert asked.status_code == 200
+    text = _text(asked.text)
+    assert "clock timezone EST -5 0" in text and "clock summer-time EDT 2 Sunday March" in text
+    enabled.requests.clear()
+    done = _change(logged_in, scope="system", setting="zone_match", action="set",
+                   v_zone="America/New_York")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    assert _config_requests(enabled) == [
+        [
+            "clock timezone EST -5 0",
+            "clock summer-time EDT 2 Sunday March 02:00 1 Sunday November 02:00 60",
+        ]
+    ]
+    page = _text(done.text)
+    assert "Time zone EST, UTC -5:00" in page and "Summer time EDT 2 Sunday March" in page
+
+
+def test_settings_has_no_second_switch_button(logged_in: TestClient, enabled: FakeSwitch) -> None:
+    """Settings is how NXray writes times; the switch's own zone is on Switch admin."""
+    settings = logged_in.get("/settings").text
+    assert "/switch-admin/change" not in settings
+    assert "which you set on Switch admin" in _text(settings)
+
+
+def test_the_set_time_button_sends_nxrays_clock_in_the_switchs_zone(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    enabled.admin_lines.append("clock protocol none vdc 1")
+    page = logged_in.get("/switch-admin").text
+    offset = re.search(r'name="v_offset" value="(\d+)"', page)
+    assert offset, "the page carries the switch's offset for the button"
+    # the hidden value is not a setting the switch has, so the form has no "set" badge
+    assert "Set the time from NXray <span" not in re.sub(r"\s+", " ", page)
+    done = _change(logged_in, scope="system", setting="clock_now", action="set",
+                   v_offset=offset.group(1))  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    # no zone is set on the switch, so its clock is UTC: HH:MM:SS day Month year
+    assert re.fullmatch(r"\d\d:\d\d:\d\d \d{1,2} [A-Z][a-z]+ \d{4}", enabled.clock_sets[0])
+    assert "Not saved yet" not in _text(done.text)
+
+
+def test_an_ntp_address_is_kept_without_a_wait(
+    logged_in: TestClient, enabled: FakeSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_sleeping(seconds: float) -> None:
+        raise AssertionError("an address is read back at once")
+
+    monkeypatch.setattr("app.routes.switch_admin.time.sleep", no_sleeping)
+    done = _change(logged_in, scope="ntp", setting="server", action="set",
+                   id_address="192.0.2.123", v_vrf="management")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+
+
+def test_the_ntp_card_says_a_name_is_taken_and_what_it_needs(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    text = _text(logged_in.get("/switch-admin").text)
+    assert "type its IP address or its name" in text
+    assert "ntp.example.net" in logged_in.get("/switch-admin").text
+    assert "type its address." not in text
+
+
+def test_a_dns_server_inside_a_vrf_is_added_from_the_page(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    asked = _change(logged_in, confirm=False, scope="dns_context", setting="server",
+                    action="set", id_address="192.0.2.53", id_context="management")  # fmt: skip
+    assert "vrf context management" in _text(asked.text)
+    assert "ip name-server 192.0.2.53" in _text(asked.text)
+    assert _config_requests(enabled) == []
+    done = _change(logged_in, scope="dns_context", setting="server", action="set",
+                   id_address="192.0.2.53", id_context="management")  # fmt: skip
+    assert done.status_code == 200, _text(done.text)
+    assert _config_requests(enabled) == [["vrf context management", "ip name-server 192.0.2.53"]]
+    assert "192.0.2.53 (VRF management)" in _text(done.text)
+    # The default VRF has no configuration of its own.
+    refused = _change(logged_in, scope="dns_context", setting="server", action="set",
+                      id_address="192.0.2.54", id_context="default")  # fmt: skip
+    assert refused.status_code == 400
+    assert "no configuration of its own" in _text(refused.text)
+
+
+def test_an_old_limited_role_is_told_to_update_for_a_dns_server_in_a_vrf(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings
+) -> None:
+    _db(settings, "UPDATE switch_connection SET role_version = 21")
+    change = {"scope": "dns_context", "setting": "server", "action": "set",
+              "id_address": "192.0.2.53", "id_context": "management"}  # fmt: skip
+    refused = _change(logged_in, **change)
+    assert refused.status_code == 400
+    assert "add a DNS server inside a VRF" in _text(refused.text)
+    assert _config_requests(enabled) == []
+    # Removing one needs no newer role, and neither does the broad role.
+    _db(settings, "UPDATE switch_connection SET role_mode = 'broad'")
+    assert _change(logged_in, **change).status_code == 200
 
 
 def test_a_server_in_the_default_vrf_gets_no_use_vrf(

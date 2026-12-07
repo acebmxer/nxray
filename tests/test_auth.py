@@ -9,6 +9,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from app import __version__
 from app.config import Settings
 from app.db import open_db
 from app.security import SESSION_COOKIE
@@ -27,6 +28,15 @@ def test_login_page_renders(client: TestClient) -> None:
     assert response.status_code == 200
     assert "NXray" in response.text
     assert 'name="password"' in response.text
+
+
+def test_login_page_does_not_show_the_version(client: TestClient) -> None:
+    # Shown only after sign-in, so a scan cannot pick out a release (#136).
+    assert f"v{__version__}" not in client.get("/login").text
+
+
+def test_version_is_shown_after_sign_in(logged_in: TestClient) -> None:
+    assert f"NXray v{__version__}" in logged_in.get("/").text
 
 
 def test_correct_credentials_are_accepted(client: TestClient) -> None:
@@ -137,6 +147,80 @@ def test_expired_session_is_refused(
     conn.close()
 
     assert client.get("/").status_code == 303
+
+
+def _age_session(settings: Settings, hours: float) -> None:
+    """Make the session look as if it was signed in ``hours`` ago and used just now."""
+    conn = sqlite3.connect(settings.db_path)
+    conn.execute("UPDATE sessions SET created_at = created_at - ?", (hours * 3600,))
+    conn.commit()
+    conn.close()
+
+
+def test_a_session_used_all_along_still_ends_at_its_longest_life(
+    settings: Settings, make_client: Callable[[Settings], TestClient]
+) -> None:
+    client = make_client(with_settings(settings, session_hours=12, session_max_hours=48))
+    assert _login(client, TEST_USER, TEST_PASSWORD).status_code == 303
+
+    _age_session(settings, 47)
+    assert client.get("/").status_code == 200  # in use, and inside its life
+
+    _age_session(settings, 2)  # now 49 hours old, its expiry still 12 hours ahead
+    response = client.get("/ports")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login?next=/ports&reason=too_old"
+    # The session is gone for good: the old cookie opens nothing.
+    assert client.get("/").status_code == 303
+    conn = sqlite3.connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+    conn.close()
+
+
+def test_the_sign_in_page_says_why_a_sign_in_ended(
+    settings: Settings, make_client: Callable[[Settings], TestClient]
+) -> None:
+    client = make_client(with_settings(settings, session_max_hours=48))
+    assert _login(client, TEST_USER, TEST_PASSWORD).status_code == 303
+    _age_session(settings, 49)
+
+    page = client.get(client.get("/").headers["location"])
+    assert page.status_code == 200
+    assert "lasts at most 2 days" in page.text
+    # A normal visit says nothing of the kind.
+    assert "lasts at most" not in make_client(settings).get("/login").text
+
+
+def test_the_sign_in_page_says_why_when_it_is_opened_with_the_old_cookie(
+    settings: Settings, make_client: Callable[[Settings], TestClient]
+) -> None:
+    client = make_client(with_settings(settings, session_max_hours=36))
+    assert _login(client, TEST_USER, TEST_PASSWORD).status_code == 303
+    _age_session(settings, 37)
+
+    page = client.get("/login")
+    assert page.status_code == 200
+    assert "lasts at most 36 hours" in page.text
+
+
+def test_a_self_refreshing_page_does_not_get_past_the_longest_life(
+    settings: Settings, make_client: Callable[[Settings], TestClient]
+) -> None:
+    client = make_client(with_settings(settings, session_max_hours=24))
+    assert _login(client, TEST_USER, TEST_PASSWORD).status_code == 303
+    _age_session(settings, 25)
+
+    response = client.get("/live/dashboard")
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("&reason=too_old")
+
+
+def test_the_session_cookie_does_not_outlive_the_longest_life(
+    settings: Settings, make_client: Callable[[Settings], TestClient]
+) -> None:
+    client = make_client(with_settings(settings, session_hours=12, session_max_hours=6))
+    response = _login(client, TEST_USER, TEST_PASSWORD)
+    assert "Max-Age=21600" in response.headers["set-cookie"]
 
 
 def test_login_page_redirects_when_already_signed_in(logged_in: TestClient) -> None:

@@ -22,7 +22,7 @@ port picked for sampling is sent as its port-channel.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.features import feature_states
 from app.neighbors import PortChannel, parse_port_channels
@@ -36,6 +36,7 @@ from app.nxapi import (
     validate_sflow_address,
     validate_sflow_vrf,
 )
+from app.port_settings import parse_ip_addresses
 from app.ports import Port, port_sort_key
 
 _RATE = re.compile(r"sampling-rate\s*:\s*(\d+)", re.IGNORECASE)
@@ -74,6 +75,8 @@ class SflowConfig:
     data_sources: tuple[str, ...] = ()  # Ethernet1/5 and port-channel41
     # The switch's port-channels: a port in one is sampled through it.
     port_channels: tuple[PortChannel, ...] = ()
+    # mgmt0's IPv4 address, read only for an NXray that runs on the switch ("" otherwise).
+    management_address: str = ""
 
     @property
     def sending(self) -> bool:
@@ -156,14 +159,27 @@ def parse_sflow_text(text: str, port_channels: tuple[PortChannel, ...] = ()) -> 
     )
 
 
-def load_sflow_config(client: NxapiClient) -> SflowConfig:
+def management_address(body: dict) -> str:
+    """mgmt0's IPv4 address from ``show ip interface vrf all``, "" when it has none."""
+    address, _vrf = parse_ip_addresses(body).get("mgmt0", ("", ""))
+    return address.partition("/")[0]
+
+
+def load_sflow_config(client: NxapiClient, *, management: bool = False) -> SflowConfig:
     """sFlow on the switch: ``show feature`` and ``show port-channel summary``,
-    then ``show sflow`` while the feature is on."""
-    features, channels_body = client.show("show feature", "show port-channel summary")
+    then ``show sflow`` while the feature is on. ``management`` also reads mgmt0's address, which
+    an NXray on the switch needs (see ``sflow_form``)."""
+    commands = ["show feature", "show port-channel summary"]
+    if management:
+        commands.append("show ip interface vrf all")
+    features, channels_body, *more = client.show(*commands)
     channels = tuple(parse_port_channels(channels_body))
+    mgmt = management_address(more[0]) if more else ""
     if not feature_states(features).get("sflow", False):
-        return SflowConfig(feature_on=False, port_channels=channels)
-    return parse_sflow_text(client.show_text("show sflow"), channels)
+        return SflowConfig(feature_on=False, port_channels=channels, management_address=mgmt)
+    return replace(
+        parse_sflow_text(client.show_text("show sflow"), channels), management_address=mgmt
+    )
 
 
 def sflow_form(
@@ -173,12 +189,20 @@ def sflow_form(
     agent: str,
     port: int,
     front: list[str] | tuple[str, ...] = (),
+    on_switch: bool = False,
 ) -> dict:
     """The setup form filled with what the switch has, else with NXray's guesses:
     ``collector`` the address the switch may reach NXray at, ``agent`` the
     switch's own (its NX-API address), ``port`` the one NXray listens on.
     ``front`` are the switch's front ports: sampling all of them reads as
-    "every front port" rather than as a list."""
+    "every front port" rather than as a list.
+
+    ``on_switch``: NXray runs on the switch itself. The switch never delivers sFlow to an address
+    it has (tried in VRF default and management), so the samples must leave through mgmt0 (VRF
+    management) and come back in over the network to NXray's address, and they then carry mgmt0's
+    address as sender, which has to be the agent address or NXray drops them. When the switch
+    sends to itself (or nowhere yet) and mgmt0's address is known, the form shows that setup;
+    a collector on another machine is left as the switch has it."""
     has = current is not None and current.feature_on
     every = (
         current is not None
@@ -186,6 +210,16 @@ def sflow_form(
         and bool(front)
         and set(current.data_sources) == set(current.sources_for(tuple(front)))
     )
+    management = current.management_address if current is not None else ""
+    if on_switch and management:
+        own = {collector, agent, management} - {""}
+        if not (has and current.collector) or current.collector in own:
+            return {
+                **sflow_form(current, collector=collector, agent=agent, port=port, front=front),
+                "collector": collector,
+                "vrf": "management",
+                "agent": management,
+            }
     return {
         "collector": (current.collector if has and current.collector else collector),
         "vrf": (current.collector_vrf if has and current.collector_vrf else "management"),
@@ -269,9 +303,18 @@ def _short_list(names: list[str] | tuple[str, ...], most: int = 8) -> str:
     return shown + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
-def plan_sflow(current: SflowConfig, ports: list[Port], form: dict[str, str]) -> SflowPlan:
+def plan_sflow(
+    current: SflowConfig,
+    ports: list[Port],
+    form: dict[str, str],
+    *,
+    own_addresses: tuple[str, ...] = (),
+) -> SflowPlan:
     """Check the setup form against the switch, or raise ValueError; keep only
-    what changes. ``ports`` are the switch's front ports, for the port choice."""
+    what changes. ``ports`` are the switch's front ports, for the port choice.
+    ``own_addresses`` are the switch's own addresses NXray knows, given only for an NXray that
+    runs on the switch: see ``sflow_form`` for why samples to one of them need VRF management
+    and mgmt0's address as the agent."""
     collector = validate_sflow_address(form.get("collector", ""))
     vrf = validate_sflow_vrf(form.get("vrf", "") or "management")
     port_text = form.get("collector_port", "").strip()
@@ -279,6 +322,25 @@ def plan_sflow(current: SflowConfig, ports: list[Port], form: dict[str, str]) ->
         raise ValueError("The collector's UDP port is a number from 1 to 65535.")
     collector_port = int(port_text)
     agent = validate_sflow_address(form.get("agent", ""))
+    management = current.management_address
+    if collector in own_addresses:
+        if collector == management:
+            raise ValueError(
+                f"{collector} is the switch's management port, which NXray does not listen on. "
+                "Use the address NXray is opened at, the one on the switch's VLAN interface."
+            )
+        if vrf != "management":
+            raise ValueError(
+                f"The switch does not send sFlow to an address of its own ({collector}) in "
+                f"VRF {vrf}: nothing would arrive. Use VRF management: the samples then leave "
+                "through the management port and come back in over your network."
+            )
+        if management and agent != management:
+            raise ValueError(
+                f"The samples reach NXray from the management port's address, {management}, and "
+                f"NXray ignores samples from an address it does not know. Set the agent address "
+                f"to {management}."
+            )
     rate_text = form.get("sampling_rate", "").strip()
     if not (rate_text.isdigit() and int(rate_text) in SFLOW_SAMPLING_RATES):
         raise ValueError(

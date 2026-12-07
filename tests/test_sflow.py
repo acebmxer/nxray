@@ -6,6 +6,7 @@ specification; no switch output is recorded."""
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import re
 import socket
@@ -28,18 +29,23 @@ from app.nxapi import (
     validate_sflow_address,
     validate_sflow_vrf,
 )
+from app.on_switch import save_sflow_port
 from app.port_changes import TRAFFIC_RULES, role_lines
 from app.ports import parse_ports
 from app.sflow import (
     MAC_RECEIVES,
     MAC_SENDS,
     MAX_DEVICES_PER_MINUTE,
+    MAX_FRAME_LENGTH,
+    MAX_SAMPLING_RATE,
+    MAX_STORED_BYTES,
     OTHER,
     UNKNOWN_VLAN,
     VLAN,
     SflowCollector,
     SflowError,
     SflowRow,
+    _flush,
     agent_addresses,
     decode_datagram,
     item_series,
@@ -56,7 +62,14 @@ from app.sflow import (
     vlan_cards,
 )
 from app.sflow_ports import parse_port_vlans
-from app.sflow_switch import SflowConfig, parse_sflow_text, plan_sflow, sflow_form
+from app.sflow_switch import (
+    SflowConfig,
+    load_sflow_config,
+    management_address,
+    parse_sflow_text,
+    plan_sflow,
+    sflow_form,
+)
 from app.switch_connection import delete_connection
 from tests.conftest import load_fixture
 from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
@@ -215,6 +228,23 @@ def test_a_sample_with_too_many_records_is_refused() -> None:
     body = _u32(7, 5, 4096, 1000, 0, 5, 6, 10_000)
     with pytest.raises(SflowError):
         decode_datagram(_datagram([_u32(1, len(body)) + body]))
+
+
+def _sized(rate: int, length: int) -> bytes:
+    return _datagram([_flow_sample([_raw_header(_frame(), length), _switch_record(10)], rate=rate)])
+
+
+def test_a_sample_larger_than_a_switch_can_send_is_refused() -> None:
+    # One such sample would stand for nearly 1.8e19 bytes, more than the database holds.
+    for rate, length in (
+        (4_294_967_295, 4_294_967_295),
+        (MAX_SAMPLING_RATE + 1, 1500),
+        (4096, 65_536),
+    ):
+        with pytest.raises(SflowError):
+            decode_datagram(_sized(rate, length))
+    largest = decode_datagram(_sized(MAX_SAMPLING_RATE, MAX_FRAME_LENGTH)).samples[0]
+    assert largest.estimated_bytes == MAX_SAMPLING_RATE * MAX_FRAME_LENGTH
 
 
 def test_another_makers_samples_are_skipped() -> None:
@@ -424,6 +454,33 @@ def test_the_listener_counts_stores_and_stops(tmp_path) -> None:
         assert top_items(conn, 1, VLAN, start=0, end=time.time() + 60)[0].item == "10"
 
 
+def test_a_figure_too_big_for_the_database_is_stored_capped(db: sqlite3.Connection) -> None:
+    store_rows(db, [SflowRow(1, 60, VLAN, "10", 2**64, 1)])
+    store_rows(db, [SflowRow(1, 60, VLAN, "10", 2**64, 1)])
+    stored = db.execute("SELECT bytes, samples FROM sflow_traffic").fetchone()
+    assert stored[0] == 2 * MAX_STORED_BYTES and stored[1] == 2
+
+
+def test_a_failed_write_is_logged_and_the_next_minute_is_still_stored(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    path = tmp_path / "nxray.db"
+    init_db(path)
+    collector = SflowCollector()
+    collector.set_agents({AGENT: 1})
+    collector.receive(_one(), now=60.0, sender=AGENT)
+    monkeypatch.setattr(
+        "app.sflow.store_rows", lambda *_: (_ for _ in ()).throw(OverflowError("x"))
+    )
+    _flush(collector, path, 200.0, 7, purge=False)  # does not raise, so the listener lives on
+    assert "could not store" in caplog.text
+    monkeypatch.undo()
+    collector.receive(_one(), now=260.0, sender=AGENT)
+    _flush(collector, path, 400.0, 7, purge=False)
+    with open_db(path) as conn:
+        assert top_items(conn, 1, VLAN, start=0, end=1000)[0].item == "10"
+
+
 def test_the_listener_is_off_without_a_port(tmp_path) -> None:
     assert start_collector(0, SflowCollector(), tmp_path / "x.db", 7) is None
 
@@ -449,6 +506,57 @@ def test_the_settings(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("NXRAY_SFLOW_KEEP_DAYS", "365")
     with pytest.raises(ConfigError):
         load_settings()
+
+
+def test_the_listen_address_is_empty_unless_set_and_must_be_an_ipv4_address(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("NXRAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("NXRAY_ADMIN_PASSWORD_HASH", "$argon2id$v=19$m=65536,t=3,p=4$x$y")
+    monkeypatch.delenv("NXRAY_LISTEN_ADDRESS", raising=False)
+    assert load_settings().listen_address == ""
+    monkeypatch.setenv("NXRAY_LISTEN_ADDRESS", " 10.0.0.252 ")
+    assert load_settings().listen_address == "10.0.0.252"
+    for bad in ("10.0.0.252/24", "switch", "::1", "10.0.0.256"):
+        monkeypatch.setenv("NXRAY_LISTEN_ADDRESS", bad)
+        with pytest.raises(ConfigError, match="NXRAY_LISTEN_ADDRESS"):
+            load_settings()
+
+
+def test_the_listener_answers_on_the_given_address_only(tmp_path) -> None:
+    """Bound to 127.0.0.1 the port is still free on 127.0.0.2; bound to every address it is not."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    stop = start_collector(port, SflowCollector(), tmp_path / "x.db", 7, "127.0.0.1")
+    assert stop is not None
+    other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        other.bind(("127.0.0.2", port))
+    finally:
+        other.close()
+        stop.set()
+
+
+def test_the_listener_without_an_address_takes_every_address(tmp_path) -> None:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    stop = start_collector(port, SflowCollector(), tmp_path / "x.db", 7)
+    assert stop is not None
+    other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        with pytest.raises(OSError):
+            other.bind(("127.0.0.2", port))
+    finally:
+        other.close()
+        stop.set()
+
+
+def test_an_address_the_machine_does_not_have_turns_the_listener_off(tmp_path) -> None:
+    assert start_collector(46343, SflowCollector(), tmp_path / "x.db", 7, "192.0.2.77") is None
 
 
 # ---- the switch side ----------------------------------------------------------
@@ -711,6 +819,120 @@ def test_the_form_starts_from_the_switch_or_from_guesses() -> None:
     assert whole["scope"] == "all" and whole["ports"] == ""
 
 
+# NXray on the switch: its own address is the VLAN address, mgmt0 is the one the samples leave from.
+VLAN_ADDRESS = "192.0.2.20"
+MGMT_ADDRESS = "192.0.2.21"
+ON_SWITCH = {"collector": VLAN_ADDRESS, "agent": VLAN_ADDRESS, "port": 6343, "on_switch": True}
+
+
+def _sending_to(collector: str, vrf: str, agent: str) -> SflowConfig:
+    return SflowConfig(
+        feature_on=True,
+        sampling_rate=4096,
+        collector=collector,
+        collector_vrf=vrf,
+        collector_port=6343,
+        agent=agent,
+        data_sources=("Ethernet1/1",),
+        management_address=MGMT_ADDRESS,
+    )
+
+
+def test_mgmt0s_address_is_read_from_show_ip_interface() -> None:
+    assert management_address(load_fixture("show_ip_interface_vrf_all")) == "192.0.2.10"
+    assert management_address({}) == ""
+
+
+@pytest.mark.parametrize(
+    "collector, vrf, agent",
+    [
+        (VLAN_ADDRESS, "default", VLAN_ADDRESS),  # to itself in VRF default: never arrives
+        (MGMT_ADDRESS, "management", MGMT_ADDRESS),  # to mgmt0's own address: never arrives
+        (VLAN_ADDRESS, "management", VLAN_ADDRESS),  # arrives, but from mgmt0, not the agent
+    ],
+)
+def test_on_the_switch_the_form_shows_the_setup_that_reaches_nxray(
+    collector: str, vrf: str, agent: str
+) -> None:
+    form = sflow_form(_sending_to(collector, vrf, agent), front=["Ethernet1/1"], **ON_SWITCH)
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        VLAN_ADDRESS,
+        "management",
+        MGMT_ADDRESS,
+    )
+    assert form["collector_port"] == "6343" and form["sampling_rate"] == "4096"
+    fresh = sflow_form(SflowConfig(feature_on=False, management_address=MGMT_ADDRESS), **ON_SWITCH)
+    assert (fresh["collector"], fresh["vrf"], fresh["agent"]) == (
+        VLAN_ADDRESS,
+        "management",
+        MGMT_ADDRESS,
+    )
+
+
+def test_on_the_switch_a_collector_on_another_machine_is_left_alone() -> None:
+    elsewhere = _sending_to("192.0.2.77", "default", VLAN_ADDRESS)
+    form = sflow_form(elsewhere, **ON_SWITCH)
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        "192.0.2.77",
+        "default",
+        VLAN_ADDRESS,
+    )
+
+
+def test_off_the_switch_the_form_is_as_before() -> None:
+    current = _sending_to(VLAN_ADDRESS, "default", VLAN_ADDRESS)
+    form = sflow_form(current, **{**ON_SWITCH, "on_switch": False})
+    assert (form["collector"], form["vrf"], form["agent"]) == (
+        VLAN_ADDRESS,
+        "default",
+        VLAN_ADDRESS,
+    )
+    # An install on the switch that could not read mgmt0 keeps what the switch has, too.
+    unknown = dataclasses.replace(current, management_address="")
+    assert sflow_form(unknown, **ON_SWITCH)["vrf"] == "default"
+
+
+def test_the_switch_that_sent_to_itself_has_a_change_to_make() -> None:
+    current = _sending_to(VLAN_ADDRESS, "default", VLAN_ADDRESS)
+    form = sflow_form(current, front=["Ethernet1/1"], **ON_SWITCH)
+    form["scope"] = "list"
+    form["ports"] = "Ethernet1/1"
+    plan = plan_sflow(
+        current,
+        _front(),
+        form,
+        own_addresses=(VLAN_ADDRESS, MGMT_ADDRESS),
+    )
+    assert not plan.empty
+    assert (plan.collector, plan.vrf, plan.agent) == (VLAN_ADDRESS, "management", MGMT_ADDRESS)
+    done = _sending_to(VLAN_ADDRESS, "management", MGMT_ADDRESS)
+    assert plan_sflow(done, _front(), form, own_addresses=(VLAN_ADDRESS, MGMT_ADDRESS)).empty
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        ({"vrf": "default"}, "does not send sFlow to an address of its own"),
+        ({"collector": MGMT_ADDRESS}, "management port, which NXray does not listen on"),
+        ({"agent": VLAN_ADDRESS}, f"Set the agent address to {MGMT_ADDRESS}"),
+    ],
+)
+def test_on_the_switch_a_setup_that_cannot_reach_nxray_is_refused(change: dict, words: str) -> None:
+    form = {
+        **FORM,
+        "collector": VLAN_ADDRESS,
+        "vrf": "management",
+        "agent": MGMT_ADDRESS,
+        **change,
+    }
+    current = SflowConfig(feature_on=False, management_address=MGMT_ADDRESS)
+    own = (VLAN_ADDRESS, MGMT_ADDRESS)
+    with pytest.raises(ValueError, match=words):
+        plan_sflow(current, _front(), form, own_addresses=own)
+    # Off the switch the same form is sent as it stands.
+    assert not plan_sflow(current, _front(), form).empty
+
+
 # ---- the Traffic page ---------------------------------------------------------
 
 
@@ -779,6 +1001,149 @@ def test_the_page_says_the_collector_is_off(logged_in: TestClient, enabled: Fake
     assert "No sFlow samples from this switch in this range." in text
     assert 'action="/traffic/sflow"' in page.text
     assert 'href="/traffic"' in page.text
+
+
+def test_a_docker_install_is_told_to_use_nxray_env_and_compose(
+    logged_in: TestClient, enabled: FakeSwitch
+) -> None:
+    text = _text(logged_in.get("/traffic").text)
+    assert "nxray.env" in text and "docker compose up -d" in text
+    assert "/bootflash/nxray-switch/settings" not in text
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "set NXRAY_SFLOW_PORT in nxray.env" in done and "docker-compose.yml" in done
+
+
+@pytest.fixture
+def on_the_switch(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings, monkeypatch
+) -> dict:
+    """NXray running on the switch, with the collector not started and no real socket or
+    settings file: what the page asked for is recorded."""
+    logged_in.app.state.settings = dataclasses.replace(  # type: ignore[attr-defined]
+        settings, on_switch=True
+    )
+    seen: dict = {"started": [], "saved": [], "save_result": None, "port_free": True}
+    collector = logged_in.app.state.sflow_collector  # type: ignore[attr-defined]
+
+    def fake_start(port, coll, db_path, keep_days, address=""):
+        seen["started"].append(port)
+        if not seen["port_free"]:
+            return None
+        coll.listening_port = port
+        return threading.Event()
+
+    def fake_save(port):
+        seen["saved"].append(port)
+        return seen["save_result"]
+
+    monkeypatch.setattr("app.routes.traffic.start_collector", fake_start)
+    monkeypatch.setattr("app.routes.traffic.save_sflow_port", fake_save)
+    assert collector.listening_port == 0
+    return seen
+
+
+def test_an_install_on_the_switch_has_no_docker_steps(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    text = _text(logged_in.get("/traffic").text)
+    assert "NXray is not listening for sFlow yet" in text and "no restart" in text
+    assert "docker" not in text.lower() and "nxray.env" not in text
+
+
+def test_setting_sflow_up_on_the_switch_starts_the_collector_at_once(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "Done: Turn on the sflow feature" in done
+    assert "NXray now listens for sFlow on UDP port 6343." in done
+    assert on_the_switch["started"] == [6343] and on_the_switch["saved"] == [6343]
+    assert "docker" not in done.lower() and "nxray.env" not in done
+    page = _text(logged_in.get("/traffic").text)
+    assert "Listening" in page and "on UDP port 6343" in page
+
+
+def test_the_collector_starts_even_when_the_switch_already_sends_sflow(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["port_free"] = False
+    first = _text(_setup(logged_in, confirm=True).text)  # sets the switch up; the port is taken
+    assert "NXray could not listen on UDP port 6343" in first
+    assert on_the_switch["saved"] == []
+
+    on_the_switch["port_free"] = True
+    again = _text(_setup(logged_in, confirm=True).text)
+    assert "Nothing to change" in again
+    assert "NXray now listens for sFlow on UDP port 6343." in again
+    assert on_the_switch["saved"] == [6343]
+
+    # Listening already: nothing more is started or written.
+    third = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray now listens" not in third
+    assert on_the_switch["started"] == [6343, 6343] and on_the_switch["saved"] == [6343]
+
+
+def test_a_port_that_cannot_be_opened_is_said_and_not_saved(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["port_free"] = False
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray could not listen on UDP port 6343" in done
+    assert on_the_switch["saved"] == []
+
+
+def test_a_settings_file_that_cannot_be_written_is_said(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict
+) -> None:
+    on_the_switch["save_result"] = "Permission denied"
+    done = _text(_setup(logged_in, confirm=True).text)
+    assert "NXray now listens on UDP port 6343, but could not keep that" in done
+    assert "Permission denied" in done and "NXRAY_SFLOW_PORT=6343" in done
+
+
+def _form_values(html: str) -> dict[str, str]:
+    return dict(re.findall(r'<input id="(\w+)" name="\w+" type="text" value="([^"]*)"', html))
+
+
+def test_the_page_on_the_switch_sets_sflow_up_through_the_management_port(
+    logged_in: TestClient, enabled: FakeSwitch, on_the_switch: dict, monkeypatch
+) -> None:
+    real = load_sflow_config
+
+    def with_mgmt0(client, *, management=False):
+        assert management, "an NXray on the switch reads mgmt0's address"
+        return dataclasses.replace(real(client, management=True), management_address="192.0.2.99")
+
+    monkeypatch.setattr("app.routes.traffic.load_sflow_config", with_mgmt0)
+    values = _form_values(logged_in.get("/traffic").text)
+    assert (values["collector"], values["vrf"], values["agent"]) == (
+        AGENT,  # the address the switch is reached at, which is where NXray runs
+        "management",
+        "192.0.2.99",
+    )
+    wrong = _setup(logged_in, confirm=True, collector=AGENT, vrf="default", agent=AGENT)
+    assert wrong.status_code == 400
+    assert "does not send sFlow to an address of its own" in _text(wrong.text)
+    assert _config_requests(enabled) == []
+
+    right = _setup(logged_in, confirm=True, collector=AGENT, vrf="management", agent="192.0.2.99")
+    assert right.status_code == 200, _text(right.text)
+    assert enabled.sflow["collector"] == AGENT and enabled.sflow["vrf"] == "management"
+    assert enabled.sflow["agent"] == "192.0.2.99"
+    text = _text(logged_in.get("/traffic").text)
+    assert "samples leave through the management port" in text
+
+
+def test_the_port_is_kept_in_the_settings_file(tmp_path) -> None:
+    file = tmp_path / "settings"
+    file.write_text("NXRAY_ON_SWITCH=true\nNXRAY_ENABLE_HTTPS=true")
+    assert save_sflow_port(6343, file) is None
+    assert file.read_text() == (
+        "NXRAY_ON_SWITCH=true\nNXRAY_ENABLE_HTTPS=true\nNXRAY_SFLOW_PORT=6343\n"
+    )
+    file.write_text("NXRAY_SFLOW_PORT=0\nNXRAY_ON_SWITCH=true\n")
+    assert save_sflow_port(7000, file) is None
+    assert file.read_text() == "NXRAY_ON_SWITCH=true\nNXRAY_SFLOW_PORT=7000\n"
+    assert save_sflow_port(6343, tmp_path / "missing") is not None
 
 
 def test_setting_sflow_up_asks_first_then_sends_it(

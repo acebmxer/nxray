@@ -911,12 +911,33 @@ each after a confirm page that shows the lines:
 - **Name and banner**: the hostname (NXray stores the new name too) and a
   one-line login banner (`banner motd #...#`, so the text may not contain
   `#`), or put back the switch's own banner.
-- **Clock**: the time zone (`clock timezone`), summer time (`clock
-  summer-time`) and setting the time now (`clock set`, which changes no
-  configuration; NTP moves it back when servers are set).
-- **NTP servers**: add one (an address or a name, preferred or not, in the
-  default VRF, management or another) and delete one.
-- **DNS**: the domain name, lookups on or off, and the name servers.
+- **Clock**: **Set the time from NXray** (`clock set` with NXray's clock in the switch's
+  zone), setting the time by hand (`clock set`, which changes no
+  configuration; NTP moves it back when servers are set) and the clock source
+  (`clock protocol none|ntp|ptp vdc 1`). The switch refuses `clock set` while its
+  clock follows NTP or PTP, which is its default (`show clock` says "Time source is
+  NTP", even with no NTP server set): choose the clock source `none` first, and
+  NTP and PTP then no longer set the clock. The limited role gets this line from
+  role version 21 (Update on the Switch page); the broad role already allows it.
+  The switch's time zone (`clock timezone`) and summer time (`clock summer-time`) are set from
+  the **Time zone** list under Clock (one confirm; it starts at the zone chosen under Settings);
+  **Zone and summer time, typed in** sets them by typing, for a zone the list cannot give the
+  switch.
+- **NTP servers**: add one (an IP address or a name, preferred or not, in the
+  default VRF, management or another) and delete one. NXray reads a server back
+  after adding it: the switch answers "ok" and then drops a name (also with a
+  DNS server set inside the VRF, on the Nexus 9300 tried), so NXray adds the IPv4
+  address it finds for the name instead and says so; with no address found it says
+  the switch did not keep the server instead of "Done". A name that has an IPv6
+  address can make the switch pick it, which never syncs when the VRF has no IPv6
+  route, which is one more reason the address is added.
+- **DNS**: the domain name, lookups on or off, and the name servers: those
+  added with `use-vrf` (they answer lookups made from the default VRF) and
+  those set inside a VRF's own configuration (`vrf context <vrf>` then `ip
+  name-server`), which answer lookups made inside that VRF, such as an NTP
+  server by name in the management VRF. The limited role gets the second kind
+  from role version 22 (Update on the Switch page); the broad role already
+  allows it.
 - **Logging**: the log file's level and size, console and terminal logging,
   timestamps, and the syslog servers with their level and VRF.
 - **SNMP**: contact, location, read-only communities (typed like a password,
@@ -1599,7 +1620,7 @@ policy-map was made, the switch prints nothing for the first two commands.
 
 **Monitor sessions.** The **Monitor sessions** page needs no rule of its own, so it works
 with the broad role and with a stored admin login, and is off with the limited role (a
-role holds 256 rules and the limited one has 254 in use). It reads `show monitor session
+role holds 256 rules and the limited one has all 256 in use). It reads `show monitor session
 all` and, as text, `show running-config monitor` (for the ERSPAN source address), and
 types `monitor session <n>` (`monitor session <n> type erspan-source` for ERSPAN, which
 the switch needs every time) with its `source interface`, `source vlan`, `filter vlan`,

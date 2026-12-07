@@ -159,6 +159,7 @@ class Field:
     optional: bool = False
     hint: str = ""
     placeholder: str = ""
+    hidden: bool = False  # sent with the form, not shown (a value the page itself works out)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -937,6 +938,12 @@ class Setting:
     ident: tuple[str, ...] = ()
     config: bool = True
     button: str = ""
+    # False: the setting is built and sent like the others but has no form on the page (it is
+    # started from another page, such as the Settings page's time zone).
+    shown: bool = True
+    # True: the values the page fills in are a suggestion, not what the switch has now, so the
+    # form has no "set" badge.
+    suggested: bool = False
 
     def __post_init__(self) -> None:
         names = {f.name for f in self.fields} | set(self.ident)
@@ -1002,7 +1009,8 @@ class Scope:
         """The settings grouped by ``Setting.group``, in first-seen order."""
         found: dict[str, list[Setting]] = {}
         for setting in self.settings:
-            found.setdefault(setting.group, []).append(setting)
+            if setting.shown:
+                found.setdefault(setting.group, []).append(setting)
         return list(found.items())
 
 

@@ -56,6 +56,7 @@ from app.switch_connection import (
     set_unsaved_changes,
     stored_admin_login,
 )
+from app.switch_local import check_admin_login, is_this_switch
 from app.switch_setup import connection_error, read_switch, scrub_secrets
 from app.switch_ssh import SshAuthError, SshCommandError, SshError, reload_switch
 
@@ -612,6 +613,17 @@ def config_reload(
             return again(f"Not restarted: {connection_error(exc, target)}")
     else:
         try:
+            if request.app.state.settings.on_switch and is_this_switch(connection.host):
+                # The switch's own command line, used below, never asks for a login: check the
+                # one typed here against the switch first (app/switch_local.py).
+                check_admin_login(
+                    connection.host,
+                    connection.port,
+                    admin_user,
+                    admin_password,
+                    timeout=SWITCH_TIMEOUT,
+                    transport=transport,
+                )
             reload_switch(
                 host=connection.host,
                 port=port,

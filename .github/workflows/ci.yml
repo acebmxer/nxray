@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - run: pip install ruff
       - run: ruff check .
       - run: ruff format --check .
@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -195,3 +195,55 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
           trivyignores: .trivyignore
+
+  switch-package:
+    name: Switch package build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The package for running NXray on a Nexus switch (switch/build-package.sh).
+      - name: Build the package
+        run: sh switch/build-package.sh switch/out
+
+      - name: Check what is in it
+        run: |
+          listing=$(tar -tzf switch/out/nxray-switch.tgz)
+          for name in python/bin/python3 app/__init__.py nginx/sbin/nginx tool/nxray-switch.sh VERSION; do
+            printf '%s\n' "$listing" | grep -qx "$name" || { echo "::error::$name is missing from the package"; exit 1; }
+          done
+          (cd switch/out && sha256sum -c nxray-switch.tgz.sha256)
+
+      # The same scan as the image's, with the same exceptions, on what the package carries:
+      # the library wheels and the standalone Python.
+      - name: Unpack the package for the scan
+        run: mkdir switch/out/scan && tar -xzf switch/out/nxray-switch.tgz -C switch/out/scan
+
+      - name: Scan the package's Python and libraries
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: rootfs
+          scan-ref: switch/out/scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+
+      # nginx's libraries are copied out of this stage of switch/Dockerfile.package, so its
+      # Debian packages are what the switch runs. Only those are scanned: the stage's own
+      # Python tools are not in the package.
+      - name: Build the nginx stage
+        run: docker build -f switch/Dockerfile.package --target nginx -t nxray-switch-nginx:ci .
+
+      - name: Scan the Debian packages nginx's libraries come from
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: nxray-switch-nginx:ci
+          vuln-type: os
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+

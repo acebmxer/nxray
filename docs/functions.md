@@ -28,6 +28,7 @@ prose columns; those are a reviewer's job.
 | Limit a route to a role | `app/dependencies.py`, `operator_required` / `admin_required` |
 | Create, read or end a session | `app/security.py` |
 | Throttle or count login failures | `app/security.py` |
+| Show a time, or draw a time axis, in the time zone an admin chose (Settings) | `app/display_time.py` (`local_time`, `time_of_day`, `clock`, `zone_name`); the `local_time` template filter and `time_zone_name()` global; never `time.gmtime` for a time people read |
 | Reuse a switch answer read a few seconds ago, or stop doing so | `app/page_reads.py` (`PageReads`, `lifetime`); the middleware is `dependencies.reuse_page_reads`, the setting `NXRAY_PAGE_READ_SECONDS` |
 | Two-factor sign-in codes, backup codes, the setup QR code | `app/totp.py`; per account in `app/users.py` |
 | Built-in HTTPS: the certificate and nginx's config | `app/tls.py`; started by `docker/entrypoint.sh` |
@@ -87,6 +88,7 @@ prose columns; those are a reviewer's job.
 | Read the files on bootflash, or (stored admin login, NXray admin) copy one to or from the switch with SCP, or delete one (never the image in use) | `app/switch_files.py` (`load_files_page`, `check_delete`, `check_upload`, `upload_work`); `NxapiClient.list_files`, `NxapiClient.delete_file`; copies through `switch_ssh.Session` |
 | Read the running and boot images and the last install, or (stored admin login, NXray admin) check an image's checksum, run the compatibility check and install it | `app/switch_files.py` (`load_software_page`, `checksum_work`, `impact_work`, `ready_to_install`, `install_work`), as background jobs (`app/switch_jobs.py`) |
 | Collect `show tech-support` (stored admin login, NXray admin), keep it gzipped and download it | `app/switch_files.py` (`tech_work`, `tech_file`), as a background job (`app/switch_jobs.py`) |
+| Read NXray running on the switch itself (installed with `switch/nxray-switch.sh`), or (stored admin login, NXray admin) start, stop, restart, update or remove it | `app/on_switch.py` (`read_on_switch`, `action_work`, `action_command`), as a background job (`app/switch_jobs.py`); the on-switch tool is `switch/nxray-switch.sh` |
 | Run slow switch work after the page has answered, one job of each kind per switch | `app/switch_jobs.py` (`Jobs.start`, `Jobs.get`) |
 | Read policy-based routing (route-maps, where they are applied, their counters) or change it: a route-map entry's ACL match, next hops or drop, a route-map's counters or deletion, an interface's IPv4 or IPv6 policy | `app/pbr.py` (`load_pbr_page`, `build_pbr_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_pbr` |
 | Read ITD (device groups, nodes, services, counters) or change it: a device group's probe, a node's weight, standby or hot standby, a service's device group, ingress, virtual address, spreading and state, a service's counters | `app/itd.py` (`load_itd_page`, `build_itd_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_itd` |
@@ -122,9 +124,9 @@ prose columns; those are a reviewer's job.
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
 | List the switch's features, or turn one on or off | `app/features.py`, `load_features` and `Feature.refusal`; the command from `NxapiClient.set_feature` |
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
-| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the SVG itself is `app/charts.py`, `line_chart` |
+| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
-| Check for a newer image, or replace this container with it | `app/update.py`, `check_for_updates` / `apply_update` |
+| Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
 
 ---
@@ -165,7 +167,7 @@ behind.
 | `current_user` | `(request, *, touch=True) -> str \| None` | Resolves the cookie to a username and slides the expiry (not with `touch=False`) | `dependencies.login_required`, `routes/auth.login_form` | v0.1.0 |
 | `destroy_session` | `(conn, session_id: str) -> None` | Deletes a session immediately | `routes/auth.logout`, `security.get_session_user` | v0.1.0 |
 | `destroy_user_sessions` | `(conn, username, *, keep=None) -> int` | Signs an account out everywhere except one session | `users.set_password`, `users.set_disabled` | v0.1.0 |
-| `get_session_user` | `(conn, session_id: str) -> str \| None` | Username for a live session; ends one that expired or whose account is gone or disabled | `security.current_user` | v0.1.0 |
+| `get_session_user` | `(conn, session_id: str, max_hours: int \| None = None) -> str \| None` | Username for a live session; ends one that expired or whose account is gone or disabled; raises `SessionTooOld` (after ending it) when it is older than `max_hours` | `security.current_user` | v0.1.0 |
 | `hash_password` | `(plain: str) -> str` | Argon2id hash for storage | `hashpw.main`, `users.create_user`, `users.set_password` | v0.1.0 |
 | `is_rate_limited` | `(conn, ip, max_attempts, window_minutes) -> bool` | True when an address has failed too often | `routes/auth.login_submit` | v0.1.0 |
 | `pending_matches` | `(mark: str, password_hash: str) -> bool` | True when a pending-2FA cookie belongs to this password hash | `routes/auth` | v0.1.0 |
@@ -445,6 +447,26 @@ expected to take only while the nve feature is on.
 | `remember_preferences` | `(request, response, *, theme="", menu="", live="") -> Response` | Sets the `nxray_theme` / `nxray_menu` / `nxray_live` cookie for whichever value is known; ignores anything else | `routes/preferences.preferences` | v0.1.0 |
 | `ui_preferences` | `(request) -> UiPreferences` | The theme (`system`, `light`, `dark`), menu width (`wide`, `narrow`) and refresh interval (`LIVE_CHOICES`, default `off`) this browser picked; the defaults for anything unknown | `base.html` (template global) | v0.1.0 |
 
+## `app/display_time.py` — the time zone times are shown in
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `abbreviation` | `(moment) -> str` | The zone's short name at that moment (`UTC`, `EST`, `CEST`) | `local_time` | v0.4.0 |
+| `clock_format` | `() -> str` | How a time of day is written: `24` or `12`; the `clock_format()` template global, read by the live "Updated" time | templates, `settings_page` | v0.4.1 |
+| `clock` | `(moment, pattern) -> str` | A Unix time written with a strftime pattern on the zone's clock | `local_time`, `charts.time_label` | v0.4.0 |
+| `load_zone` | `(conn) -> str` | Takes the stored zone and clock format into use at start; a name this machine lacks falls back to UTC, a format it does not know to 24-hour | `main.lifespan` | v0.4.0 |
+| `local_seconds` | `(moment) -> float` | A Unix time shifted so reading it as UTC gives the zone's clock | `clock`, `charts.time_ticks`, `charts.time_label` | v0.4.0 |
+| `local_time` | `(at, *, seconds=True) -> str` | A stored time as the pages show it, `2026-11-01 14:30:05 EST` (`2026-11-01 2:30:05 PM EST` on a 12-hour clock); the `local_time` template filter | `dependencies` (the filter), `alerts.compose`, `settings_page` | v0.4.0 |
+| `moment_of` | `(local) -> float` | The Unix time at which the zone's clock read `local` (the reverse of `local_seconds`) | `charts.time_ticks` | v0.4.0 |
+| `offset_at` | `(moment) -> int` | Seconds the zone is ahead of UTC at that moment, summer time included | `local_seconds`, `moment_of` | v0.4.0 |
+| `save_clock_format` | `(conn, value) -> None` | Stores the clock format (24 or 12) and uses it; `ValueError` for another value | `settings_page.settings_time_zone` | v0.4.1 |
+| `save_zone` | `(conn, name) -> None` | Stores the choice and uses it; `ValueError` for an unknown name | `settings_page.settings_time_zone` | v0.4.0 |
+| `set_clock_format` | `(value) -> None` | Writes times of day in 24 or 12 hours from now on; `ValueError` for another value | `save_clock_format`, `load_zone` | v0.4.1 |
+| `set_zone` | `(name) -> None` | Uses a zone from now on; `ValueError` for an unknown name | `save_zone`, `load_zone` | v0.4.0 |
+| `time_of_day` | `(moment, *, seconds=False) -> str` | The time of day on the zone's clock in the chosen format: `18:27` or `6:27 PM` | `local_time`, `charts.time_label` | v0.4.1 |
+| `zone_choices` | `() -> list[str]` | The names for the pick list, UTC first | `settings_page` | v0.4.0 |
+| `zone_name` | `() -> str` | The zone in use; the `time_zone_name()` template global, used in the notes under the graphs | `live`, templates, `settings_page` | v0.4.0 |
+
 ## `app/switch_setup.py` — creating NXray's account
 
 | Function | Signature | Does | Used by | Since |
@@ -494,6 +516,20 @@ NX-API certificate is. Tests pass a pretend opener through
 `app.state.ssh_opener`, and a pretend session opener through
 `app.state.ssh_session_opener`.
 
+## `app/switch_local.py` — the switch NXray runs on: its command line and files, with no SSH
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `is_this_switch` | `(host) -> bool` | Whether an address or name is this machine: a loopback address or one the kernel lists as its own (`/proc/net/fib_trie`) | `open_local_shell`, `open_local_session` | v0.4.0 |
+| `check_admin_login` | `(host, port, username, password, *, timeout, transport=None) -> None` | Raises SshAuthError unless the login is a `network-admin` account on the switch's NX-API (`show user-account`), SshUnreachable when NX-API does not answer: the check the switch's SSH makes itself and the local command line does not | `routes/config_page.config_reload` | v0.4.0 |
+| `open_local_shell` | `(host, port, username, password, timeout) -> Shell` | The NX-OS command line through a `vsh` process when `host` is this switch (no password asked: it runs as the switch's own admin user, so a typed login must go through `check_admin_login` first), else `open_paramiko_shell` | `main.create_app` (`app.state.ssh_opener`, only when `NXRAY_ON_SWITCH` is on) | v0.4.0 |
+| `open_local_session` | `(host, port, username, password, timeout) -> Session` | One long command (`vsh -c`) and the copies to and from bootflash as file reads and writes when `host` is this switch, else `open_paramiko_session` | `main.create_app` (`app.state.ssh_session_opener`, only when `NXRAY_ON_SWITCH` is on) | v0.4.0 |
+
+An NXray on the switch cannot sign in to the switch over SSH (the switch refuses a password
+sign-in from itself), so it passes these openers instead; every caller of `switch_ssh` takes them
+unchanged. The command line never asks for a password, so a page that asks for the admin login
+checks it with `check_admin_login` first (the restart does).
+
 ## `app/port_changes.py` — turning on port changes
 
 | Function | Signature | Does | Used by | Since |
@@ -522,7 +558,7 @@ tree, 12 also switch admin and reading the running configuration, 13 also ACLs,
 port security, reading the saved configuration and NXray's checkpoints, 14 also
 DHCP snooping and relay, ARP inspection, IP Source Guard, MAC ACLs, object
 groups, VLAN access maps and TCAM regions, 15 also how long the front ports
-average their rates over, `TRAFFIC_RULES`). `EnableResult.had_role`
+average their rates over, `TRAFFIC_RULES`; 21 also choosing the clock source, `CLOCK_SOURCE_RULES`; 22 also adding a DNS server inside a VRF, `CONTEXT_DNS_RULES`). `EnableResult.had_role`
 is true when the account already had the role, so only its rules changed and
 the switch applies them at once and there is no wait.
 
@@ -626,10 +662,11 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_traffic_page` | `(request, username, *, error=None, notice=None) -> Response` | Reads the switch fresh and shows the Traffic page with a message | `routes/switch_page.switch_save` | v0.2.0 |
 | `traffic_page` | `(request, username) -> Response` | `GET /traffic?range=&mac=`: traffic per VLAN and per device measured with sFlow, the collector's state and sFlow on the switch; every role looks | router | v0.2.0 |
 | `traffic_sflow_off` | `(request, username, csrf, confirm) -> Response` | `POST /traffic/sflow-off`: asks to confirm, then turns the sflow feature off; needs traffic measuring changes | router | v0.2.0 |
-| `traffic_sflow_setup` | `(request, username, csrf, collector, vrf, collector_port, agent, sampling_rate, scope, ports, confirm) -> Response` | `POST /traffic/sflow`: asks to confirm, then turns sflow on if needed and sends only what changes; stores the agent address; needs traffic measuring changes | router | v0.2.0 |
-| `healthz` | `() -> dict[str, str]` | `GET /healthz`, unauthenticated liveness | router, container healthcheck | v0.1.0 |
+| `traffic_sflow_setup` | `(request, username, csrf, collector, vrf, collector_port, agent, sampling_rate, scope, ports, confirm) -> Response` | `POST /traffic/sflow`: asks to confirm, then turns sflow on if needed and sends only what changes; stores the agent address; on an install on the switch also starts NXray listening on the port (no restart) and keeps it in the settings file; needs traffic measuring changes | router | v0.2.0 |
+| `healthz` | `() -> dict[str, str]` | `GET /healthz`, unauthenticated liveness; answers `status` only, never the version | router, container healthcheck | v0.1.0 |
 | `settings_certificate` | `(request, username, csrf, cert_file, key_file) -> Response` | `POST /settings/certificate`: checks and installs an uploaded certificate, admin only | router | v0.1.0 |
 | `settings_page` | `(request, username) -> Response` | `GET /settings`, built-in HTTPS, its certificate and self-update, admin only | router | v0.1.0 |
+| `settings_time_zone` | `(request, username, csrf, time_zone) -> Response` | `POST /settings/time-zone`: stores the time zone every page, graph and alert message shows times in | router | v0.4.0 |
 | `settings_update_beta` | `(request, username, csrf, include_beta) -> Response` | `POST /settings/update/beta`: stores **Include beta versions** and checks again; refused while an update runs | router | v0.2.0 |
 | `settings_update_apply` | `(request, username, csrf) -> Response` | `POST /settings/update/apply`: refuses unless an update is waiting and none is running, then starts it | router | v0.1.0 |
 | `settings_update_check` | `(request, username, csrf) -> Response` | `POST /settings/update/check`: compares ghcr.io with this container now | router | v0.1.0 |
@@ -683,7 +720,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `protocol_page` | `(key, request, username) -> Response` | `GET /routing/protocols/<key>`: one protocol read live; every role looks, operators and admins change | router | v0.1.0 |
 | `protocol_change` | `(key, request, username, form) -> Response` | `POST /routing/protocols/<key>/change`: checks the role version, feature, interface and VRF, asks to confirm showing the lines, then sends them; switch errors have secrets masked | router | v0.1.0 |
 | `render_site_page` | `(request, username, proto, site, *, error=None, notice=None, form=None, output=None) -> Response` | Reads the switch and shows a page built from `app/protocols.py` (a protocol page, Spanning tree or Switch admin) with a message, and `output`, what the switch printed for the command just run, as printed; the `ProtocolSite` says where it lives and how it reads, checks and sends | `render_protocol_page`, `render_spanning_tree_page`, `render_switch_admin_page`, `site_change` | v0.1.0 |
-| `site_change` | `(request, username, form, proto, site) -> Response` | One change on such a page: CSRF, role version, feature, the place's identity values, confirm page with the lines, then sends (with the stored admin login, for a site marked `stored_login` on a switch in the stored mode) and runs the site's `after`; switch errors have secrets masked; a change that is no configuration (`clock set`) asks for no save; what the site's `send` returns (a VXLAN OAM tool's answer) is shown on the page | `protocol_change`, `spanning_tree_change`, `switch_admin_change` | v0.1.0 |
+| `site_change` | `(request, username, form, proto, site) -> Response` | One change on such a page: CSRF, role version, feature, the place's identity values, confirm page with the lines, then sends (with the stored admin login, for a site marked `stored_login` on a switch in the stored mode) and runs the site's `after`; switch errors have secrets masked; a change that is no configuration (`clock set`) asks for no save; what the site's `send` returns (a VXLAN OAM tool's answer) is shown on the page; the site's `verify`, when it has one, reads the change back, and a change the switch took but did not keep (an NTP server by a name it cannot resolve) is shown as an error instead of "Done", with nothing marked unsaved | `protocol_change`, `spanning_tree_change`, `switch_admin_change` | v0.1.0 |
 | `render_spanning_tree_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch and shows the Spanning tree page with a message | `spanning_tree_page`, `switch_save` | v0.1.0 |
 | `check_vpc_place` | `(page, ident) -> None` | Refuses a port-channel the switch lacks (naming it would make one) and a second vPC domain | the vPC `ProtocolSite` | v0.2.1 |
 | `render_vpc_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the vPC page, with a message | `vpc_page`, `switch_save` | v0.2.1 |
@@ -866,6 +903,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `switch_admin_page` | `(request, username) -> Response` | `GET /switch-admin`: the hostname, clock, NTP, DNS, logging, SNMP and banner, read live; every role looks, operators and admins change | router | v0.1.0 |
 | `switch_admin_change` | `(request, username, form) -> Response` | `POST /switch-admin/change`: one change, after a confirm page showing the lines (role version 12); a new hostname is stored too | router | v0.1.0 |
 | `check_admin_place` | `(page, ident) -> None` | Refuses a VRF the switch lacks, and the default VRF where a VRF's own configuration is meant | `SITE.check_place` in `routes/switch_admin` | v0.1.0 |
+| `admin_needs` | `(connection, scope, setting) -> str` | Why the role may not make a newer change yet: choosing the clock source needs a limited role of version 21, adding a DNS server inside a VRF version 22 ("" when it may, and always on the broad role) | `SITE.needs` in `routes/switch_admin` | v0.4.1 |
 | `switch_log_page` | `(request, username, lines, search, level) -> Response` | `GET /switch-admin/log?lines=&search=&level=`: the newest 50, 200 or 1000 lines of the switch's log, newest first, kept to those containing `search` and of `level` or worse; every role | router | v0.1.0 |
 | `render_acls_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch and shows the ACLs page with a message | `acls_page`, `switch_save` | v0.1.0 |
 | `acls_page` | `(request, username) -> Response` | `GET /security/acls`: the IPv4 and IPv6 ACLs, their entries and where they apply, read live; every role looks, operators and admins change | router | v0.1.0 |
@@ -962,11 +1000,11 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | --- | --- | --- | --- | --- |
 | `current_certificate` | `(tls_dir) -> CertificateInfo \| None` | The certificate nginx serves, read from disk | `routes/settings_page` | v0.1.0 |
 | `ensure_certificate` | `(tls_dir) -> bool` | Makes a self-signed certificate and key (EC P-256, ten years) unless both exist | `tls.main` | v0.1.0 |
-| `install_certificate` | `(tls_dir, cert_pem, key_pem) -> CertificateInfo` | Checks, stores and loads an uploaded pair; raises `CertificateError` | `routes/settings_page.settings_certificate` | v0.1.0 |
+| `install_certificate` | `(tls_dir, cert_pem, key_pem) -> tuple[CertificateInfo, bool]` | Checks, stores and loads an uploaded pair; the bool is whether nginx was told to load it; raises `CertificateError` | `routes/settings_page.settings_certificate` | v0.1.0 |
 | `main` | `() -> int` | Entrypoint helper: prints `http`, or prepares the certificate and nginx's config and prints `https` | `docker/entrypoint.sh` (`python -m app.tls`) | v0.1.0 |
 | `reload_nginx` | `(pid_file=NGINX_PID_FILE) -> bool` | Sends nginx SIGHUP so it loads the new certificate | `install_certificate` | v0.1.0 |
 | `validate_certificate_pair` | `(cert_pem, key_pem) -> CertificateInfo` | Raises `CertificateError` unless the certificate (chain allowed) and unencrypted key match and are in date | `install_certificate` | v0.1.0 |
-| `write_nginx_config` | `(https_port, tls_dir, template, target) -> None` | nginx's config from `docker/nginx.conf.template` | `tls.main` | v0.1.0 |
+| `write_nginx_config` | `(https_port, tls_dir, template, target, listen_address="") -> None` | nginx's config from `docker/nginx.conf.template`, its two ports on `listen_address` only (every address when empty) | `tls.main` | v0.1.0 |
 
 ## `app/healthcheck.py` — the container health check
 
@@ -1064,34 +1102,41 @@ times, so out of step is worked out without one.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `apply_update` | `(db_path) -> str \| None` | Marks an update running, starts the throwaway container that pulls and recreates, and watches it on a thread; an error text or `None` | `routes/settings_page.settings_update_apply` | v0.1.0 |
-| `check_for_updates` | `(conn, *, dev_build=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
+| `apply_switch_update` | `(db_path) -> str \| None` | `apply_update` for an NXray on the switch: starts the install tool's update and watches it on a thread; an error text or `None` | `routes/settings_page.settings_update_apply` | v0.4.0 |
+| `check_for_updates` | `(conn, *, dev_build=False, on_switch=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; on the switch always the releases, and the newest one is stored for the page; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
 | `clear_result` | `(conn) -> None` | Forgets the last update result | `routes/settings_page.settings_update_dismiss` | v0.1.0 |
 | `current_state` | `(conn) -> UpdateState` | The update row, with an old success hidden | `routes/settings_page`, `watch_update` | v0.1.0 |
 | `deployed_digests` | `(image_id) -> set[str] \| None` | Registry digests of the image the container runs; `None` for an image built locally | `check_for_updates` | v0.1.0 |
 | `deployment` | `() -> Deployment \| None` | Asks Docker what this container was made from and which compose project owns it | `check_for_updates`, `start_update` | v0.1.0 |
-| `finish_pending_update` | `(conn) -> None` | At start: an update still running means this is its replacement, so record success | `main.lifespan` | v0.1.0 |
+| `finish_pending_update` | `(conn, *, switch_log=None) -> None` | At start: an update still running means this is its replacement, so record success; on the switch, success only when the version chosen runs, else what the install tool printed | `main.lifespan` | v0.1.0 |
 | `github_releases` | `() -> list[str] \| None` | The version names of NXray's published releases and betas from api.github.com, drafts left out; `None` on any failure | `check_for_updates` | v0.2.0 |
 | `ghcr_digest` | `(tag) -> str \| None` | The digest ghcr.io has for a tag; `None` on any failure | `check_for_updates` | v0.1.0 |
 | `is_beta` | `(text) -> bool` | Whether a version names a beta (`0.2.0-beta.1`) | `check_for_updates`, `routes/settings_page` | v0.2.0 |
 | `own_container` | `() -> str` | The name Docker knows this container by (its hostname) | `deployment` | v0.1.0 |
 | `parse_version` | `(text) -> Version \| None` | A sortable key for `0.2.0`, `v0.2.0` or `0.2.0-beta.3`: numbers first, a release above its betas; `None` for anything else | `pick_target`, `is_beta` | v0.2.0 |
 | `pick_target` | `(running, releases, include_beta) -> Target \| None` | The tag to move to (`:beta` while a beta is ahead of the latest release and betas are on, else `:latest`) and its version; `None` unless it is newer than `running` | `check_for_updates` | v0.2.0 |
-| `reap_stalled_update` | `(conn) -> None` | Fails an update that never replaced the container | `routes/settings_page` | v0.1.0 |
+| `reap_stalled_update` | `(conn, *, on_switch=False) -> None` | Fails an update that never replaced the container (on the switch, this NXray) | `routes/settings_page` | v0.1.0 |
 | `running_version` | `() -> str` | The version of the code in this container (`app.__version__`, which a beta image carries with its beta name) | `check_for_updates`, `routes/settings_page` | v0.2.0 |
 | `set_include_beta` | `(conn, include) -> None` | Stores the **Include beta versions** choice; installs nothing | `routes/settings_page.settings_update_beta` | v0.2.0 |
-| `start_background_checker` | `(settings) -> None` | Checks once a day on a thread; does nothing with self-update off | `main.lifespan` | v0.1.0 |
+| `start_background_checker` | `(settings) -> None` | Checks once a day on a thread; does nothing unless self-update is on or NXray runs on the switch | `main.lifespan` | v0.1.0 |
 | `start_update` | `(conn) -> str \| None` | Refuses an image or container compose did not make, else marks the update running and launches the recreator with the chosen tag as `NXRAY_TAG` | `apply_update` | v0.1.0 |
+| `start_switch_update` | `(conn, log_path) -> (Popen \| None, str \| None)` | Marks the update running and starts the install tool's `update --version <chosen>` as root through `sudo -n`, in its own session and a clean environment, its output in `log_path`; the process, or an error text | `apply_switch_update` | v0.4.0 |
 | `watch_update` | `(db_path) -> None` | Waits for the recreator; records a failure (or a no-op success) if this container is still alive | `apply_update` | v0.1.0 |
+| `switch_update_log` | `(data_dir) -> Path` | Where the install tool's output of an update on the switch is kept | `apply_switch_update`, `main.lifespan` | v0.4.0 |
+| `watch_switch_update` | `(db_path, proc, log_path) -> None` | Waits for the tool and records a failure; a tool that works stops this NXray first | `apply_switch_update` | v0.4.0 |
 
 ## `app/live.py` — figures that refresh themselves
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `health_figures` | `(value) -> (cpu, memory)` | What the trail keeps of a dashboard reading: CPU and memory in use, in percent (None when not given) | `routes/live.live_dashboard` | v0.2.0 |
-| `health_trail_chart` | `(trail, *, now, floor) -> ChartView` | The dashboard's CPU and memory chart of the last `TRAIL_SECONDS`, from the trail; says how to fill it when empty | `routes/dashboard`, `routes/live.live_dashboard` | v0.2.0 |
-| `measure_rates` | `(previous, ports, now) -> PortReading` | A reading of every port with In and Out also worked out from how far the byte counters moved since `previous`; a port that was down or whose counters were cleared keeps the switch's figure; no rate after a gap of over 120 s | `routes/live.shared_readings` | v0.2.0 |
+| `health_trail_chart` | `(trail, *, now, floor, stored=((), ())) -> ChartView` | The dashboard's CPU and memory chart of the last `TRAIL_CHART_SECONDS` (10 minutes), from the trail, with the `stored` one-a-minute samples wherever the trail has no reading within half a minute; says it fills in at each refresh when empty | `routes/dashboard`, `routes/live.live_dashboard` | v0.2.0 |
+| `stored_health` | `(conn, switch_id, now) -> (cpu, memory)` | The stored one-a-minute CPU and memory samples of the dashboard chart's 10 minutes, for `health_trail_chart` | `routes/dashboard`, `routes/live.live_dashboard` | v0.4.0 |
+| `health_trail_figures` | `(value) -> HealthFigures` | What the trail keeps of a dashboard reading for the History page's Live window: `health_figures` plus the power, fan speed and each temperature (deliberately not a change to `health_figures`, whose two numbers the Dashboard's chart and its tests use) | `routes/live.read_health` | v0.4.0 |
+| `live_window_context` | `(request, period, url) -> dict` | The template variables of the Live window of the Traffic and History pages: the small answer to ask, and Refresh shown as Live for a browser set to Off; nothing for another range or a page shown after a form | `routes/traffic._render`, `routes/history.history_page` | v0.4.0 |
+| `measure_rates` | `(previous, ports, now, *, longest=120) -> PortReading` | A reading of every port with In and Out also worked out from how far the byte counters moved since `previous`; a port that was down or whose counters were cleared keeps the switch's figure; no rate after a gap of over `longest` seconds | `routes/live.shared_readings`, `history.Sampler` | v0.2.0 |
 | `port_figures` | `(reading) -> dict[str, PortFigures]` | What the trail keeps of one port reading: each port's state, the switch's averages and the measured rates (None without an earlier reading) | `routes/live.shared_readings` | v0.2.0 |
-| `port_trail_chart` | `(trail, name, *, measured, now, floor) -> ChartView` | One port's In and Out over the last `TRAIL_SECONDS` from the trail, measured (Live) or the switch's averages; a down port or an unmeasured reading leaves a gap | `routes/ports._render_port`, `routes/live.live_port` | v0.2.0 |
+| `port_trail_chart` | `(trail, name, *, measured, now, floor) -> ChartView` | One port's In and Out over the last `TRAIL_CHART_SECONDS` (10 minutes) from the trail, measured (Live) or the switch's averages; a down port or an unmeasured reading leaves a gap | `routes/ports._render_port`, `routes/live.live_port` | v0.2.0 |
 | `refreshes_whole_page` | `(method, path) -> bool` | True for a page shown by GET that reads the switch and nothing else changes on (VLANs, Traffic, Routing, Switch ...), which the Refresh box re-reads as a whole; a template global | `base.html`, `dependencies.share_switch_reads` | v0.2.0 |
 | `shared_show_reads` | `(cache, floor, text_floor) -> share` | The function `nxapi.shared_reads` holds for one whole-page refresh: each switch, account and command is read at most once per floor (`text_floor` for printed text), a rejected command is remembered as rejected, and each caller gets its own copy | `dependencies.share_switch_reads` | v0.2.0 |
 | `pick_interval` | `(choice, floor) -> int` | Seconds between refreshes for a picked choice, never below the floor; 0 for Off or anything unknown | tests; `live.js` repeats the rule in the browser | v0.2.0 |
@@ -1107,7 +1152,8 @@ value and waits longer after each failure; with `figures=`, each fresh reading
 also puts `figures(value)` on the entry's trail, the last `TRAIL_SECONDS` kept in
 memory only and handed back as `LiveAnswer.trail`. `trail(switch_id, kind)`
 returns that trail without reading the switch or counting as someone watching
-(for a page opened while another browser's refresh runs). `LIVE_CHOICES` is the
+(for a page opened while another browser's refresh runs), and `latest(switch_id,
+kind)` the newest good value the same way. `LIVE_CHOICES` is the
 list shown in the top bar. Held in `app.state.live_cache`.
 
 ## `app/routes/live.py` — the refresh answers
@@ -1117,8 +1163,15 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | `live_neighbors` | `(request, username, q) -> Response` | `GET /live/neighbors`: who announces themselves, the busiest devices and the MAC table narrowed by `q`; ports and tables read at the slower clients pace | router, `live.js` | v0.2.0 |
 | `live_port` | `(request, username, name, rates) -> Response` | `GET /live/port`: one port's state, rates, counters and devices; 204 for an unknown port | router, `live.js` | v0.2.0 |
 | `live_ports` | `(request, username, show, color, port, rates) -> Response` | `GET /live/ports`: the Ports page's counts, front panel and port rows (no VLAN colouring) | router, `live.js` | v0.2.0 |
-| `live_dashboard` | `(request, username) -> Response` | `GET /live/dashboard`: the dashboard's figures alone, read through the cache; 204 with no switch | router, `live.js` | v0.2.0 |
+| `live_dashboard` | `(request, username) -> Response` | `GET /live/dashboard`: the dashboard's figures and traffic cards alone, read through the cache (the ports at the floor, the dashboard reading at most every 10 s for a browser set to Off, since the page then refreshes by itself); 204 with no switch | router, `live.js` | v0.2.0 |
 | `live_problem_message` | `(answer) -> str` | The banner for a failed read, saying the figures shown are older and when NXray tries again | `live_dashboard` | v0.2.0 |
+| `read_health` | `(request, switch_id, target, floor) -> LiveAnswer` | The newest dashboard reading (CPU, memory, temperatures, fans, power) through the cache, shared by the Dashboard and the History page's Live window | `live_dashboard`, `history_live_view` | v0.4.0 |
+| `read_port_answer` | `(request, switch_id, target, floor) -> LiveAnswer` | The newest reading of every port, with rates measured from the byte counters, through the cache | `shared_readings`, `history_live_view`, `live_dashboard` | v0.4.0 |
+| `read_port_channels` | `(request, switch_id, target) -> list[PortChannel]` | The switch's port-channels and members through the cache, read at most once a minute (`CHANNELS_SECONDS`); empty when the switch did not give them | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
+| `dashboard_traffic` | `(request, switch_id, trail, reading, channels, now) -> list[TrafficCard]` | The Dashboard's traffic cards from the ports trail and the stored minutes, each port's NXray label (or else its description) as its note | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
+| `history_live_view` | `(request, connection, target, now) -> dict` | The History page's Live window: its charts (the trails plus the stored minutes before them), when the switch was last read and why the newest read failed | `routes/history.history_page`, `live_history` | v0.4.0 |
+| `live_history` | `(request, username) -> Response` | `GET /live/history`: the History page's Live window charts alone; 204 with no switch | router, `live.js` | v0.4.0 |
+| `live_traffic` | `(request, username) -> Response` | `GET /live/traffic`: the Traffic page's VLAN cards for the Live window, from the sFlow collector's memory and the stored minutes; the switch is not asked | router, `live.js` | v0.4.0 |
 | `shared_readings` | `(request, switch_id, target, ports_floor=None) -> (LiveAnswer, NeighborView \| None)` | The newest port reading and neighbour/MAC reading through the cache, shared by every live page; `ports_floor` slows the port read for pages that need it less often | `live_ports`, `live_port`, `live_neighbors` | v0.2.0 |
 | `no_cache` | `(response) -> Response` | Marks a response not to be stored by the browser | `live_dashboard` | v0.2.0 |
 
@@ -1145,6 +1198,11 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | `purge` | `(conn, now, keep_days=30) -> int` | Deletes every switch's rows older than the retention; how many went | `start_sampler` | v0.1.0 |
 | `rate_text` | `(value: float) -> str` | An axis rate: `500000000` -> `500 Mb/s` | the charts | v0.2.0 |
 | `range_key` | `(value) -> str` | A valid `?range=` name; the default for anything else | `routes/history`, `routes/ports` | v0.1.0 |
+| `page_range_key` | `(value) -> str` | The `?range=` of the Traffic and History pages: the Live window when none is given, otherwise as `range_key` | `routes/history`, `routes/traffic` | v0.4.0 |
+| `range_seconds` | `(key) -> int` | How many seconds back a range reaches, the Live window (40 minutes) included | `system_charts`, `port_charts`, `vlan_charts`, `sflow.vlan_cards` | v0.4.0 |
+| `stitch` | `(older, newer) -> list[Point]` | `older` up to where `newer` begins, then `newer`: the Live window's stored part followed by its in-memory part | `live_history`, `sflow.vlan_cards` | v0.4.0 |
+| `fill_gaps` | `(older, newer, reach) -> list[Point]` | `newer` plus the points of `older` with no point of `newer` within `reach` seconds, in time order: the stored samples also fill a hole in the middle of the in-memory part | `live.health_trail_chart` | v0.4.0 |
+| `vlan_chart_views` | `(found, common) -> list[ChartView]` | The two Traffic per VLAN charts from each VLAN's points by metric, the busiest in the same colours on both | `vlan_charts`, `live_history.live_vlan_charts` | v0.4.0 |
 | `read_series` | `(conn, switch_id, metric, *, start, end, bucket, item=None, total=False) -> dict` | A switch's rows of a metric averaged (or added up) into buckets, by item | `system_charts`, `port_charts` | v0.1.0 |
 | `record` | `(conn, switch_id, moment, rows) -> None` | Stores one sample's rows for a switch | `Sampler.sample_switch` | v0.1.0 |
 | `start_sampler` | `(settings, transport, alert_transport=lambda: None) -> Event \| None` | Samples on a thread every `NXRAY_HISTORY_INTERVAL` seconds, checking the alerts against each sample and purging hourly; `None` when history is off | `main.lifespan` | v0.1.0 |
@@ -1154,7 +1212,10 @@ list shown in the top bar. Held in `app.state.live_cache`.
 `Sampler` (class) samples every switch in turn: `sample_once(now=None)` reads
 each one and returns what failed in words (None when all went well), and
 `sample_switch(switch_id, now=None)` reads one. It keeps each switch's error
-totals and `alerts.AlertMonitor` apart.
+totals, its previous port reading and `alerts.AlertMonitor` apart: each port's
+stored In and Out are what its byte counters moved since the previous sample
+(`measure_rates`), the switch's 30-second average only when there is no
+usable previous sample.
 
 ## `app/traffic.py` — traffic per device and per VLAN, estimated
 
@@ -1186,10 +1247,10 @@ from the device's side (it *sends* what comes in on the port).
 | `purge_sflow` | `(conn, now, keep_days) -> int` | Deletes rows older than `NXRAY_SFLOW_KEEP_DAYS` | `run_collector` | v0.2.0 |
 | `run_collector` | `(sock, collector, db_path, keep_days, stop, clock=time.time) -> None` | The listener's loop: receive, write the minutes that are over every 10 s, look the switches up again every 30 s, purge hourly; writes what is left when stopped | `start_collector` | v0.2.0 |
 | `sflow_charts` | `(conn, switch_id, key, now, mac="") -> list[ChartView]` | One device's sends and receives over a range when `mac` is given, else none | `routes/traffic` | v0.2.0 |
-| `start_collector` | `(port, collector, db_path, keep_days) -> Event \| None` | Listens on UDP `port` on a thread; None when the port is 0 or cannot be opened (logged) | `main.lifespan` | v0.2.0 |
+| `start_collector` | `(port, collector, db_path, keep_days, address="") -> Event \| None` | Listens on UDP `port` on a thread, on `address` only (every address when empty); None when the port is 0 or cannot be opened (logged) | `main.lifespan` | v0.2.0 |
 | `store_rows` | `(conn, rows) -> None` | Adds rows to `sflow_traffic`; a minute written twice adds up | `run_collector` | v0.2.0 |
 | `top_items` | `(conn, switch_id, kind, *, start, end, limit=20) -> list[TopItem]` | The busiest VLANs or devices over a range, with their average in bits per second | `sflow_charts`, `vlan_cards`, `routes/traffic` | v0.2.0 |
-| `vlan_cards` | `(conn, switch_id, key, now) -> list[VlanCard]` | A card per busiest VLAN over a range, busiest first: latest, highest and average figures and a filled-area chart | `routes/traffic` | v0.2.0 |
+| `vlan_cards` | `(conn, switch_id, key, now, collector=None) -> list[VlanCard]` | A card per busiest VLAN over a range, busiest first: latest, highest and average figures and a filled-area chart; the Live window is drawn from `collector.recent_vlans` with the stored minutes before it | `routes/traffic`, `routes/live.live_traffic` | v0.2.0 |
 | `vlan_label` | `(item) -> str` | `VLAN 10`, or `VLAN not given` | the Traffic page, `vlan_cards` | v0.2.0 |
 
 `SflowCollector` (class, `app.state.sflow_collector`) adds samples up in memory
@@ -1198,6 +1259,11 @@ agent address is one of NXray's switches (`set_agents`), else notes the address
 (`unknown_agents()`); `drain(now, everything=False)` hands out the minutes that
 are over; `status(switch_id)` is what was heard since NXray started. Kinds are
 `VLAN` (`vlan`), `MAC_SENDS` (`mac_out`) and `MAC_RECEIVES` (`mac_in`).
+
+It also keeps each VLAN's bytes per 10-second slot for the last 45 minutes (the
+Traffic page's Live window): `recent_vlans(switch_id, now=None)` returns each
+VLAN's bits per second at 10-second steps, every point the average of the 30
+seconds up to it, as `RecentVlans(since, series)`.
 
 ## `app/sflow_ports.py` — which VLAN an untagged frame belongs to
 
@@ -1210,20 +1276,22 @@ are over; `status(switch_id)` is what was heard since NXray started. Kinds are
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `load_sflow_config` | `(client) -> SflowConfig` | `show feature` and `show port-channel summary`, then `show sflow` as text while the feature is on | `routes/traffic._read` | v0.2.0 |
+| `load_sflow_config` | `(client, *, management=False) -> SflowConfig` | `show feature` and `show port-channel summary`, then `show sflow` as text while the feature is on; with `management` also mgmt0's address from `show ip interface vrf all` (an NXray on the switch) | `routes/traffic._read` | v0.2.0 |
+| `management_address` | `(body) -> str` | mgmt0's IPv4 address from `show ip interface vrf all`, "" when it has none | `load_sflow_config` | v0.4.0 |
 | `parse_sflow_text` | `(text, port_channels=()) -> SflowConfig` | `show sflow`'s sampling rate, collector and VRF, port, agent and sampled ports and port-channels (ranges expanded); 0.0.0.0 reads as not set | `load_sflow_config` | v0.2.0 |
-| `plan_sflow` | `(current, ports, form) -> SflowPlan` | Checks the setup form (addresses, VRF, port, rate, which ports) and keeps only what changes, with the confirm page's lines and warnings; a port in a port-channel is sampled through its port-channel | `routes/traffic.traffic_sflow_setup` | v0.2.0 |
-| `sflow_form` | `(current, *, collector, agent, port, front=()) -> dict` | The setup form filled with what the switch has, else with NXray's guesses; every front port sampled reads as "every front port" | `routes/traffic._render` | v0.2.0 |
+| `plan_sflow` | `(current, ports, form, *, own_addresses=()) -> SflowPlan` | Checks the setup form (addresses, VRF, port, rate, which ports) and keeps only what changes, with the confirm page's lines and warnings; a port in a port-channel is sampled through its port-channel; with `own_addresses` (an NXray on the switch) refuses a collector the switch cannot deliver to, with the reason | `routes/traffic.traffic_sflow_setup` | v0.2.0 |
+| `sflow_form` | `(current, *, collector, agent, port, front=(), on_switch=False) -> dict` | The setup form filled with what the switch has, else with NXray's guesses; every front port sampled reads as "every front port"; on the switch install a switch sending to itself (or nowhere) gets VRF management and mgmt0's address as agent | `routes/traffic._render` | v0.2.0 |
 
 ## `app/charts.py` — SVG line charts
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `area_chart` | `(points, *, start, end, bucket, fmt, colour=0, label="") -> Markup` | One series as a short filled-area SVG from zero, the value axis on the right, breaking at gaps | `sflow.vlan_cards` | v0.2.0 |
+| `in_out_chart` | `(ins, outs, *, start, end, bucket, fmt, label="") -> Markup` | In as a filled area above the zero line and Out below it on one scale, the value axis on the right without minus signs, breaking at gaps (TrueNAS's network interface graphs) | `dashboard_traffic.traffic_cards` | v0.4.0 |
 | `line_chart` | `(lines, *, start, end, bucket, fmt, zero_based=True, y_max=None, label="") -> Markup` | Draws lines over a time range as inline SVG, breaking a line where samples are missing | `history._chart` | v0.1.0 |
 | `nice_ticks` | `(low, high, target=5) -> list[float]` | Round axis values covering a range | `line_chart` | v0.1.0 |
-| `time_label` | `(moment, step) -> str` | An axis label: the clock time, or the date for a midnight or labels a day apart (UTC) | `line_chart` | v0.1.0 |
-| `time_ticks` | `(start, end) -> (list[float], int)` | Round UTC times to label an axis (at most seven) and the step between them | `line_chart` | v0.1.0 |
+| `time_label` | `(moment, step) -> str` | An axis label in the shown time zone: the clock time, or the date for a midnight or labels a day apart | `line_chart` | v0.1.0 |
+| `time_ticks` | `(start, end) -> (list[float], int)` | Round times on the shown zone's clock to label an axis (at most seven) and the step between them | `line_chart` | v0.1.0 |
 
 ## `app/face.py` — the front-panel picture
 
@@ -1289,6 +1357,7 @@ an IPv4 address (two ports cannot share one), the label and breakout.
 | `parse_mac_table` | `(body) -> list[MacEntry]` | The MAC address table with each maker, by port then VLAN, the switch's own address last | `parse_neighbor_view` | v0.1.0 |
 | `parse_neighbor_view` | `(feature, cdp_global, mac, aging, arp, channel, cdp=None, lldp=None) -> NeighborView` | Everything the Neighbors page shows, from the bodies | `load_neighbors` | v0.1.0 |
 | `parse_port_channels` | `(body) -> list[PortChannel]` | Port-channels and their member ports from `show port-channel summary` | `parse_neighbor_view` | v0.1.0 |
+| `load_port_channels` | `(client) -> list[PortChannel]` | Only the port-channels and their members, from `show port-channel summary` alone | `routes/live.read_port_channels` | v0.4.0 |
 | `readable_duration` | `(value) -> str` | `PT1M41S` -> `1m 41s` | `parse_arp` | v0.1.0 |
 | `try_load_neighbors` | `(client) -> NeighborView \| None` | Like `load_neighbors`, None when the switch refuses a command, so the Ports and port pages keep the rest | `routes/ports` | v0.1.0 |
 
@@ -1942,6 +2011,20 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 `app/switch_jobs.py` holds the background jobs (`Jobs`, `Job`): one of each kind per
 switch at a time, in memory only, run at once in tests (`Jobs(background=False)`).
 
+## `app/on_switch.py` — NXray running on the switch itself
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `status_command` | `() -> str` | The command that has the install tool print its status | `read_on_switch` | v0.4.0 |
+| `action_command` | `(action, version="") -> str` | The command for start, stop, restart, update (newest release or a checked version) or remove (the tool's `undo --yes`); ValueError for anything else | `action_work` | v0.4.0 |
+| `local_update_command` | `(version) -> list[str]` | The command an NXray on the switch runs to update itself: the tool's `update --version` through `sudo -n`; ValueError for a version that is not a version number | `start_switch_update` | v0.4.0 |
+| `save_sflow_port` | `(port, path=SETTINGS_FILE) -> str \| None` | Keep `NXRAY_SFLOW_PORT=port` in the settings file the install tool starts NXray with (replace the line, or add one), so the sFlow collector comes back after a restart; None when saved, else why not | `_collector_words` (Traffic page) | v0.4.0 |
+| `parse_status` | `(printed) -> OnSwitch \| None` | The tool's `key: value` lines as a result; not installed, or None when the tool is not on the switch | `read_on_switch` | v0.4.0 |
+| `read_on_switch` | `(session) -> OnSwitch \| None` | Asks the switch over SSH what the tool says | `routes/on_switch` | v0.4.0 |
+| `action_work` | `(session, action, version="") -> Callable` | The job running one action; it ends well only when the tool printed that it went through | `on_switch_action` | v0.4.0 |
+| `on_switch_page` | `(request, username) -> Response` | `GET /on-switch`: what the install tool says about NXray on this switch; NXray admin only | router | v0.4.0 |
+| `on_switch_action` | `(request, action, username, csrf, confirm, version) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start | router | v0.4.0 |
+
 ## `app/vxlan.py` — VXLAN and EVPN: the NVE interface, VNIs, EVPN settings, and every setting
 
 | Function | Signature | Does | Used by | Since |
@@ -1953,16 +2036,27 @@ switch at a time, in memory only, run at once in tests (`Jobs(background=False)`
 | `target_field` | `(label="Value") -> Field` | A route distinguisher or route-target value field | the VXLAN EVPN and VRF settings, `mpls` VPN VRFs | v0.2.1 |
 | `check_target` | `(values) -> None` | Refuses a `target` that is not auto, ASN:number or address:number | the VXLAN EVPN and VRF settings, `mpls` VPN VRFs | v0.2.1 |
 
+## `app/switch_zone.py` — the switch's own time zone, from a zone name
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `zone_for_switch` | `(name, year) -> SwitchZone` | The `clock timezone` name, hours and minutes and the `clock summer-time` rule for a zone name such as `America/New_York`, read from the time zone database and checked against the other years; `ValueError` in plain words for a zone the switch cannot hold | `switch_admin._zone_match_change` | v0.4.1 |
+
 ## `app/switch_admin.py` — Switch admin: name, clock and NTP, DNS, logging, SNMP, banner, and the log
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `parse_admin_config` | `(config: str) -> AdminConfig` | `show running-config` text: the hostname, banner (one line or several), time zone, summer time, domain name and lookups, name servers (also those inside a `vrf context`), NTP servers, logging settings and servers, SNMP contact, location, communities and trap receivers | `parse_switch_admin` | v0.1.0 |
 | `parse_ntp_status` | `(body) -> list[NtpPeer]` | `show ntp peer-status`: each server with its VRF, stratum, reach, delay and whether the clock follows it | `parse_switch_admin` | v0.1.0 |
+| `ntp_server_kept` | `(client, address, vrf) -> bool \| None` | Whether the running configuration now holds `ntp server <address>` in that VRF; None when the role may not read it | the Switch admin `ProtocolSite`'s `verify` | v0.4.1 |
 | `clock_text` | `(body) -> tuple[str, str]` | `show clock`: the time as the switch writes it and its source | `parse_switch_admin` | v0.1.0 |
+| `switch_clock_offset` | `(switch_time, zone, summer=None) -> int | None` | Seconds the switch's clock is ahead of UTC, from the zone name its `show clock` text ends its time with (UTC, the zone set on the switch, or its summer-time name); None for another name | `switch_clock_moment`, `_clock_now_values` | v0.4.1 |
+| `switch_clock_moment` | `(switch_time, zone, summer=None) -> float | None` | The Unix time the switch's `show clock` text names; None when its zone cannot be told | `clock_in_zone` | v0.4.1 |
+| `clock_in_zone` | `(switch_time, zone, summer=None) -> str` | The switch's `show clock` text written on the clock of the zone chosen under Settings (`2026-11-28 08:27:42 EST`); the text unchanged when its zone cannot be told | `_time_fact` | v0.4.0 |
+| `clock_follows_a_source` | `(source: str) -> bool` | True when the clock's source is NTP or PTP, which makes the switch refuse `clock set` | `parse_switch_admin` | v0.4.1 |
 | `parse_switch_admin` | `(bodies, ntp_body=None, config_text=None) -> ProtocolView` | The page from the reads, NTP status (None when refused) and the configuration text (None when the role may not read it): the switch's facts and current values, each NTP, DNS and logging server and SNMP trap receiver; SNMP communities masked | `SWITCH_ADMIN.parse`, `load_switch_admin_page` | v0.1.0 |
 | `load_switch_admin_page` | `(client) -> SwitchAdminPage` | One request for the reads, one for NTP, one for the configuration text (`show_text`); a role that may not read it gives the page without it | `routes/switch_admin` | v0.1.0 |
-| `build_admin_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the Switch admin page | `NxapiClient.configure_switch_admin`, `routes/switch_admin` | v0.1.0 |
+| `build_admin_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the Switch admin page; the two buttons, the Clock group's "Time zone" list (the switch's zone and summer-time lines for the picked zone) and "Set the time from NXray" (`clock set` with NXray's clock in the switch's zone) are worked out here | `NxapiClient.configure_switch_admin`, `routes/switch_admin` | v0.1.0 |
 | `vrf_choices` | `(vrf_body) -> tuple[str, ...]` | The VRFs in `show vrf` for a VRF field's list: default, management, then the others | `load_switch_admin_page`, `dhcp_security.load_dhcp_page`, `ip_sla.load_ip_sla_page`, `nat.load_nat_page`, `epbr.load_epbr_page`, `track.load_track_page`, `nbm.load_nbm_page`, `trm.load_trm_page` | v0.1.0 |
 | `log_command` | `(lines: int) -> str` | `show logging last <n>` for 50, 200 or 1000; ValueError otherwise | `load_switch_log` | v0.1.0 |
 | `parse_log` | `(output, search="", worst=None) -> list[LogLine]` | The log's lines newest first, each with its severity from `%FACILITY-5-NAME:`, kept to those containing `search` and of `worst` or more urgent | `routes/switch_admin.switch_log_page` | v0.1.0 |
@@ -2039,7 +2133,6 @@ and deleted from the page).
 | `record_activity` | `(conn, username, area, what, switch="", now=None) -> None` | Records one change and deletes lines older than `KEEP_DAYS` | `dependencies.note_activity` | v0.1.0 |
 | `list_activity` | `(conn, *, username="", area="", search="", limit=500) -> list[Activity]` | The changes newest first, filtered by account, area and text (taken literally) | `routes/activity` | v0.1.0 |
 | `activity_choices` | `(conn) -> tuple[list[str], list[str]]` | The accounts and areas in the log, for the filters | `routes/activity` | v0.1.0 |
-| `utc_time` | `(at) -> str` | A stored time as `2026-11-01 14:30:05 UTC`; the `utc` template filter | `dependencies` (the filter) | v0.1.0 |
 | `activity_csv` | `(entries) -> str` | The entries as CSV, with cells that start like a formula made inert | `routes/activity` | v0.1.0 |
 
 ## `app/alerts.py` — alerts by e-mail and webhook
@@ -2133,8 +2226,25 @@ The list lives in `app/oui.tsv.gz` and is read once, on first use.
 `scripts/update_oui.py` downloads it from the IEEE; the image build runs it,
 and keeps the committed copy when the IEEE cannot be reached.
 
+## `app/live_history.py` — the History page's Live window
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `live_system_charts` | `(conn, switch_id, health, ports, now) -> list[ChartView]` | Temperatures, CPU and memory, power, fans and traffic through all ports for the last 40 minutes: the live trails for the newest part, the stored samples before them | `routes/live.history_live_view` | v0.4.0 |
+| `live_vlan_charts` | `(conn, switch_id, ports, now) -> list[ChartView]` | The two Traffic per VLAN charts for the last 40 minutes, each VLAN's access ports added up from the ports trail (measured rates), the stored samples before it | `routes/live.history_live_view` | v0.4.0 |
+
+## `app/dashboard_traffic.py` — the Dashboard's traffic cards
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `card_items` | `(ports, channels) -> dict[str, tuple[str, ...]]` | Each card's name and the ports it adds up: a port-channel stands for its members, every other port for itself | `traffic_cards` | v0.4.0 |
+| `traffic_cards` | `(conn, switch_id, trail, *, channels, notes, now) -> list[TrafficCard]` | A card for each of the busiest (`MAX_CARDS`) ports and port-channels over the last 40 minutes: the ports trail's measured In and Out for the newest part, the stored minutes before it, drawn by `charts.in_out_chart`; no card for one down all along | `routes/live.dashboard_traffic` | v0.4.0 |
+| `window_average` | `(points) -> float` | A series' average over the time it covers (each point weighted by how long it lasts), so a stored minute counts as much as a minute of live readings and the cards keep their places | `traffic_cards` | v0.4.0 |
+
+`TrafficCard` (class) is one card: `name`, `note`, `up` (None before a reading), `now_in`, `now_out`, `svg`.
+
 ## `app/routes/history.py` — the History page
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `history_page` | `(request, username, period) -> Response` | `GET /history`: the charts for the chosen range, from the database only | the router | v0.1.0 |
+| `history_page` | `(request, username, period) -> Response` | `GET /history`: the charts for the chosen range, from the database; the Live window (the default) also reads the switch through the live cache | the router | v0.1.0 |

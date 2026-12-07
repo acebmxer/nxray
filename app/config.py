@@ -8,6 +8,7 @@ a setting is called, what it defaults to, and what validates it.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -61,6 +62,8 @@ class Settings:
     login_max_attempts: int
     login_lockout_minutes: int
     log_level: str
+    # The longest a sign-in lives however much it is used (security.get_session_user).
+    session_max_hours: int = 168
     # Built-in HTTPS (docker/entrypoint.sh starts nginx in front of the app).
     enable_https: bool = False
     # The port browsers reach HTTPS on: the left number of the 8443 mapping in
@@ -70,6 +73,10 @@ class Settings:
     # admin's say-so, has the Docker socket recreate this container. Off
     # unless the operator has mounted the socket; see docs/installation.md.
     enable_self_update: bool = False
+    # True when this NXray runs on the Nexus switch itself (switch/nxray-switch.sh writes it into
+    # the settings it starts NXray with). Its Updates card then checks GitHub's releases once a
+    # day and updates through that tool instead of Docker; see app/update.py.
+    on_switch: bool = False
     # True only on an image built from source (docker-compose.dev.yml sets
     # the build argument): its digest is never the published one.
     dev_build: bool = False
@@ -88,6 +95,16 @@ class Settings:
     # off, and how many days of measured traffic it keeps.
     sflow_port: int = 0
     sflow_keep_days: int = 7
+    # The one IPv4 address the web page and the sFlow listener answer on; empty answers on every
+    # address of the machine (what a container wants). The on-switch install sets it to the
+    # address it was installed on.
+    listen_address: str = ""
+
+    @property
+    def update_enabled(self) -> bool:
+        """Whether the Updates card checks for and applies updates, through Docker or on the
+        switch."""
+        return self.enable_self_update or self.on_switch
 
     # Derived paths. Kept here so no other module builds a path by hand.
     db_path: Path = field(init=False)
@@ -178,6 +195,15 @@ def load_settings() -> Settings:
     live_clients_min_interval = _env_int("NXRAY_LIVE_CLIENTS_MIN_INTERVAL", 10, 1, 300)
     page_read_seconds = _env_int("NXRAY_PAGE_READ_SECONDS", 15, 0, 120)
     sflow_port = _env_int("NXRAY_SFLOW_PORT", 0, 0, 65535)
+    listen_address = _env_str("NXRAY_LISTEN_ADDRESS")
+    if listen_address:
+        try:
+            ipaddress.IPv4Address(listen_address)
+        except ValueError as exc:
+            raise ConfigError(
+                f"NXRAY_LISTEN_ADDRESS must be an IPv4 address such as 10.0.0.252, "
+                f"got {listen_address!r}"
+            ) from exc
 
     return Settings(
         data_dir=data_dir,
@@ -186,12 +212,14 @@ def load_settings() -> Settings:
         secret_key=_load_or_create_secret_key(data_dir),
         https_only=env_bool("NXRAY_HTTPS", enable_https),
         session_hours=_env_int("NXRAY_SESSION_HOURS", 12, 1, 720),
+        session_max_hours=_env_int("NXRAY_SESSION_MAX_HOURS", 168, 1, 8760),
         login_max_attempts=_env_int("NXRAY_LOGIN_MAX_ATTEMPTS", 5, 1, 100),
         login_lockout_minutes=_env_int("NXRAY_LOGIN_LOCKOUT_MINUTES", 15, 1, 1440),
         log_level=log_level,
         enable_https=enable_https,
         https_port=_env_int("NXRAY_HTTPS_PORT", 8443, 1, 65535),
         enable_self_update=env_bool("NXRAY_ENABLE_SELF_UPDATE", False),
+        on_switch=env_bool("NXRAY_ON_SWITCH", False),
         dev_build=env_bool("NXRAY_DEV_BUILD", False),
         history_interval=history_interval,
         live_min_interval=live_min_interval,
@@ -199,4 +227,5 @@ def load_settings() -> Settings:
         page_read_seconds=page_read_seconds,
         sflow_port=sflow_port,
         sflow_keep_days=_env_int("NXRAY_SFLOW_KEEP_DAYS", 7, 1, 90),
+        listen_address=listen_address,
     )

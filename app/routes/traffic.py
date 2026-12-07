@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -26,9 +27,11 @@ from app.dependencies import (
     stored_switch,
     templates,
 )
-from app.history import RANGE_LABELS, RANGES, range_key
+from app.history import PAGE_RANGE_LABELS, page_range_key, range_seconds
+from app.live import live_window_context
 from app.neighbors import NeighborView, try_load_neighbors
 from app.nxapi import SFLOW_SAMPLING_RATES, NxapiClient, NxapiError
+from app.on_switch import save_sflow_port
 from app.oui import mac_maker, normalize_mac
 from app.ports import Port, load_ports
 from app.routes.ports import change_refused
@@ -43,6 +46,7 @@ from app.sflow import (
     latest_minute,
     load_agents,
     sflow_charts,
+    start_collector,
     top_items,
     vlan_cards,
     vlan_label,
@@ -60,6 +64,8 @@ CHANGES_OFF = (
     "Traffic measuring changes are off. An NXray admin turns them on on the Switch page "
     "first: NXray's role on the switch does not allow sFlow yet."
 )
+# Two requests must not both open the collector.
+_collector_lock = threading.Lock()
 FORM_FIELDS = ("collector", "vrf", "collector_port", "agent", "sampling_rate", "scope", "ports")
 # The most devices the page lists.
 DEVICE_ROWS = 25
@@ -122,8 +128,14 @@ def _read(
         status = ConnectionStatus(False, problem) if problem else None
         return connection, None, status, None, None, None
 
+    on_switch = request.app.state.settings.on_switch
+
     def reader(client: NxapiClient) -> tuple[SflowConfig, list[Port], NeighborView | None]:
-        return load_sflow_config(client), load_ports(client), try_load_neighbors(client)
+        return (
+            load_sflow_config(client, management=on_switch),
+            load_ports(client),
+            try_load_neighbors(client),
+        )
 
     status, found = read_switch(target, reader, transport=request.app.state.nxapi_transport)
     config, ports, neighbors = found if found else (None, None, None)
@@ -144,16 +156,16 @@ def _render(
     settings = request.app.state.settings
     collector = request.app.state.sflow_collector
     switch_id = selected_switch_id(request)
-    period = range_key(request.query_params.get("range"))
+    period = page_range_key(request.query_params.get("range"))
     mac_param = normalize_mac(request.query_params.get("mac", "") or "")
     mac = ":".join(mac_param[i : i + 2] for i in range(0, 12, 2)) if mac_param else ""
     now = time.time()
-    start = now - RANGES[period]
+    start = now - range_seconds(period)
     charts, vlan_chart_cards, vlans, devices, newest = [], [], [], [], None
     if connection is not None:
         with open_db(settings.db_path) as conn:
             charts = sflow_charts(conn, switch_id, period, now, mac=mac)
-            vlan_chart_cards = vlan_cards(conn, switch_id, period, now)
+            vlan_chart_cards = vlan_cards(conn, switch_id, period, now, collector)
             vlans = top_items(conn, switch_id, VLAN, start=start, end=now, limit=30)
             devices = device_rows(
                 top_items(conn, switch_id, MAC_SENDS, start=start, end=now, limit=DEVICE_ROWS),
@@ -164,10 +176,13 @@ def _render(
     if form is None and connection is not None:
         form = sflow_form(
             config,
-            collector=_ipv4(request.url.hostname),
+            # On the switch, NXray's address is the one the switch reaches NX-API at.
+            collector=(_ipv4(connection.host) if settings.on_switch else "")
+            or _ipv4(request.url.hostname),
             agent=_ipv4(connection.sflow_agent) or _ipv4(connection.host),
             port=settings.sflow_port,
             front=[port.name for port in ports or []],
+            on_switch=settings.on_switch,
         )
     vlan_total = sum(top.bits_per_second for top in vlans) or 1
     return templates.TemplateResponse(
@@ -186,6 +201,7 @@ def _render(
             "can_change": may_change(request),
             "listening_port": collector.listening_port,
             "sflow_port": settings.sflow_port,
+            "on_switch": settings.on_switch,
             "keep_days": settings.sflow_keep_days,
             "heard": collector.status(switch_id) if connection else None,
             "unknown_agents": collector.unknown_agents(),
@@ -199,7 +215,8 @@ def _render(
             "device_label": device_label,
             "mac": mac,
             "range": period,
-            "ranges": RANGE_LABELS,
+            "ranges": PAGE_RANGE_LABELS,
+            **live_window_context(request, period, "/live/traffic"),
             "rates": SFLOW_SAMPLING_RATES,
             "scopes": SCOPES,
             "now": now,
@@ -218,6 +235,42 @@ def render_traffic_page(
 ) -> Response:
     """Read the switch fresh and show the Traffic page, with an optional message."""
     return _render(request, username, error=error, notice=notice)
+
+
+def _collector_words(request: Request, port: int) -> str:
+    """Make NXray listen for sFlow on ``port`` now when it does not yet, on an install on the
+    switch, and say what happened. Docker installs return "": the port has to be published in
+    the compose file, which NXray cannot change. The port is also kept in the settings file, so
+    a restart does not lose it (the same setting ``install --sflow`` writes)."""
+    settings = request.app.state.settings
+    collector = request.app.state.sflow_collector
+    if not settings.on_switch:
+        if settings.sflow_port:
+            return ""
+        return (
+            " NXray's collector is off, though: set NXRAY_SFLOW_PORT in nxray.env and publish the "
+            "port in docker-compose.yml, or nothing is counted."
+        )
+    with _collector_lock:
+        if collector.listening_port:
+            return ""
+        stop = start_collector(
+            port, collector, settings.db_path, settings.sflow_keep_days, settings.listen_address
+        )
+        if stop is None:
+            return (
+                f" NXray could not listen on UDP port {port} (another program may use it; "
+                "NXray's log says why), so nothing is counted."
+            )
+        request.app.state.sflow_stop = stop
+    problem = save_sflow_port(port)
+    if problem:
+        return (
+            f" NXray now listens on UDP port {port}, but could not keep that in its settings "
+            f"file ({problem}): add NXRAY_SFLOW_PORT={port} to /bootflash/nxray-switch/settings "
+            "or it stops listening when NXray restarts."
+        )
+    return f" NXray now listens for sFlow on UDP port {port}."
 
 
 @router.post("/traffic/sflow", response_class=HTMLResponse)
@@ -258,14 +311,23 @@ def traffic_sflow_setup(
     if not connection.traffic_changes_enabled:
         return fail(CHANGES_OFF)
     try:
-        plan = plan_sflow(config, front, form)
+        own = (_ipv4(connection.host), config.management_address)
+        plan = plan_sflow(
+            config,
+            front,
+            form,
+            own_addresses=tuple(address for address in own if address)
+            if request.app.state.settings.on_switch
+            else (),
+        )
     except ValueError as exc:
         return fail(str(exc))
     if plan.empty:
+        listening = _collector_words(request, int(form["collector_port"]))
         return _render(
             request,
             username,
-            notice="Nothing to change: the switch already does this.",
+            notice=f"Nothing to change: the switch already does this.{listening}",
             form=form,
             found=found,
         )
@@ -319,14 +381,7 @@ def traffic_sflow_setup(
     words = " ".join(plan.lines)
     log.info("sFlow setup on %s by %s: %s", connection.host, username, words)
     note_activity(request, username, "Traffic", f"sFlow: {words}", connection.host)
-    listening = (
-        ""
-        if settings.sflow_port
-        else (
-            " NXray's collector is off, though: set NXRAY_SFLOW_PORT in nxray.env and publish the "
-            "port in docker-compose.yml, or nothing is counted."
-        )
-    )
+    listening = _collector_words(request, int(form["collector_port"]))
     return _render(request, username, notice=f"Done: {words}{listening} {NOT_SAVED}")
 
 

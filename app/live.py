@@ -14,15 +14,17 @@ answer is kept and the next read waits longer each time, so a struggling
 NX-API is left alone.
 
 Each entry also keeps a short trail: a few figures from every fresh reading of
-the last ``TRAIL_SECONDS``, in memory only, so a page can draw a small chart
-of the last few minutes without writing every reading to the database. The
-trail goes with its entry when nobody has asked for it for a few minutes, and
-with NXray's restart; the stored history (app/history.py) is separate.
+the last ``TRAIL_SECONDS``, in memory only, so a page can draw a chart
+of the last few minutes (``TRAIL_CHART_SECONDS`` for the small ones) without
+writing every reading to the database. The trail goes with its entry when nobody
+has asked for it for a few minutes, and with NXray's restart; the stored history
+(app/history.py) is separate.
 """
 
 from __future__ import annotations
 
 import copy
+import sqlite3
 import statistics
 import threading
 import time
@@ -31,8 +33,20 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from app.charts import Line
-from app.history import ChartView, chart_view, percent_text, rate_text
+from app.charts import Line, Point
+from app.display_time import zone_name
+from app.history import (
+    CPU,
+    LIVE,
+    MEMORY,
+    MIN_BUCKET_SECONDS,
+    ChartView,
+    chart_view,
+    fill_gaps,
+    percent_text,
+    rate_text,
+    read_series,
+)
 from app.nxapi import NxapiCommandError, NxapiError, NxapiUnreachable
 from app.ports import Port
 
@@ -54,13 +68,17 @@ DEFAULT_CHOICE = "off"
 HEALTH = "health"  # CPU, memory, temperatures, fans, power
 PORTS = "ports"  # state, rates, errors
 CLIENTS = "clients"  # MAC table, ARP, neighbours
+CHANNELS = "channels"  # which ports make up each port-channel (the Dashboard's traffic cards)
 
 # Seconds an unread answer is kept before it is dropped.
 KEEP_UNWATCHED_SECONDS = 300
 # The most the wait after failures grows to.
 MAX_BACKOFF_SECONDS = 60
-# How far back each entry's trail of figures reaches, for the live charts.
-TRAIL_SECONDS = 600
+# How far back each entry's trail of figures reaches: the 40 minutes the Live
+# window of the Traffic and History pages shows.
+TRAIL_SECONDS = 2400
+# How much of the trail the Dashboard's and the port page's small charts draw.
+TRAIL_CHART_SECONDS = 600
 
 
 @dataclass
@@ -162,6 +180,16 @@ class LiveCache:
                 return ()
             return tuple(item for item in entry.trail if item[0] >= now - TRAIL_SECONDS)
 
+    def latest(self, switch_id: int, kind: str) -> Any:
+        """The newest good value kept for this switch and kind, without reading the
+        switch and without counting as someone watching; None when there is none."""
+        now = self._clock()
+        with self._guard:
+            entry = self._entries.get((switch_id, kind))
+            if entry is None or now - entry.last_asked > KEEP_UNWATCHED_SECONDS:
+                return None
+            return entry.value
+
     def clear(self) -> None:
         """Forget every answer (tests, and a switch whose login changed)."""
         with self._guard:
@@ -203,14 +231,21 @@ class PortReading:
     at: float
 
 
-def measure_rates(previous: PortReading | None, ports: list[Port], now: float) -> PortReading:
+def measure_rates(
+    previous: PortReading | None,
+    ports: list[Port],
+    now: float,
+    *,
+    longest: float = MAX_RATE_WINDOW_SECONDS,
+) -> PortReading:
     """The reading for ``ports`` taken at ``now``, with rates from the change
-    since ``previous``. A port that was down before, or whose counters went
-    backwards (cleared), keeps the switch's own figure."""
+    since ``previous``, when that was at most ``longest`` seconds before. A
+    port that was down before, or whose counters went backwards (cleared),
+    keeps the switch's own figure."""
     if previous is None:
         return PortReading(ports, ports, 0.0, now)
     window = now - previous.at
-    if not MIN_RATE_WINDOW_SECONDS <= window <= MAX_RATE_WINDOW_SECONDS:
+    if not MIN_RATE_WINDOW_SECONDS <= window <= longest:
         return PortReading(ports, ports, 0.0, now)
     before = {port.name: port for port in previous.ports}
     live = []
@@ -238,17 +273,19 @@ def measure_rates(previous: PortReading | None, ports: list[Port], now: float) -
 # ---- the trail: figures of the last few minutes ----------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PortFigures:
     """What the trail keeps of one port per reading: its In and Out as the
     switch averages them, and as measured from the byte counters (None when
-    that reading had no earlier one to measure from)."""
+    that reading had no earlier one to measure from), and the VLAN of an
+    access port (None for any other kind of port)."""
 
     up: bool
     in_average: int
     out_average: int
     in_measured: int | None = None
     out_measured: int | None = None
+    vlan: int | None = None
 
 
 def port_figures(reading: PortReading) -> dict[str, PortFigures]:
@@ -263,6 +300,7 @@ def port_figures(reading: PortReading) -> dict[str, PortFigures]:
             out_average=port.out_bits_per_second,
             in_measured=live.in_bits_per_second if live is not None else None,
             out_measured=live.out_bits_per_second if live is not None else None,
+            vlan=int(port.vlan) if port.mode == "access" and port.vlan.isdigit() else None,
         )
     return found
 
@@ -280,10 +318,21 @@ TRAIL_EMPTY = (
     "page with a refresh on is open for this switch: choose Live or an interval in the "
     "top bar, and this chart fills in as the figures come."
 )
+# The Dashboard refreshes by itself, so there is nothing to choose.
+HEALTH_TRAIL_EMPTY = (
+    "Nothing to draw yet. NXray keeps the last {minutes} minutes in memory only while a "
+    "page with a refresh on is open for this switch; this chart fills in at each refresh "
+    "of this page."
+)
 
 
 def _trail_minutes() -> int:
-    return TRAIL_SECONDS // 60
+    return TRAIL_CHART_SECONDS // 60
+
+
+def _chart_trail(trail: Sequence[tuple[float, Any]], now: float) -> list[tuple[float, Any]]:
+    """The part of the trail the small charts draw (the last ``TRAIL_CHART_SECONDS``)."""
+    return [item for item in trail if item[0] >= now - TRAIL_CHART_SECONDS]
 
 
 def port_trail_chart(
@@ -296,7 +345,7 @@ def port_trail_chart(
     or (measured) had nothing to measure from, leaves a gap.
     """
     in_points, out_points = [], []
-    for moment, figures in trail:
+    for moment, figures in _chart_trail(trail, now):
         port = figures.get(name) if isinstance(figures, dict) else None
         if port is None or not port.up:
             continue
@@ -316,14 +365,14 @@ def port_trail_chart(
     return chart_view(
         f"Last {_trail_minutes()} minutes",
         [Line("In", in_points), Line("Out", out_points)],
-        start=now - TRAIL_SECONDS,
+        start=now - TRAIL_CHART_SECONDS,
         end=now,
         bucket=trail_spacing(trail, floor),
         fmt=rate_text,
         note=(
             f"In and Out {kind}, at each reading of the live refresh. Kept in memory only, "
             "not in the history: a gap means nobody was watching, the port was down or the "
-            "switch did not answer. Times are UTC."
+            f"switch did not answer. Times are {zone_name()}."
         ),
         empty=TRAIL_EMPTY.format(minutes=_trail_minutes()),
         anchor="live-trail",
@@ -340,31 +389,102 @@ def health_figures(value: Any) -> tuple[float | None, float | None]:
     return resources.cpu_used_percent, resources.memory_used_percent
 
 
-def health_trail_chart(trail: Sequence[tuple[float, Any]], *, now: float, floor: int) -> ChartView:
+@dataclass(frozen=True, slots=True)
+class HealthFigures:
+    """What the trail keeps of a dashboard reading for the History page's Live
+    window: the CPU and memory in use (percent), the power drawn (watts), the
+    fan speed (percent) and each temperature sensor (degrees C). A figure the
+    switch did not give is None, or missing from ``temperatures``."""
+
+    cpu: float | None
+    memory: float | None
+    power: float | None
+    fan: float | None
+    temperatures: tuple[tuple[str, float], ...]
+
+
+def health_trail_figures(value: Any) -> HealthFigures:
+    """The trail's figures of a dashboard reading: ``health_figures`` plus the
+    power, fans and temperatures (deliberately not a change to ``health_figures``,
+    whose two numbers the Dashboard's own chart and its tests rely on)."""
+    cpu, memory = health_figures(value)
+    data = value[1] if isinstance(value, tuple) and len(value) == 2 else None
+    environment = getattr(data, "environment", None)
+    if environment is None:
+        return HealthFigures(cpu, memory, None, None, ())
+    return HealthFigures(
+        cpu,
+        memory,
+        None if environment.total_draw_w is None else float(environment.total_draw_w),
+        None if environment.fan_speed_percent is None else float(environment.fan_speed_percent),
+        tuple(
+            (sensor.name, float(sensor.current_c))
+            for sensor in environment.temperatures
+            if sensor.current_c is not None
+        ),
+    )
+
+
+def stored_health(
+    conn: sqlite3.Connection, switch_id: int, now: float
+) -> tuple[list[Point], list[Point]]:
+    """The stored one-a-minute CPU and memory samples of the window the
+    Dashboard's chart covers, (cpu, memory), for ``health_trail_chart``."""
+    start = now - TRAIL_CHART_SECONDS
+    cpu, memory = (
+        read_series(conn, switch_id, metric, start=start, end=now, bucket=MIN_BUCKET_SECONDS).get(
+            "", []
+        )
+        for metric in (CPU, MEMORY)
+    )
+    return cpu, memory
+
+
+def health_trail_chart(
+    trail: Sequence[tuple[float, Any]],
+    *,
+    now: float,
+    floor: int,
+    stored: tuple[Sequence[Point], Sequence[Point]] = ((), ()),
+) -> ChartView:
     """The switch's CPU and memory over the last few minutes, from the trail
-    of (cpu percent, memory percent) pairs; a figure the switch did not give
+    of (cpu percent, memory percent) pairs, with the ``stored`` one-a-minute
+    samples (``stored_health``) wherever the trail has no reading, so the time
+    nobody had the page open is not a hole; a figure the switch did not give
     leaves a gap."""
     cpu, memory = [], []
-    for moment, figures in trail:
+    for moment, figures in _chart_trail(trail, now):
+        if isinstance(figures, HealthFigures):
+            figures = (figures.cpu, figures.memory)
         if not isinstance(figures, tuple) or len(figures) != 2:
             continue
         if figures[0] is not None:
             cpu.append((moment, float(figures[0])))
         if figures[1] is not None:
             memory.append((moment, float(figures[1])))
+    bucket = trail_spacing(trail, floor)
+    if any(stored):
+        # A stored sample stands for its whole minute: it fills a hole only where
+        # no reading falls within half a minute of it, and the line runs on across
+        # the minute between two of them.
+        reach = MIN_BUCKET_SECONDS / 2
+        cpu = fill_gaps(stored[0], cpu, reach)
+        memory = fill_gaps(stored[1], memory, reach)
+        bucket = max(bucket, MIN_BUCKET_SECONDS)
     return chart_view(
         f"CPU and memory, last {_trail_minutes()} minutes",
         [Line("CPU", cpu), Line("Memory", memory)],
-        start=now - TRAIL_SECONDS,
+        start=now - TRAIL_CHART_SECONDS,
         end=now,
-        bucket=trail_spacing(trail, floor),
+        bucket=bucket,
         fmt=percent_text,
         y_max=100,
         note=(
-            "At each reading of the live refresh. Kept in memory only, not in the history; "
-            "the History page has the last 30 days. Times are UTC."
+            "At each reading of the live refresh; where there was none (no page open), the "
+            "stored one-a-minute samples. The History page has the last 30 days. "
+            f"Times are {zone_name()}."
         ),
-        empty=TRAIL_EMPTY.format(minutes=_trail_minutes()),
+        empty=HEALTH_TRAIL_EMPTY.format(minutes=_trail_minutes()),
         anchor="live-trail",
     )
 
@@ -387,6 +507,23 @@ WHOLE_PAGE_PATHS = (
     "/config",
     "/switch",
 )
+
+
+def live_window_context(request: Any, period: str, url: str) -> dict[str, Any]:
+    """What the page template needs for the Live window of the Traffic and
+    History pages: the page answers a small ``url`` of its own (only its charts
+    are read again, never the whole page), and the Refresh box shows Live for a
+    browser that has chosen Off, so the window moves without a second choice.
+    Nothing for another range, or for a page shown after a form (a result
+    never refreshes)."""
+    if period != LIVE or request.method != "GET":
+        return {}
+    return {
+        "live_page": "window",
+        "live_url": url,
+        "live_default": "live",
+        "live_at": int(time.time()),
+    }
 
 
 def refreshes_whole_page(method: str, path: str) -> bool:

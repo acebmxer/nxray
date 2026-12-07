@@ -4,7 +4,8 @@
 
 Every page has the **Refresh** control in the top bar, and every page that
 shows figures from the switch can refresh them by themselves, so you do not
-reload. It is off until you ask for it.
+reload. It is off until you ask for it, except on the Dashboard and the Live
+window of the Traffic and History pages, which move by themselves (see below).
 
 ## Turning it on
 
@@ -54,6 +55,7 @@ older than a floor:
 | --- | --- | --- |
 | Switch health (CPU, memory, temperatures, fans, power), ports (state, rates, errors) | 2 s | `NXRAY_LIVE_MIN_INTERVAL` |
 | MAC address table, ARP, neighbours | 10 s | `NXRAY_LIVE_CLIENTS_MIN_INTERVAL` |
+| Which ports make up each port-channel (the Dashboard's traffic cards) | 60 s | |
 
 A page that refreshes whole reads the switch through the same kind of shared
 reading: each command is kept per switch and read again only after the floor
@@ -81,7 +83,7 @@ devices) at the slower pace too.
 
 Refreshing does not count as using NXray: it does not extend your sign-in, so
 a page left open on **Live** is signed out after `NXRAY_SESSION_HOURS` like any
-other.
+other, and after `NXRAY_SESSION_MAX_HOURS` at the latest, as every sign-in is.
 
 ## What "In" and "Out" mean
 
@@ -101,8 +103,9 @@ The 30 seconds are the switch's own setting, per port (`load-interval counter
 1`). With traffic measuring changes on, a port's page has a **Rate average**
 card that sets it to 5, 10 or 15 seconds, 1, 2 or 5 minutes, or back to the
 default; see [Switch setup](switch-setup.md#port-changes). The switch's In and
-Out then follow that average everywhere NXray shows them (pages, history,
-alerts), and a port's page names it. It changes only the figures, never the
+Out then follow that average on the pages and in the alerts (history stores
+what the byte counters moved between its samples, see
+[History](installation.md#history)), and a port's page names it. It changes only the figures, never the
 traffic. **Live** keeps measuring from the byte counters, whatever the
 average.
 
@@ -111,9 +114,46 @@ average.
 - The VLAN colours of the front panel: they need the VLAN tables, so with that
   colouring the panel stays until you reload (the rows still refresh).
 - The filter counts above the port table, and anything in the side panel.
-- The History charts, which come from the stored samples
-  (`NXRAY_HISTORY_INTERVAL`), not from live readings. The small charts of the
-  last few minutes below are the live ones.
+- The History charts for 1 hour to 30 days, which come from the stored samples
+  (`NXRAY_HISTORY_INTERVAL`), not from live readings. The **Live, 40 minutes**
+  window of the History and Traffic pages (below) and the small charts of the
+  last few minutes are the live ones.
+
+## The Live window of Traffic and History
+
+The **Dashboard** opens with **Traffic, last 40 minutes**: a card for each of the
+eight busiest ports and port-channels, drawn like a network interface in
+TrueNAS. Each card has the name, the newest **In** and **Out**, whether the link
+is up, and the last 40 minutes with In as a filled area above the line and Out
+below it, on one scale. A port-channel's card adds up its member ports, which
+then get no card of their own. The newest part is measured from the byte
+counters at each refresh (every 2 seconds on Live); the part before NXray had
+those readings is the stored samples, one a minute, so the cards are full as
+soon as the page opens. The Dashboard refreshes by itself: the Refresh box shows
+**Live** there, even for a browser set to **Off**, and then the health figures
+(CPU, memory, temperatures, fans, power) are read at most every 10 seconds while
+the ports are read every 2. Pick another interval to slow it, or **Pause**.
+
+The Traffic and History pages open on **Live, 40 minutes**, the first of their
+range links, and their charts move by themselves (the Refresh box shows **Live**
+there, even for a browser set to **Off**; pick another time to slow it, or a
+longer range to go back to the stored samples).
+
+- **Traffic**, *Traffic per VLAN, measured*: each card is drawn from the sFlow
+  samples NXray has in memory, a point every 10 seconds, each the average of the
+  last 30 seconds (one sampled frame stands for thousands, so a shorter average
+  would jump from nothing to a spike on a quiet VLAN). The newest point is at
+  most 10 seconds old. This asks the switch for nothing.
+- **History**: the part of the 40 minutes NXray has readings for is drawn from
+  them: the ports' In and Out measured from the byte counters, and the dashboard
+  reading's temperatures, fans, power, CPU and memory (read at most every 10
+  seconds). Before that it is the stored samples, one a minute, so a chart is
+  not empty just after NXray starts. Traffic per VLAN is each VLAN's access
+  ports added up, as in the stored samples.
+
+These are kept in memory only (the last 40 minutes, and only while a page with a
+refresh is open), like the small charts below. A longer range is drawn from the
+database, as before, and refreshes the whole page.
 
 ## The last few minutes, drawn
 
@@ -128,8 +168,10 @@ stored history stays one sample every `NXRAY_HISTORY_INTERVAL`. NXray keeps the
 last 10 minutes of each switch's readings for as long as someone has a page
 with a refresh open, and drops them five minutes after the last one closes, or
 when NXray restarts. A page opened meanwhile draws what is already kept, so a
-second browser sees the same chart at once. A gap in a line means nobody was
-watching, the port was down or the switch did not answer. Times are UTC, as on
-the History page.
+second browser sees the same chart at once. On the port chart a gap in a line
+means nobody was watching, the port was down or the switch did not answer. The
+dashboard chart fills the time with no reading (no page open, or its tab in the
+background) from the stored samples, one a minute, so its lines run through the
+whole 10 minutes. Times are in the chosen time zone, as on the History page.
 
 The refresh is read-only; nothing in it changes a switch.

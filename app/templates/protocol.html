@@ -3,6 +3,7 @@
 
 {# One input for one field. ``name`` is the form name (id_x or v_x), ``value`` the current value. #}
 {% macro field_input(f, name, value, uid) -%}
+{% if f.hidden %}<input type="hidden" name="{{ name }}" value="{{ value or '' }}">{% else %}
 <label for="{{ uid }}">{{ f.label }}{% if f.optional and f.kind != "flag" %} <span class="dim">(optional)</span>{% endif %}</label>
 {% if f.kind == "choice" %}
 <select id="{{ uid }}" name="{{ name }}">
@@ -44,6 +45,7 @@
 <input id="{{ uid }}" name="{{ name }}" type="text" spellcheck="false" value="{{ value or '' }}" placeholder="{{ f.placeholder }}">
 {% endif %}
 {% if f.hint %}<p class="hint">{{ f.hint }}</p>{% endif %}
+{% endif %}
 {%- endmacro %}
 
 {# The forms of one scope's settings, for one place (``inst``) or a place still to be named. #}
@@ -58,7 +60,7 @@
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <input type="hidden" name="scope" value="{{ scope.key }}">
     <input type="hidden" name="setting" value="{{ s.key }}">
-    <p class="label">{{ s.label }}{% if current %} <span class="badge badge-ok">set</span>{% endif %}</p>
+    <p class="label">{{ s.label }}{% if current and not s.suggested and s.fields|rejectattr("hidden")|list %} <span class="badge badge-ok">set</span>{% endif %}</p>
     {% if s.help %}<p class="hint">{{ s.help }}</p>{% endif %}
     {% if inst %}
     {% for f in scope.ident %}<input type="hidden" name="id_{{ f.name }}" value="{{ inst.ident.get(f.name, '') }}">{% endfor %}

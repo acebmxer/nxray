@@ -2,9 +2,24 @@
 
 [← back to the README](../README.md)
 
-NXray runs as one Docker container. The image is published to GitHub
-Container Registry, so two files are the whole deployment: there is nothing
-to clone and nothing to build.
+**From v0.4.0 the main way to run NXray is on the Nexus switch itself**, as a
+program with its own Python and no Docker: see [Running NXray on the switch
+itself](install-on-switch.md). This page is the second choice: NXray as one
+Docker container on a machine of your own, which still works and is kept up to
+date. The image is published to GitHub Container Registry, so two files are
+the whole deployment: there is nothing to clone and nothing to build.
+
+Of the rest of this page, **Accounts and roles**, **Time zone and clock**,
+**History** and **Alerts** describe NXray itself and apply to an NXray on the
+switch too. **Steps**, **HTTPS**, **Self-update** (with **Beta versions**),
+**Building from a clone**, **Updating** and **If it does not start** are for
+the Docker container only: they use the compose file, `nxray.env`, the Docker
+socket and `docker compose`. On the switch the install makes the HTTPS choice
+(HTTPS on port 8443 unless you give `--http`), and the settings file, the
+update (the Settings page or the tool) and the restart are described in
+[Running NXray on the switch itself](install-on-switch.md) and
+[Configuration](configuration.md). Where the Accounts, History and Alerts
+sections say "container", on the switch read "NXray".
 
 ## Requirements
 
@@ -169,7 +184,8 @@ new phone. **New backup codes** on the same page gives you ten fresh ones
 when you are running low. No phone and no backup codes left: another admin
 presses **Turn off** in the Two-factor column on the Users page. If you are
 the only admin, run this on the machine NXray runs on, in the `nxray`
-folder:
+folder (Docker installs; for NXray on the switch see [A forgotten
+password](install-on-switch.md#a-forgotten-password)):
 
     docker compose exec nxray python -m app.resetpw --2fa-off admin
 
@@ -184,7 +200,8 @@ two-factor sign-in up again.
 
 Another admin can set a new one on the Users page. If nobody who can is
 able to sign in, set it from the machine NXray runs on, in the `nxray`
-folder:
+folder (Docker installs; for NXray on the switch see [A forgotten
+password](install-on-switch.md#a-forgotten-password)):
 
     docker compose exec nxray python -m app.resetpw admin
 
@@ -220,7 +237,11 @@ your own certificate authority, for example) on the **Settings** page, as an
 admin: the certificate file (with its chain, the server's own certificate
 first) and its private key, both PEM, the key without a passphrase. The
 certificate must carry the name or address you type in the browser. NXray
-uses it at once; no restart.
+uses it at once; no restart. If the page says NXray could not tell nginx to
+load it, the pair is saved but not yet in use: restart the container.
+
+With built-in HTTPS on, the **Files** page copies a file of up to 8 GB to the
+switch (an NX-OS image is about 1 to 2 GB); every other form is limited to 2 MB.
 
 If you publish HTTPS on another port (say `"9443:8443"`), also set
 `NXRAY_HTTPS_PORT=9443` in `nxray.env`, so plain-HTTP visits are sent to the
@@ -229,6 +250,19 @@ right port.
 The certificate and its key are kept in `/data/tls` on the data volume. To
 go back to plain HTTP, set `NXRAY_ENABLE_HTTPS=false` and run `docker compose
 up -d` again.
+
+## Time zone and clock
+
+NXray shows every time in UTC on a 24-hour clock until an admin picks otherwise: **Settings**,
+**Time zone and clock**, choose the zone from the list (`America/New_York`, `Europe/Berlin` and
+so on; summer time follows by itself), 24-hour (18:30) or 12-hour (6:30 PM), and **Save**. It
+applies to everyone, to the graph labels, the activity log, the alert history, the times in alert
+e-mails and messages, the "Updated" time at the top of a page, and the other times the pages
+show. The activity CSV's `time_utc` column and the alert webhooks' times stay UTC.
+
+The switch keeps its own zone and clock. On the **Switch admin** page, under **Clock**, **Time
+zone** is a list like this one and sets the switch's zone and summer time (it shows the lines
+first), and **Set the time from NXray** sets the switch's clock from NXray's.
 
 ## Self-update
 
@@ -303,9 +337,10 @@ the dashboard and the Ports page run when they open: `show environment`, `show s
 and memory use, the traffic of every port that is up and each port's new
 errors and discards, each VLAN's traffic estimated from its access ports (see
 [Traffic per VLAN and per device](traffic.md)), and deletes anything older than 30 days. The History page
-draws them for the last hour, 6 hours, 24 hours, 7 days or 30 days, and each
-port's page draws its own traffic and errors. Times are UTC. Opening the pages
-never contacts the switch.
+draws them for the last 40 minutes (live), 1 hour, 6 hours, 24 hours, 7 days or 30 days, and each
+port's page draws its own traffic and errors. Times are in the time zone chosen on the **Settings** page (UTC until an admin picks one). Opening the pages
+for 1 hour or longer never contacts the switch; the live window reads it while the page is
+open, through the same shared readings as the other live pages (see [Live figures](live.md)).
 
 The numbers live in NXray's database on the data volume and take space with
 the number of ports that are up (and, a little, with the number of VLANs that have an access port up): roughly 7 MB a day with a dozen up, so about
@@ -313,7 +348,11 @@ the number of ports that are up (and, a little, with the number of VLANs that ha
 reach the switch or is waiting for it to apply a new role after **Turn on port,
 VLAN, port settings, feature, neighbor, port-channel, VLAN interface, VRF, static route, routing protocol, spanning tree, switch admin, security and config, layer 2 security and traffic measuring changes**; the charts show that as a gap. A port's errors are recorded as the
 increase since the previous sample, so the first sample after NXray starts
-records none.
+records none. A port's traffic is recorded the same way: how far its byte counters
+moved since the previous sample, so every byte in between is counted and a
+short burst is not missed. The first sample after NXray starts, and the first
+after a pause of more than two intervals, record the switch's own figure
+instead, its average over the last 30 seconds only.
 
 ## Alerts
 

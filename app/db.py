@@ -381,6 +381,25 @@ _MIGRATIONS: list[str] = [
     """
     ALTER TABLE switch_connection ADD COLUMN role_nve INTEGER NOT NULL DEFAULT 0;
     """,
+    # 15 -> 16: how NXray shows things for the whole install (app/display_time.py).
+    # One row (id = 1). time_zone is the zone times are shown in: UTC, or a name such
+    # as America/New_York (issue #110).
+    """
+    CREATE TABLE display_settings (
+        id        INTEGER PRIMARY KEY CHECK (id = 1),
+        time_zone TEXT NOT NULL DEFAULT 'UTC'
+    );
+    INSERT INTO display_settings (id) VALUES (1);
+    """,
+    # 16 -> 17: the clock format, 24 (18:27) or 12 (6:27 PM), kept with the time zone.
+    """
+    ALTER TABLE display_settings ADD COLUMN clock_format TEXT NOT NULL DEFAULT '24';
+    """,
+    # 17 -> 18: the newest version the last release check found that this install may be
+    # offered (app/update.py), newer than what runs or not, so the Updates card can name it.
+    """
+    ALTER TABLE update_state ADD COLUMN latest_version TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

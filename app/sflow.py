@@ -43,7 +43,16 @@ from pathlib import Path
 
 from app.charts import SERIES_COLOURS, Line, area_chart
 from app.db import open_db
-from app.history import RANGES, ChartView, bucket_seconds, chart_view, rate_text
+from app.history import (
+    LIVE,
+    LIVE_SPAN,
+    ChartView,
+    bucket_seconds,
+    chart_view,
+    range_seconds,
+    rate_text,
+    stitch,
+)
 from app.oui import is_group_mac
 
 log = logging.getLogger("nxray.sflow")
@@ -68,11 +77,28 @@ MAX_ITEMS_IN_MEMORY = 5000
 # is refused as damaged.
 MAX_DATAGRAM = 65535
 MAX_RECORDS = 64
+# A sample claiming more than a switch can send is refused as damaged: a frame
+# is at most 65,535 bytes (jumbo frames are 9,216), and NX-OS takes a sampling
+# rate of 1 in 1,000,000,000 at most. Without these, one made-up sample stands
+# for nearly 2e19 bytes, more than the database can hold.
+MAX_FRAME_LENGTH = 65535
+MAX_SAMPLING_RATE = 1_000_000_000
+# What one stored figure may reach (SQLite's integers stop at 9.2e18). Only a
+# flood of refused-size-but-valid samples can get near it; the figure is capped
+# rather than the write failing.
+MAX_STORED_BYTES = 2**61
 # How often the listener writes the minutes that are over, and looks up
 # NXray's switches again.
 FLUSH_SECONDS = 10
 AGENTS_SECONDS = 30
 PURGE_SECONDS = 3600
+# The Traffic page's Live window is drawn from what the collector still has in
+# memory: each VLAN's bytes per 10-second slot for the last 45 minutes, each point
+# the average of the last 30 seconds (one sampled frame stands for thousands, so
+# a shorter average makes a quiet VLAN jump from nothing to a spike).
+RECENT_STEP_SECONDS = 10
+RECENT_KEEP_SECONDS = 2700
+RECENT_SMOOTH_SECONDS = 30
 
 _FLOW_SAMPLE = 1
 _COUNTER_SAMPLE = 2
@@ -226,6 +252,10 @@ def _flow_sample(reader: _Reader, expanded: bool) -> FlowSample:
             values.setdefault("dst_mac", _mac(record.opaque(6)))
         elif record_format == _EXTENDED_SWITCH:
             switch_vlan = record.u32()
+    if rate > MAX_SAMPLING_RATE:
+        raise SflowError(f"a flow sample says a sampling rate of 1 in {rate}")
+    if frame_length > MAX_FRAME_LENGTH:
+        raise SflowError(f"a flow sample says a frame of {frame_length} bytes")
     header_vlan = int(values.pop("vlan", 0) or 0)  # type: ignore[call-overload]
     vlan = switch_vlan or header_vlan
     return FlowSample(
@@ -331,6 +361,15 @@ def _sender_text(sender: str) -> str:
     return str(mapped or address)
 
 
+@dataclass(frozen=True)
+class RecentVlans:
+    """The collector's recent view: ``series`` by VLAN item, each a list of
+    (time, bits per second); ``since`` is the time of the first point."""
+
+    since: float
+    series: dict[str, list[tuple[float, float]]]
+
+
 class SflowCollector:
     """sFlow samples added up in memory per switch, minute, VLAN and device,
     until ``drain`` hands the minutes that are over to the database."""
@@ -343,6 +382,8 @@ class SflowCollector:
         # Per switch: SNMP ifIndex -> the VLAN a frame without a tag belongs to.
         self._port_vlans: dict[int, dict[int, int]] = {}
         self._minutes: dict[tuple[int, int], _Minute] = {}
+        # Per switch: slot start -> VLAN item -> bytes; the Live window's source.
+        self._recent: dict[int, dict[int, dict[str, int]]] = {}
         self._status: dict[int, AgentStatus] = {}
         self._unknown: dict[str, float] = {}
         self.malformed = 0
@@ -395,12 +436,58 @@ class SflowCollector:
                 size = sample.estimated_bytes
                 # A frame without a tag belongs to the VLAN of the port it came in on.
                 vlan = sample.vlan or port_vlans.get(sample.input_index, 0)
-                self._add(bucket, VLAN, str(vlan) if vlan else UNKNOWN_VLAN, size)
+                item = str(vlan) if vlan else UNKNOWN_VLAN
+                self._add(bucket, VLAN, item, size)
+                self._add_recent(switch_id, moment, item, size)
                 if sample.src_mac and not is_group_mac(sample.src_mac):
                     self._add(bucket, MAC_SENDS, sample.src_mac, size)
                 if sample.dst_mac and not is_group_mac(sample.dst_mac):
                     self._add(bucket, MAC_RECEIVES, sample.dst_mac, size)
             return len(datagram.samples)
+
+    def _add_recent(self, switch_id: int, moment: float, item: str, size: int) -> None:
+        """Count ``size`` bytes of a VLAN in the 10-second slot of ``moment``
+        (the caller holds the lock) and forget the slots too old to draw."""
+        slot = int(moment // RECENT_STEP_SECONDS) * RECENT_STEP_SECONDS
+        slots = self._recent.setdefault(switch_id, {})
+        if slot not in slots:
+            for old in [s for s in slots if s < moment - RECENT_KEEP_SECONDS]:
+                del slots[old]
+            slots[slot] = {}
+        slots[slot][item] = slots[slot].get(item, 0) + size
+
+    def recent_vlans(self, switch_id: int, now: float | None = None) -> RecentVlans:
+        """Each VLAN's bits per second at 10-second steps over the last 40
+        minutes, from the slots that are over, each point the average of the
+        30 seconds up to it. ``since`` is when the first point is; empty
+        (and 0) before NXray has heard a sample."""
+        moment = self._clock() if now is None else now
+        open_slot = int(moment // RECENT_STEP_SECONDS) * RECENT_STEP_SECONDS
+        with self._lock:
+            slots = {
+                slot: dict(items)
+                for slot, items in self._recent.get(switch_id, {}).items()
+                if open_slot - LIVE_SPAN <= slot < open_slot
+            }
+        width = RECENT_SMOOTH_SECONDS // RECENT_STEP_SECONDS
+        if not slots:
+            return RecentVlans(0.0, {})
+        first = min(slots) + (width - 1) * RECENT_STEP_SECONDS
+        series: dict[str, list[tuple[float, float]]] = {}
+        seen_from: dict[str, int] = {}
+        for slot in sorted(slots):
+            for item in slots[slot]:
+                seen_from.setdefault(item, slot)
+        for item, begins in seen_from.items():
+            points = []
+            for slot in range(max(first, begins), open_slot, RECENT_STEP_SECONDS):
+                total = sum(
+                    slots.get(slot - step * RECENT_STEP_SECONDS, {}).get(item, 0)
+                    for step in range(width)
+                )
+                points.append((slot + RECENT_STEP_SECONDS, total * 8 / RECENT_SMOOTH_SECONDS))
+            series[item] = points
+        return RecentVlans(first + RECENT_STEP_SECONDS, series)
 
     @staticmethod
     def _add(bucket: _Minute, kind: str, item: str, size: int) -> None:
@@ -481,7 +568,10 @@ def store_rows(conn: sqlite3.Connection, rows: Sequence[SflowRow]) -> None:
         ON CONFLICT (switch_id, minute, kind, item)
         DO UPDATE SET bytes = bytes + excluded.bytes, samples = samples + excluded.samples
         """,
-        [(r.switch_id, r.minute, r.kind, r.item, r.bytes, r.samples) for r in rows],
+        [
+            (r.switch_id, r.minute, r.kind, r.item, min(r.bytes, MAX_STORED_BYTES), r.samples)
+            for r in rows
+        ],
     )
     conn.commit()
 
@@ -597,12 +687,71 @@ class VlanCard:
     svg: object
 
 
-def vlan_cards(conn: sqlite3.Connection, switch_id: int, key: str, now: float) -> list[VlanCard]:
+def _live_vlan_cards(
+    conn: sqlite3.Connection,
+    switch_id: int,
+    now: float,
+    collector: SflowCollector | None,
+) -> list[VlanCard]:
+    """The Live window's cards: the busiest VLANs of the last 40 minutes, each
+    drawn from the collector's 10-second points, with the stored minutes before
+    them for the part NXray has not had in memory (after a restart, say)."""
+    start = now - LIVE_SPAN
+    recent = collector.recent_vlans(switch_id, now) if collector else RecentVlans(0.0, {})
+    seed_end = recent.since if recent.series else now
+    seeded = [
+        top.item
+        for top in top_items(conn, switch_id, VLAN, start=start, end=seed_end, limit=SERIES_COLOURS)
+    ]
+    items = list(dict.fromkeys([*seeded, *recent.series]))
+    older = item_series(conn, switch_id, VLAN, items, start=start, end=seed_end, bucket=60)
+    series = {item: stitch(older.get(item, []), recent.series.get(item, [])) for item in items}
+
+    def average(points: list[tuple[float, float]]) -> float:
+        return sum(value for _, value in points) / len(points)
+
+    busiest = sorted(
+        (item for item in items if series[item]), key=lambda item: -average(series[item])
+    )[:SERIES_COLOURS]
+    cards = []
+    for number, item in enumerate(busiest):
+        points = series[item]
+        label = vlan_label(item)
+        cards.append(
+            VlanCard(
+                label=label,
+                now=rate_text(points[-1][1]),
+                highest=rate_text(max(value for _, value in points)),
+                average=rate_text(average(points)),
+                svg=area_chart(
+                    points,
+                    start=start,
+                    end=now,
+                    bucket=60,
+                    fmt=rate_text,
+                    colour=number,
+                    label=f"{label}: traffic over time",
+                ),
+            )
+        )
+    return cards
+
+
+def vlan_cards(
+    conn: sqlite3.Connection,
+    switch_id: int,
+    key: str,
+    now: float,
+    collector: SflowCollector | None = None,
+) -> list[VlanCard]:
     """A card for each of the busiest VLANs over the range named ``key``, busiest
     first: the latest figure large, the highest and the average beside it, and
     the traffic drawn as a filled area. sFlow counts each frame once, on the
-    port it came in on, so there is one figure per VLAN, not an in and an out."""
-    span = RANGES[key]
+    port it came in on, so there is one figure per VLAN, not an in and an out.
+    The Live window (``LIVE``) is drawn from ``collector``'s recent points."""
+    if key == LIVE:
+        return _live_vlan_cards(conn, switch_id, now, collector)
+    span = range_seconds(key)
     start, end, bucket = now - span, now, bucket_seconds(span)
     tops = top_items(conn, switch_id, VLAN, start=start, end=end, limit=SERIES_COLOURS)
     found = item_series(
@@ -639,7 +788,7 @@ def sflow_charts(
 ) -> list[ChartView]:
     """The Traffic page's chart of one device's sends and receives when ``mac``
     names one; none otherwise (the VLANs are cards, see ``vlan_cards``)."""
-    span = RANGES[key]
+    span = range_seconds(key)
     start, end, bucket = now - span, now, bucket_seconds(span)
     common = {"start": start, "end": end, "bucket": bucket, "fmt": rate_text}
     charts: list[ChartView] = []
@@ -736,23 +885,33 @@ def _flush(
                 store_rows(conn, rows)
             if purge:
                 purge_sflow(conn, now, keep_days)
-    except sqlite3.Error as exc:
-        log.warning("sFlow: could not store %d rows: %s", len(rows), exc)
+    except Exception as exc:
+        # Not only sqlite3.Error: an error that escaped here ended the thread
+        # while the collector still said it was listening. These minutes are
+        # lost; the next ones are stored.
+        log.warning("sFlow: could not store %d rows: %s", len(rows), exc, exc_info=True)
 
 
 def start_collector(
-    port: int, collector: SflowCollector, db_path: Path, keep_days: int
+    port: int, collector: SflowCollector, db_path: Path, keep_days: int, address: str = ""
 ) -> threading.Event | None:
-    """Listen for sFlow on UDP ``port`` on a thread; None when ``port`` is 0
-    (off) or cannot be opened (logged, and NXray runs on without it)."""
+    """Listen for sFlow on UDP ``port`` on a thread, on ``address`` only (every address when it
+    is empty); None when ``port`` is 0 (off) or cannot be opened (logged, and NXray runs on
+    without it)."""
     if not port:
         return None
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.bind(("0.0.0.0", port))  # noqa: S104 - the switch sends from its own address
+        # Every address unless one is given (NXRAY_LISTEN_ADDRESS, set on the switch).
+        sock.bind((address or "0.0.0.0", port))  # noqa: S104
     except OSError as exc:
         sock.close()
-        log.error("sFlow: cannot listen on UDP port %d: %s; the collector is off", port, exc)
+        log.error(
+            "sFlow: cannot listen on %s, UDP port %d: %s; the collector is off",
+            address or "all addresses",
+            port,
+            exc,
+        )
         return None
     sock.settimeout(1.0)
     collector.listening_port = port
@@ -764,5 +923,5 @@ def start_collector(
         daemon=True,
     )
     thread.start()
-    log.info("sFlow collector listening on UDP port %d", port)
+    log.info("sFlow collector listening on %s, UDP port %d", address or "all addresses", port)
     return stop

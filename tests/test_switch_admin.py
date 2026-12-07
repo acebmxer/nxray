@@ -5,12 +5,18 @@ ending in _doc), not recorded on a switch."""
 
 from __future__ import annotations
 
+import time
+from types import SimpleNamespace
+
 import pytest
 
-from app.port_changes import ADMIN_RULES, role_lines
+from app.display_time import set_clock_format, set_zone
+from app.port_changes import ADMIN_RULES, CLOCK_SOURCE_RULES, CONTEXT_DNS_RULES, role_lines
 from app.protocols import Field, check_value
 from app.switch_admin import (
     build_admin_change,
+    clock_follows_a_source,
+    clock_in_zone,
     clock_text,
     log_command,
     parse_admin_config,
@@ -179,6 +185,14 @@ def test_page_without_the_configuration() -> None:
             ["ip name-server 192.0.2.53 use-vrf management"],
         ),
         (
+            "dns_context",
+            "server",
+            "set",
+            {"address": "192.0.2.53", "context": "management"},
+            {},
+            ["vrf context management", "ip name-server 192.0.2.53"],
+        ),
+        (
             "dns",
             "",
             "delete",
@@ -246,6 +260,51 @@ def test_removing_the_hostname_or_log_file_is_refused() -> None:
             build_admin_change("system", setting, "remove", {}, {})
 
 
+def test_zone_match_sends_the_zone_and_summer_time_of_the_picked_zone() -> None:
+    change = build_admin_change("system", "zone_match", "set", {}, {"zone": "America/New_York"})
+    assert change.setting == "zone_match" and change.config is True
+    assert change.lines == (
+        "clock timezone EST -5 0",
+        "clock summer-time EDT 2 Sunday March 02:00 1 Sunday November 02:00 60",
+    )
+    assert "America/New_York" in change.describe and "EDT" in change.describe
+
+
+def test_zone_match_for_utc_removes_the_summer_time_rule() -> None:
+    change = build_admin_change("system", "zone_match", "set", {}, {"zone": "UTC"})
+    assert change.lines == ("clock timezone UTC 0 0", "no clock summer-time")
+
+
+def test_zone_match_refuses_a_zone_the_switch_cannot_hold() -> None:
+    with pytest.raises(ValueError, match="no letters for a name"):
+        build_admin_change("system", "zone_match", "set", {}, {"zone": "America/Sao_Paulo"})
+    with pytest.raises(ValueError, match="one of"):
+        build_admin_change("system", "zone_match", "set", {}, {"zone": "Mars/Base"})
+
+
+def test_clock_now_sets_nxrays_time_in_the_switchs_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed = SimpleNamespace(time=lambda: 1_795_696_735, gmtime=time.gmtime, strftime=time.strftime)
+    monkeypatch.setattr("app.switch_admin._time", fixed)  # 12:38:55 UTC
+    # the switch is five hours behind UTC: the offset travels as minutes plus 1440
+    change = build_admin_change("system", "clock_now", "set", {}, {"offset": str(-300 + 1440)})
+    assert change.lines == ("clock set 07:38:55 26 November 2026",)
+    assert change.config is False and change.setting == "clock_now"
+    with pytest.raises(ValueError, match="cannot tell the switch's time zone"):
+        build_admin_change("system", "clock_now", "set", {}, {"offset": ""})
+
+
+def test_the_page_carries_the_switchs_offset_for_the_time_button() -> None:
+    clock = {"simple_time": "08:27:42.1 EST Sat Nov 28 2026\n", "time_source": "none"}
+    view = parse_switch_admin(
+        [{"hostname": "x"}, clock], {}, "hostname x\nclock timezone EST -5 0\n"
+    )
+    assert view.of("system")[0].values["clock_now"] == {"offset": str(-300 + 1440)}
+    # a zone name the page cannot place gives no offset, so the button explains
+    odd = {"simple_time": "08:27:42 XYZ Sat Nov 28 2026\n", "time_source": "none"}
+    view = parse_switch_admin([{"hostname": "x"}, odd], {}, "hostname x\n")
+    assert "clock_now" not in view.of("system")[0].values
+
+
 def test_clock_set_is_not_configuration() -> None:
     change = build_admin_change(
         "system", "clock_set", "set", {},
@@ -300,6 +359,39 @@ def test_role_has_the_admin_rules_and_no_wide_snmp_rule() -> None:
     assert not any("snmp-server user" in r for r in ADMIN_RULES)
 
 
+def test_the_role_has_the_clock_source_rule() -> None:
+    assert CLOCK_SOURCE_RULES == ("rule 255 permit command conf t ; clock protocol *",)
+    assert CLOCK_SOURCE_RULES[0] in role_lines(["Ethernet1/1"], "nxray")
+
+
+def test_the_role_has_the_rule_for_a_name_server_inside_a_vrf() -> None:
+    assert CONTEXT_DNS_RULES == (
+        "rule 256 permit command conf t ; vrf context * ; ip name-server *",
+    )
+    assert CONTEXT_DNS_RULES[0] in role_lines(["Ethernet1/1"], "nxray")
+
+
+def test_a_peer_that_has_not_answered_is_noted() -> None:
+    view = parse_switch_admin(
+        [{"hostname": "x"}, {}], load_fixture("show_ntp_peer-status_doc"), "hostname x\n"
+    )
+    assert any("192.0.2.124 has not answered" in note and "IPv6" in note for note in view.notes)
+    answered = parse_switch_admin([{"hostname": "x"}, {}], {}, "hostname x\n")
+    assert not any("has not answered" in note for note in answered.notes)
+
+
+def test_clock_source_is_a_configuration_line_with_a_checked_source() -> None:
+    change = build_admin_change("system", "clock_source", "set", {}, {"source": "none"})
+    assert change.lines == ("clock protocol none vdc 1",) and change.config
+    with pytest.raises(ValueError):
+        build_admin_change("system", "clock_source", "set", {}, {"source": "none vdc 2"})
+    assert clock_follows_a_source("NTP") and clock_follows_a_source("PTP")
+    assert not clock_follows_a_source("") and not clock_follows_a_source("user configured")
+    config = parse_admin_config("clock protocol none vdc 1\nhostname a\n")
+    assert config.clock_source == "none"
+    assert parse_admin_config("hostname a\n").clock_source == ""
+
+
 def test_log() -> None:
     output = (FIXTURES / "show_logging_last_doc.txt").read_text()
     lines = parse_log(output)
@@ -311,3 +403,59 @@ def test_log() -> None:
     assert log_command(50) == "show logging last 50"
     with pytest.raises(ValueError):
         log_command(5)
+
+
+def test_switch_clock_is_shown_in_the_zone_chosen_in_settings() -> None:
+    set_zone("America/New_York")
+    utc = "13:27:42.862 UTC Sat Nov 28 2026"
+    assert clock_in_zone(utc, None) == "2026-11-28 08:27:42 EST"
+    # the switch's own zone is turned back to a moment first
+    assert clock_in_zone("08:27:42.1 EST Sat Nov 28 2026", ("EST", "-5", "0")) == (
+        "2026-11-28 08:27:42 EST"
+    )
+    assert clock_in_zone("18:57:42 IST Sat Nov 28 2026", ("IST", "5", "30")) == (
+        "2026-11-28 08:27:42 EST"
+    )
+
+
+SUMMER_RULE = ["EDT", "2", "Sunday", "March", "02:00", "1", "Sunday", "November", "02:00", "60"]
+
+
+def test_switch_clock_in_summer_time_is_read_by_its_summer_name() -> None:
+    set_zone("America/New_York")
+    zone = ("EST", "-5", "0")
+    # the switch has a summer-time rule: in summer its clock text ends in the summer name
+    assert clock_in_zone("09:27:42 EDT Sat Jun 06 2026", zone, SUMMER_RULE) == (
+        "2026-06-06 09:27:42 EDT"
+    )
+    assert clock_in_zone("08:27:42 EST Sat Nov 28 2026", zone, SUMMER_RULE) == (
+        "2026-11-28 08:27:42 EST"
+    )
+
+
+def test_switch_clock_text_is_kept_when_it_cannot_be_turned_into_a_moment() -> None:
+    set_zone("America/New_York")
+    summer = "09:27:42 EDT Sat Jun 06 2026"
+    # a summer name the switch has no rule for
+    assert clock_in_zone(summer, ("EST", "-5", "0")) == summer
+    assert clock_in_zone("unknown", None) == "unknown"
+    assert clock_in_zone("13:27:42 UTC Sat Foo 28 2026", None) == "13:27:42 UTC Sat Foo 28 2026"
+
+
+def test_the_hour_of_a_12_hour_clock() -> None:
+    set_zone("America/New_York")
+    set_clock_format("12")
+    assert clock_in_zone("13:27:42 UTC Sat Nov 28 2026", None) == "2026-11-28 8:27:42 AM EST"
+
+
+def test_switch_admin_time_line_follows_the_zone() -> None:
+    set_zone("America/New_York")
+    view = parse_switch_admin(
+        [
+            {"hostname": "x"},
+            {"simple_time": "13:27:42.862 UTC Sat Nov 28 2026\n", "time_source": "NTP"},
+        ],
+        {},
+        "hostname x\n",
+    )
+    assert dict(view.of("system")[0].facts)["Time"] == "2026-11-28 08:27:42 EST (from NTP)"

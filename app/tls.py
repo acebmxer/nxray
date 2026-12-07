@@ -10,7 +10,8 @@ Off unless ``NXRAY_ENABLE_HTTPS=true``. Then the container's entrypoint
 
 An admin can replace the certificate on the Settings page
 (app/routes/settings_page.py); ``install_certificate`` checks it, writes it,
-and tells nginx to load it, with no restart.
+and tells nginx to load it, with no restart. It says whether nginx was told,
+so the page never claims a certificate is in use when it is only saved.
 
 The certificate is made here with ``cryptography`` (already a dependency)
 rather than the openssl command, so the image needs no extra package for it.
@@ -202,12 +203,18 @@ def _write_pair(tls_dir: Path, cert_pem: bytes, key_pem: bytes) -> None:
     os.replace(cert_tmp, tls_dir / CERT_NAME)
 
 
-def install_certificate(tls_dir: Path, cert_pem: bytes, key_pem: bytes) -> CertificateInfo:
-    """Check an uploaded pair, store it, and have nginx load it. Raises CertificateError."""
+def install_certificate(
+    tls_dir: Path, cert_pem: bytes, key_pem: bytes
+) -> tuple[CertificateInfo, bool]:
+    """Check an uploaded pair, store it, and have nginx load it. Raises CertificateError.
+
+    Returns the certificate's details and whether nginx was told to load it.
+    False means the pair is saved but nginx still serves the old one until it
+    restarts.
+    """
     info = validate_certificate_pair(cert_pem, key_pem)
     _write_pair(tls_dir, cert_pem, key_pem)
-    reload_nginx()
-    return info
+    return info, reload_nginx()
 
 
 def reload_nginx(pid_file: Path = NGINX_PID_FILE) -> bool:
@@ -226,10 +233,14 @@ def reload_nginx(pid_file: Path = NGINX_PID_FILE) -> bool:
     return True
 
 
-def write_nginx_config(https_port: int, tls_dir: Path, template: Path, target: Path) -> None:
-    """nginx's config from the image's template, with the redirect port and TLS paths."""
+def write_nginx_config(
+    https_port: int, tls_dir: Path, template: Path, target: Path, listen_address: str = ""
+) -> None:
+    """nginx's config from the image's template, with the redirect port and TLS paths, and its
+    two ports on ``listen_address`` only (every address when it is empty)."""
     text = template.read_text(encoding="utf-8")
     text = text.replace("@HTTPS_PORT@", str(https_port)).replace("@TLS_DIR@", str(tls_dir))
+    text = text.replace("@LISTEN@", f"{listen_address}:" if listen_address else "")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
 
@@ -254,7 +265,13 @@ def main() -> int:
         )
     for sub in ("run", "logs", "client_temp", "proxy_temp"):
         (NGINX_DIR / sub).mkdir(parents=True, exist_ok=True)
-    write_nginx_config(settings.https_port, settings.tls_dir, NGINX_TEMPLATE, NGINX_CONFIG)
+    write_nginx_config(
+        settings.https_port,
+        settings.tls_dir,
+        NGINX_TEMPLATE,
+        NGINX_CONFIG,
+        settings.listen_address,
+    )
     print("https")
     return 0
 

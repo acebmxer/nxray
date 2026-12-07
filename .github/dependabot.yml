@@ -32,3 +32,14 @@ updates:
       prefix: "chore(docker)"
     labels:
       - "dependencies"
+
+  # The base images in switch/Dockerfile.package (the package for running NXray on a switch).
+  - package-ecosystem: "docker"
+    directory: "/switch"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - "dependencies"

@@ -4,12 +4,18 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
-[![Tests](https://img.shields.io/badge/tests-4148%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-4403%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 
 A web interface for monitoring and managing Cisco Nexus switches through
 NX-API, so everyday checks and changes don't need an SSH session.
+
+**From v0.4.0 the main way to run NXray is on the Nexus switch itself**, as a
+package with its own Python: no Docker and no second machine, and the web
+interface is there whenever the switch is. Running it in Docker on another
+machine still works and is kept up to date, but it is the second choice. See
+[Quick start](#quick-start).
 
 Built and tested against a Nexus 9000 (N9K-C92160YC-X) on NX-OS 9.3.
 
@@ -83,8 +89,9 @@ Taken against the test suite's pretend switch, with made-up devices.
 
 | Page | What it covers |
 | --- | --- |
-| [Installation](docs/installation.md) | Getting the container running |
-| [Configuration](docs/configuration.md) | Every setting, its default and what it does |
+| [On the switch itself](docs/install-on-switch.md) | **The main way to run NXray:** on the Nexus switch with no second machine: an install tool, the NXray on the switch page, updating, on a factory-default or a production switch |
+| [Installation (Docker)](docs/installation.md) | The second choice: the container on another machine, plus what applies to every install: accounts, HTTPS, history, alerts |
+| [Configuration](docs/configuration.md) | Every setting, its default and what it does, for both ways of running NXray |
 | [Switch setup](docs/switch-setup.md) | What setup does on the switch, and how to undo it |
 | [Live figures](docs/live.md) | Pages that refresh themselves: the intervals, what it costs the switch, what Live measures |
 | [Traffic per VLAN and per device](docs/traffic.md) | What the estimates mean and what they leave out, and measuring them with sFlow on the Traffic page |
@@ -94,6 +101,81 @@ Taken against the test suite's pretend switch, with made-up devices.
 | [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Quick start
+
+### On the switch (the main way)
+
+**Before you start**
+
+- A Nexus 9000 with the bash shell turned on. If `run bash` is refused, turn it
+  on (in configuration mode: `feature bash-shell`).
+- An address for NXray: a free address on a network your browser reaches, put
+  on a VLAN interface (`Vlan1` below). The VLAN interface only comes up when a
+  port that is up carries that VLAN. Below, `192.0.2.20/24` stands for your
+  own address; use your own interface and address wherever they appear.
+- A way to the internet: the switch must reach github.com, with a default
+  route in its default VRF. If it has no default route there, add
+  `--gateway 192.0.2.1` (your router's address) to the `plan` and `install`
+  lines. If it
+  cannot reach github.com at all, copy the files from a PC instead, as in
+  [Running NXray on the switch](docs/install-on-switch.md#1-get-the-tool-and-the-package-onto-the-switch).
+- Read [Running NXray on the switch](docs/install-on-switch.md), especially
+  for a switch other people depend on: NX-API moves to the default VRF, so
+  anything else that uses NX-API on the management address must use the new
+  address.
+
+**Steps**
+
+1. Sign in to the switch as `admin` over SSH, or on the console, so you are at
+   the switch's own command line. Use a real terminal (not a script), because
+   the install asks you questions.
+2. Download the install tool:
+
+   ```
+   run bash curl -fL -o /bootflash/nxray-switch.sh https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh
+   run bash curl -fL -o /bootflash/nxray-switch.sh.sig https://github.com/acebmxer/nxray/releases/latest/download/nxray-switch.sh.sig
+   ```
+
+   It runs as root, so check that the project's release build made it before
+   you run it: the three commands are in
+   [Running NXray on the switch](docs/install-on-switch.md#1-get-the-tool-and-the-package-onto-the-switch).
+   The tool then checks the package it downloads the same way.
+
+3. Look first. This changes nothing. It checks the switch and lists every
+   change the install would make; any line that says `FAIL` names what to fix:
+
+   ```
+   run bash sudo sh /bootflash/nxray-switch.sh plan --interface Vlan1 --address 192.0.2.20/24
+   ```
+
+4. Install:
+
+   ```
+   run bash sudo sh /bootflash/nxray-switch.sh install --interface Vlan1 --address 192.0.2.20/24
+   ```
+
+   It shows the same list and asks **Make these changes?**: type `yes`. It then
+   downloads NXray (about 60 MB), asks you to type and repeat the password you
+   will sign in to NXray with (kept only as a hash), saves a copy of the
+   configuration, makes the changes and starts NXray. Last it asks whether to
+   save the switch configuration: type `yes`, or a reload of the switch forgets
+   the address and the start rule.
+5. Open `https://192.0.2.20:8443` in a browser. It warns about the
+   certificate, which NXray made itself; accept it (you can upload your own
+   later). The first page can take a minute to appear. Sign in as `admin`
+   (`--user` on the install changes the name) with the password from step 4.
+6. Connect NXray to the switch: click **Switch** at the top and fill in the
+   form: **Switch address** `127.0.0.1`, **NX-API port** `443`, the switch's
+   own **admin username and password**, and a **Name for NXray's account on the
+   switch** that does not exist there yet (for example `nxray`). Tick the box
+   that confirms the save, press **Create the account and connect**. NXray
+   makes its own account on the switch and uses only that from then on; see
+   [Switch setup](docs/switch-setup.md).
+
+To take NXray off the switch, run the same command with `undo` in place of
+`install`. Updating, restarting and the problems people hit are in
+[Running NXray on the switch](docs/install-on-switch.md).
+
+### With Docker on another machine (the second choice)
 
 On a Linux machine with Docker and Compose 2.30 or newer:
 
@@ -110,10 +192,16 @@ Then open `http://<that machine>:8080` and sign in. The full steps are in
 
 ## Requirements
 
-- Linux with Docker Engine and the Compose plugin, 2.30 or newer.
-- A Cisco Nexus switch with NX-API turned on (`feature nxapi`), reachable from
-  the Docker host on port 443. Turning on port changes also needs the
-  switch's SSH (port 22) reachable from the Docker host, once.
+- **On the switch:** a Nexus 9000 with `feature bash-shell`, an account with
+  the `network-admin` role, about 300 MB free on bootflash and 400 MB in
+  `/volatile`, and an address on a VLAN interface that your browser can reach.
+  Only NX-OS 9.3(16) has been tried.
+- **With Docker:** Linux with Docker Engine and the Compose plugin, 2.30 or
+  newer, and a Cisco Nexus switch with NX-API turned on (`feature nxapi`),
+  reachable from the Docker host on port 443.
+- **Either way:** turning on port changes also needs the switch's SSH
+  (port 22) reachable once, from where NXray runs (on the switch, NXray uses
+  the switch's own command line instead).
 
 ## How it talks to the switch
 
@@ -132,7 +220,9 @@ commands) to record history; see [Installation](docs/installation.md#history).
 
 Turning on port changes is the one step that uses SSH: NX-API cannot create
 the role that lets NXray's account change the front ports and the VLANs (and
-nothing else), so NXray types it in over SSH with the admin login, once.
+nothing else), so NXray types it in over SSH with the admin login, once. An
+NXray running on the switch it manages types those lines into the switch's own
+command line instead, because the switch refuses an SSH sign-in from itself.
 
 The switch's self-signed HTTPS certificate is accepted without checking; see
 [SECURITY.md](SECURITY.md) for what that means.
@@ -148,7 +238,8 @@ along the way that no stage below covers is added to the stage it fits best.
    be reached or refuses the login; a "Test connection" button. *(built)*
 3. **Dashboard**: hostname, model, NX-OS version, uptime, temperatures against
    their limits, fans, power supplies and power draw, CPU and memory, port
-   counts. *(built)*
+   counts, and live In and Out cards for the busiest ports and port-channels
+   over the last 40 minutes. *(built)*
 4. **Ports page**: every port's state, speed, VLAN, description, transceiver,
    traffic and error counters. Read-only. *(built)*
 5. **Port changes**: turn a port on or off and edit its description, with a
@@ -341,6 +432,17 @@ default: *(built)*.
 20. **Several switches** in one NXray: add more on the Switch page, pick one
     in the top bar; each has its own history, port labels, backups and
     alerts. *(built)*
+21. **NXray on the switch itself**: run NXray on the Nexus switch it manages, as
+    a package with its own Python, with no Docker and no second machine. From
+    v0.4.0 this is the main way to run NXray; Docker on another machine is the
+    second choice. An install tool that checks the switch, saves a copy of the
+    configuration, shows every change, starts NXray after a reload and has an
+    undo; a **NXray on the switch** page to start, stop, update and remove it;
+    a package built with each release; a daily check for new versions and an
+    **Update now** button on its Settings page. *(built; Python on the switch
+    tried on one switch, not on a factory-default one; the Settings page update
+    not yet tried with a newer release; Docker on the switch only by hand,
+    needing a relay for the management address, and not recommended)*
 
 ## Contributing
 

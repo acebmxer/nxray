@@ -16,6 +16,30 @@
 {% endif %}
 
 <section class="card">
+  <h2 class="card-title">Time zone and clock</h2>
+  <p>NXray shows every time in <strong>{{ time_zone }}</strong>, on a
+  <strong>{{ "12-hour" if clock_choice == "12" else "24-hour" }}</strong> clock: the graphs, the
+  activity log, the alert history, the "Updated" time at the top and the times in alert
+  messages. Summer time follows the zone by itself. This only changes how NXray writes times:
+  the switch keeps its own time zone and clock, which you set on Switch admin, under Clock.</p>
+  <form method="post" action="/settings/time-zone" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="time_zone">Show times in</label>
+    <select id="time_zone" name="time_zone">
+      {% for name in time_zone_choices %}
+      <option value="{{ name }}"{% if name == time_zone %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    <label for="clock_format">Clock</label>
+    <select id="clock_format" name="clock_format">
+      <option value="24"{% if clock_choice == "24" %} selected{% endif %}>24-hour (18:30)</option>
+      <option value="12"{% if clock_choice == "12" %} selected{% endif %}>12-hour (6:30 PM)</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+</section>
+
+<section class="card">
   <h2 class="card-title">HTTPS</h2>
   {% if enable_https %}
   <p><span class="badge badge-ok">on</span> NXray serves its pages over HTTPS on
@@ -63,26 +87,46 @@
 
 <section class="card">
   <h2 class="card-title">Updates</h2>
-  {% if enable_self_update %}
+  {% if updates_on %}
+  {% if on_switch %}
+  <p><span class="badge badge-ok">on</span> NXray runs on this switch. It checks GitHub's list of
+  releases once a day and can download a newer one's switch package, replace its own and
+  restart.</p>
+  {% else %}
   <p><span class="badge badge-ok">on</span> NXray checks ghcr.io once a day for a newer image
   and can replace its own container with it.</p>
+  {% endif %}
   <dl class="facts">
     <dt>Running</dt><dd>v{{ app_version }}{% if dev_build %} (built from source){% endif %}</dd>
+    {% if on_switch %}<dt>Newest</dt><dd>{% if update.latest_version %}v{{ update.latest_version }}{% if update.available %} <span class="badge badge-ok">newer</span>{% endif %}{% else %}not checked yet{% endif %}</dd>{% endif %}
     <dt>Last checked</dt><dd>{% if update_checked_at %}{{ update_checked_at }}{% else %}not yet{% endif %}</dd>
   </dl>
 
   {% if update.in_progress %}
+  {% if on_switch %}
+  <p class="alert" role="status">Updating: the switch is downloading v{{ update.target_version }}
+  and NXray then restarts. This page reloads itself; it is unavailable for a minute or two. If the
+  new version does not answer, the old one is put back.</p>
+  {% else %}
   <p class="alert" role="status">Updating: pulling the new image and restarting. This page reloads
   itself; it is unavailable for a few seconds while the container is replaced.</p>
+  {% endif %}
   {% elif update.last_result == "success" %}
   <p class="alert alert-ok" role="status">The update was applied. NXray v{{ app_version }} is running.</p>
   {% elif update.last_result %}
   <p class="alert alert-error" role="alert">The update failed: {{ update.last_result }}</p>
   {% elif update.available %}
+  {% if on_switch %}
+  <p class="alert" role="status">NXray v{{ update.target_version }} is available. Applying it
+  downloads its switch package, replaces this one and restarts NXray; the page is unavailable for
+  a minute or two, and the accounts, saved switches, history and signed-in sessions stay. If the
+  download or the start fails, the old version keeps running.</p>
+  {% else %}
   <p class="alert" role="status">{% if update.target_version %}NXray v{{ update.target_version }}
   is available, on the <code>:{{ update.target_tag }}</code> tag.{% else %}A newer image is
   available.{% endif %} Applying it pulls the image and restarts NXray; the page is unavailable
   for a few seconds, and signed-in sessions stay valid.</p>
+  {% endif %}
   {% elif dev_build %}
   <p class="hint">This image was built from source, so it is never compared with the published
   one.</p>
@@ -107,12 +151,27 @@
     {% endif %}
   </div>
 
+  {% if on_switch %}
+  <p class="hint">To update by hand instead, run this on the switch, from its command line:
+  <code>run bash sudo sh /bootflash/nxray-switch/nxray-switch.sh update</code>. It takes
+  <code>--version</code>, such as <code>--version 0.5.0</code>. See
+  <a href="https://github.com/acebmxer/nxray/blob/main/docs/install-on-switch.md">Running NXray
+  on the switch itself</a>.</p>
+  {% endif %}
+
   <h3>Beta versions</h3>
   <form method="post" action="/settings/update/beta" class="stack form-narrow">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <label class="check"><input type="checkbox" name="include_beta" value="on"
       {% if update.include_beta %}checked{% endif %}
       {% if update.in_progress %}disabled{% endif %}> Include beta versions</label>
+    {% if on_switch %}
+    <p class="hint">Betas are built from the <code>dev</code> branch to try what comes next; they
+    can change and break between builds. With this on, <b>Update now</b> moves NXray to the
+    newest beta while a beta is newer than the latest release, and to the release once it has
+    caught up. Saving installs nothing by itself: it checks again. Only a newer version is ever
+    offered, so turning this off on a beta stays on it until a newer release is out.</p>
+    {% else %}
     <p class="hint">Betas are built from the <code>dev</code> branch to try what comes next; they
     can change and break between builds. With this on, <b>Update now</b> moves NXray to the
     <code>:beta</code> tag while a beta is newer than the latest release, and back to
@@ -121,6 +180,7 @@
     it until a newer release is out. It needs the <code>image:</code> line in
     <code>docker-compose.yml</code> to read
     <code>ghcr.io/acebmxer/nxray:${NXRAY_TAG:-latest}</code>.</p>
+    {% endif %}
     {% if running_beta and not update.include_beta %}
     <p class="hint">This is a beta. With beta versions left out, it stays on this version until
     a release newer than it is out.</p>

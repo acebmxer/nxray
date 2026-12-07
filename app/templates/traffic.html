@@ -14,16 +14,32 @@
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <label for="collector">NXray's address, as the switch reaches it</label>
     <input id="collector" name="collector" type="text" value="{{ form.collector }}" inputmode="decimal" spellcheck="false" required>
+    {% if on_switch %}
+    <p class="hint">The address NXray is opened at on the switch (the one on its VLAN interface, not the management port's).</p>
+    {% else %}
     <p class="hint">An IPv4 address of the machine NXray runs on. Filled in from the address your browser used, which is often right.</p>
+    {% endif %}
     <label for="vrf">VRF the switch reaches it in</label>
     <input id="vrf" name="vrf" type="text" value="{{ form.vrf }}" spellcheck="false">
+    {% if on_switch %}
+    <p class="hint"><code>management</code>: a switch does not send sFlow to an address of its own, so the samples leave through the management port (mgmt0) and come back in over your network. The management port and the switch's address must be on the same network.</p>
+    {% else %}
     <p class="hint"><code>management</code> when NXray is on the same network as the switch's management port (mgmt0), <code>default</code> when it is reached through the front ports.</p>
+    {% endif %}
     <label for="collector_port">UDP port</label>
     <input id="collector_port" name="collector_port" type="text" inputmode="numeric" value="{{ form.collector_port }}">
+    {% if on_switch %}
+    <p class="hint">The port NXray listens on{% if sflow_port %} ({{ sflow_port }}){% endif %}: set up sFlow below to start listening on it.</p>
+    {% else %}
     <p class="hint">The left number of the <code>/udp</code> line in docker-compose.yml{% if sflow_port %} (NXray listens on {{ sflow_port }} inside its container){% endif %}.</p>
+    {% endif %}
     <label for="agent">The switch's agent address</label>
     <input id="agent" name="agent" type="text" value="{{ form.agent }}" inputmode="decimal" spellcheck="false" required>
+    {% if on_switch %}
+    <p class="hint">The management port's address: the samples leave from it, and NXray ignores samples from any other address.</p>
+    {% else %}
     <p class="hint">One of the switch's own IPv4 addresses; every datagram carries it, and NXray uses it to tell which switch sent it. Its management address is the usual choice.</p>
+    {% endif %}
     <label for="sampling_rate">Sample one frame in</label>
     <select id="sampling_rate" name="sampling_rate">
       {% for rate in rates %}<option value="{{ rate }}" {% if form.sampling_rate == rate|string %}selected{% endif %}>{{ rate }}{% if loop.first %} (the switch's default){% endif %}</option>{% endfor %}
@@ -89,12 +105,16 @@
     {% elif sflow_port %}
     <p class="alert alert-error" role="alert">NXray could not listen on UDP port {{ sflow_port }}: another program may use it. NXray's log says why.</p>
     {% else %}
+    {% if on_switch %}
+    <p class="lead"><span class="badge badge-unknown">Off</span> NXray is not listening for sFlow yet. <strong>Set up sFlow</strong> below starts it, with no restart.</p>
+    {% else %}
     <p class="lead"><span class="badge badge-unknown">Off</span> NXRAY_SFLOW_PORT is not set, so NXray does not listen for sFlow. Set <code>NXRAY_SFLOW_PORT=6343</code> in nxray.env, uncomment the <code>"6343:6343/udp"</code> line in docker-compose.yml, and run <code>docker compose up -d</code>.</p>
+    {% endif %}
     {% endif %}
     <dl class="facts">
       <dt>From this switch</dt>
-      <dd>{% if heard %}{{ "{:,}".format(heard.samples) }} samples in {{ "{:,}".format(heard.datagrams) }} datagrams since NXray started; the last at {{ heard.last_at|utc }}{% if heard.sampling_rate %}, one frame in {{ heard.sampling_rate }}{% endif %}{% else %}nothing since NXray started{% endif %}</dd>
-      <dt>Newest stored minute</dt><dd>{% if newest %}{{ newest|utc }}{% else %}none yet{% endif %}</dd>
+      <dd>{% if heard %}{{ "{:,}".format(heard.samples) }} samples in {{ "{:,}".format(heard.datagrams) }} datagrams since NXray started; the last at {{ heard.last_at|local_time }}{% if heard.sampling_rate %}, one frame in {{ heard.sampling_rate }}{% endif %}{% else %}nothing since NXray started{% endif %}</dd>
+      <dt>Newest stored minute</dt><dd>{% if newest %}{{ newest|local_time }}{% else %}none yet{% endif %}</dd>
     </dl>
     {% if unknown_agents %}
     <p class="warning">sFlow also came from {% for address, at in unknown_agents[:5] %}{{ address }}{% if not loop.last %}, {% endif %}{% endfor %}, which {{ "is" if unknown_agents|length == 1 else "are" }} not one of NXray's switches, so it was not counted. If it is this switch, its agent address differs from what NXray knows: set it below.</p>
@@ -148,23 +168,7 @@
 
 <section id="vlans">
   <h2 class="vlan-heading">Traffic per VLAN, measured</h2>
-  {% if vlan_cards %}
-  <div class="vlan-cards">
-    {% for card in vlan_cards %}
-    <section class="card vlan-card">
-      <div class="vlan-figures">
-        <h3 class="vlan-name">{{ card.label }}</h3>
-        <p class="vlan-now">{{ card.now }}</p>
-        <p class="note">highest {{ card.highest }}<br>average {{ card.average }}</p>
-      </div>
-      {{ card.svg }}
-    </section>
-    {% endfor %}
-  </div>
-  <p class="note">The busiest {{ vlan_cards|length }} VLANs, from the switch's sFlow samples: each sampled frame's length times the sampling rate, counted on the port it came in on, so one figure per VLAN (not an in and an out). Trunks are included.</p>
-  {% else %}
-  <p class="lead">No sFlow samples from this switch in this range.</p>
-  {% endif %}
+  {% include "_vlan_cards.html" %}
 </section>
 
 <section class="card" id="top-devices">
@@ -196,7 +200,7 @@
 {% if view.anchor == "device" %}{{ chart(view) }}{% endif %}
 {% endfor %}
 
-<p class="note">An estimate from samples: the more frames, the closer. Each minute keeps every VLAN and the 100 busiest devices each way. Times are UTC.</p>
+<p class="note">An estimate from samples: the more frames, the closer. Each minute keeps every VLAN and the 100 busiest devices each way. Times are {{ time_zone_name() }}.</p>
 
 {% if not setup_first %}{{ setup_card() }}{% endif %}
 {% endif %}

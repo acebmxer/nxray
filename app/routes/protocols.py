@@ -182,6 +182,12 @@ class ProtocolSite:
     build: Callable[[str, str, str, dict[str, str], dict[str, str]], ProtocolChange]
     send: Callable[[NxapiClient, ProtocolChange, dict[str, str], dict[str, str]], str | None]
     after: Callable[[Request, ProtocolChange], None] | None = None
+    # Reads the change back after it was sent: (what went wrong, "" when nothing did; a note
+    # for the page when something other than what was asked was done).
+    verify: (
+        Callable[[NxapiClient, ProtocolChange, dict[str, str], dict[str, str]], tuple[str, str]]
+        | None
+    ) = None
     links: tuple[tuple[str, str], ...] = ()  # (url, label) of related pages, under the title
     needs: Callable[[SwitchConnection, str, str], str] | None = None
     # A long table keeps a fixed height and scrolls inside its card.
@@ -425,11 +431,17 @@ def site_change(
     try:
         with NxapiClient(sender, transport=request.app.state.nxapi_transport) as client:
             output = site.send(client, change, ident, values)
+            not_kept, kept_note = (
+                site.verify(client, change, ident, values) if site.verify is not None else ("", "")
+            )
     except NxapiError as exc:
         refused = change_refused(exc, target)
         refused = scrub_secrets(refused, *_secrets(proto, change.scope, change.setting, values))
         log.warning("%s change refused: %s", proto.name, refused)
         return refuse(refused)
+    if not_kept:
+        log.warning("%s on %s not kept: %s", change.describe, connection.host, not_kept)
+        return render_site_page(request, username, proto, site, error=not_kept, output=output)
     if change.config:
         with open_db(request.app.state.settings.db_path) as conn:
             set_unsaved_changes(conn, selected_switch_id(request), True)
@@ -437,7 +449,11 @@ def site_change(
         site.after(request, change)
     log.info("%s on %s by %s", change.describe, connection.host, username)
     note_activity(request, username, proto.name, change.describe, connection.host)
-    done = f"Done: {change.describe}" + (f" {NOT_SAVED}" if change.config else "")
+    done = (
+        f"Done: {change.describe}"
+        + (f" {kept_note}" if kept_note else "")
+        + (f" {NOT_SAVED}" if change.config else "")
+    )
     return render_site_page(request, username, proto, site, notice=done, output=output)
 
 

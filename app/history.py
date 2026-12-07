@@ -14,6 +14,7 @@ against (``app/alerts.py``).
 
 from __future__ import annotations
 
+import bisect
 import logging
 import math
 import sqlite3
@@ -84,6 +85,13 @@ RANGE_LABELS = {
     "30d": "30 days",
 }
 DEFAULT_RANGE = "24h"
+# The Live window of the Traffic and History pages: the last 40 minutes, drawn
+# from what NXray keeps in memory (app/live.py, app/sflow.py) and, for the part
+# before NXray had it, from the stored samples. It is not a stored range, so it
+# is not in RANGES: the port page and the other users of RANGES never offer it.
+LIVE = "live"
+LIVE_SPAN = 2400
+PAGE_RANGE_LABELS = {LIVE: "Live, 40 minutes", **RANGE_LABELS}
 # One chart point is never narrower than a sample, and a chart never has more
 # than this many, so 30 days of rows are averaged into buckets.
 MIN_BUCKET_SECONDS = 60
@@ -187,6 +195,24 @@ class Sampler:
         # Per switch id.
         self._errors: dict[int, dict[str, int]] = {}
         self._monitors: dict[int, AlertMonitor] = {}
+        # Each switch's previous reading of its ports (an ``app.live.PortReading``),
+        # to store each port's traffic since then rather than the switch's average.
+        self._port_readings: dict[int, Any] = {}
+
+    def _measured_ports(self, switch_id: int, ports: list[Port], moment: float) -> list[Port]:
+        """``ports`` with In and Out worked out from how far the byte counters
+        moved since the previous sample, so every byte between two samples is
+        counted. The switch's own figure (its average over the last 30 seconds
+        only) is kept for the first sample after NXray starts, after a gap of
+        more than two sample intervals, and for a port that was down or whose
+        counters were cleared."""
+        # Imported here: app.live imports this module.
+        from app.live import MAX_RATE_WINDOW_SECONDS, measure_rates
+
+        longest = max(MAX_RATE_WINDOW_SECONDS, 2 * self._settings.history_interval)
+        reading = measure_rates(self._port_readings.get(switch_id), ports, moment, longest=longest)
+        self._port_readings[switch_id] = reading
+        return reading.live
 
     def _alert(
         self,
@@ -246,7 +272,13 @@ class Sampler:
         if data is None:
             self._alert(connection, moment, failure=status.message)
             return status.message
-        rows, self._errors[switch_id] = build_rows(*data, self._errors.get(switch_id, {}))
+        environment, resources, ports = data
+        rows, self._errors[switch_id] = build_rows(
+            environment,
+            resources,
+            self._measured_ports(switch_id, ports, moment),
+            self._errors.get(switch_id, {}),
+        )
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
         self._alert(connection, moment, reading=data, rows=rows)
@@ -345,6 +377,42 @@ def start_sampler(
 def range_key(value: str | None) -> str:
     """A valid ?range= value; the default for anything else."""
     return value if value in RANGES else DEFAULT_RANGE
+
+
+def page_range_key(value: str | None) -> str:
+    """The ?range= of the Traffic and History pages: the Live window when none
+    is given, otherwise as ``range_key`` (which never returns the Live window)."""
+    if not value or value == LIVE:
+        return LIVE
+    return range_key(value)
+
+
+def range_seconds(key: str) -> int:
+    """How many seconds back the range named ``key`` reaches (``LIVE`` included)."""
+    return LIVE_SPAN if key == LIVE else RANGES[key]
+
+
+def stitch(older: Sequence[Point], newer: Sequence[Point]) -> list[Point]:
+    """``older`` up to where ``newer`` begins, then ``newer``: the Live window's
+    part from the stored samples followed by the part kept in memory."""
+    if not newer:
+        return list(older)
+    return [point for point in older if point[0] < newer[0][0]] + list(newer)
+
+
+def fill_gaps(older: Sequence[Point], newer: Sequence[Point], reach: float) -> list[Point]:
+    """``newer`` with the points of ``older`` that have no point of ``newer``
+    within ``reach`` seconds, in time order: unlike ``stitch``, the stored
+    samples also fill a hole in the middle of the part kept in memory (the
+    Dashboard's CPU and memory chart, whose page takes no readings while its
+    tab is hidden). Both lists must be in time order."""
+    moments = [moment for moment, _ in newer]
+
+    def covered(moment: float) -> bool:
+        at = bisect.bisect_left(moments, moment - reach)
+        return at < len(moments) and moments[at] <= moment + reach
+
+    return sorted([point for point in older if not covered(point[0])] + list(newer))
 
 
 def bucket_seconds(span: int) -> int:
@@ -477,6 +545,11 @@ def _watts(value: float) -> str:
     return f"{_short(value)} W"
 
 
+# The same formatters under public names, for the Live window's charts (app/live_history.py).
+degrees_text = _degrees
+watts_text = _watts
+
+
 def rate_text(value: float) -> str:
     """ "500.0 Mb/s" -> "500 Mb/s"."""
     return human_rate(int(value)).replace(".0 ", " ")
@@ -490,7 +563,7 @@ def system_charts(
     conn: sqlite3.Connection, switch_id: int, key: str, now: float
 ) -> list[ChartView]:
     """The History page's charts of a switch for the range named ``key``."""
-    span = RANGES[key]
+    span = range_seconds(key)
     start, end, bucket = now - span, now, bucket_seconds(span)
 
     def read(metric: str) -> dict[str, list[Point]]:
@@ -531,7 +604,7 @@ def port_charts(
     conn: sqlite3.Connection, switch_id: int, port: str, key: str, now: float
 ) -> list[ChartView]:
     """One port's traffic and errors on a switch for the range named ``key``."""
-    span = RANGES[key]
+    span = range_seconds(key)
     start, end, bucket = now - span, now, bucket_seconds(span)
     common = {"start": start, "end": end, "bucket": bucket}
 
@@ -583,13 +656,22 @@ def vlan_charts(conn: sqlite3.Connection, switch_id: int, key: str, now: float) 
     """Each VLAN's estimated traffic on a switch for the range named ``key``,
     in both directions: the busiest ``MAX_VLAN_LINES`` VLANs, in the same
     colours on both charts."""
-    span = RANGES[key]
+    span = range_seconds(key)
     start, end, bucket = now - span, now, bucket_seconds(span)
     common = {"start": start, "end": end, "bucket": bucket}
     found = {
         metric: read_series(conn, switch_id, metric, start=start, end=end, bucket=bucket)
         for metric in (VLAN_IN, VLAN_OUT)
     }
+    return vlan_chart_views(found, common)
+
+
+def vlan_chart_views(
+    found: dict[str, dict[str, list[Point]]], common: dict[str, Any]
+) -> list[ChartView]:
+    """The two "Traffic per VLAN" charts from each VLAN's points, ``found``
+    by metric (``VLAN_IN``, ``VLAN_OUT``) and VLAN number; ``common`` is the
+    start, end and bucket of the charts. Also used by the Live window."""
     items = set(found[VLAN_IN]) | set(found[VLAN_OUT])
     ranked = sorted(
         items,

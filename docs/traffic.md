@@ -135,11 +135,18 @@ trunks and ports with several devices included**, on the **Traffic** page
 
 **Turning it on.**
 
-1. In `nxray.env`, set `NXRAY_SFLOW_PORT=6343`. In `docker-compose.yml`,
-   uncomment the `"6343:6343/udp"` line under `ports:` (a compose file from
-   before this has none: add `- "6343:6343/udp"` there). Run `docker compose
-   up -d`. The Traffic page's **NXray's collector** card then says
-   *Listening*.
+1. **NXray on the switch** (the main way): nothing to do first. Step 2's
+   **Set up sFlow** also makes NXray start listening on the UDP port you give,
+   at once and with no restart, and keeps `NXRAY_SFLOW_PORT` in
+   `/bootflash/nxray-switch/settings` so it listens again after a restart (an
+   install made with `--sflow` has that line from the start). The switch's own
+   sFlow collector is changed in the same step, and the switch takes just one.
+   **Docker on another machine:** in `nxray.env`, set `NXRAY_SFLOW_PORT=6343`.
+   In `docker-compose.yml`, uncomment the `"6343:6343/udp"` line under
+   `ports:` (a compose file from before this has none: add `-
+   "6343:6343/udp"` there). Run `docker compose up -d`. Either way the Traffic
+   page's **NXray's collector** card then says *Listening*. Until then the card
+   says *Off*.
 2. With **traffic measuring changes** on (role version 15; an admin presses
    **Turn on traffic measuring changes** on the Switch page), an operator or
    admin fills in **Send sFlow to NXray** on the Traffic page:
@@ -147,11 +154,26 @@ trunks and ports with several devices included**, on the **Traffic** page
      machine NXray runs on (filled in from the address your browser used);
    - **VRF**: `management` when NXray is on the network of the switch's
      management port, `default` when it is reached over the front ports;
-   - **UDP port**: the left number of the `/udp` line;
+   - **UDP port**: the port NXray listens on: the one it starts listening on when you
+     press **Set up sFlow** (on the switch), or the left number of the `/udp` line in
+     `docker-compose.yml`;
    - **The switch's agent address**: one of the switch's own IPv4 addresses,
      usually its management address (filled in from the address NXray uses
      for NX-API). Every datagram carries it, and NXray uses it to tell which
      of its switches sent it;
+   - **For NXray running on the switch itself** the form is filled in
+     differently, because a switch does not deliver sFlow to an address it has
+     itself (tried with the VLAN address in VRF default and management, a
+     second VLAN address, 127.0.0.1 and the management port's address: the
+     switch counted the datagrams as sent, and none arrived). The samples have
+     to leave through the management port and come back in over your network:
+     the address is the one NXray is opened at (the VLAN interface's, not the
+     management port's), the VRF is `management`, and the agent address is the
+     management port's address (read from the switch), because that is the
+     address the samples come from and NXray drops samples from any other
+     one. The management port and the switch's address must be on the same
+     network. NXray refuses the combinations that cannot arrive and says
+     why. A collector on another machine is left as the switch has it.
    - **Sample one frame in** 4096 (the switch's default), 8192, 16384, 32768
      or 65536;
    - **Ports to sample**: every front port, those up now, or a list such as
@@ -180,7 +202,7 @@ trunks and ports with several devices included**, on the **Traffic** page
    the page shows its words; the lines before it have already taken effect,
    and the switch is marked as having unsaved changes.
 
-**What the page shows,** for 1 hour to 30 days (as much as is kept):
+**What the page shows,** for the last 40 minutes (live) or 1 hour to 30 days (as much as is kept):
 
 - **Busiest VLANs**: each VLAN's average, its share and how many samples it
   rests on. A frame that came in without a VLAN tag (on an access port, or on
@@ -191,7 +213,10 @@ trunks and ports with several devices included**, on the **Traffic** page
   VLANs: its latest figure in large type with the highest and the average
   beside it, and a short chart of the traffic as a filled area, the scale on
   the right. There is one figure per VLAN, not an in and an out: the switch
-  counts each sampled frame once, on the port it came in on.
+  counts each sampled frame once, on the port it came in on. The page opens on
+  **Live, 40 minutes**, where the cards move by themselves (see
+  [Live figures](live.md#the-live-window-of-traffic-and-history)); the other
+  ranges are one point a minute.
 - **Busiest devices**: by MAC address, what each sent into the switch
   (**sends**) and what was sent to it (**receives**), with its maker, IP
   addresses and port from the switch's MAC address and ARP tables now.

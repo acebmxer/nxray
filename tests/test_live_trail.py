@@ -90,12 +90,14 @@ def test_no_figures_means_no_trail() -> None:
 def test_the_trail_keeps_only_the_last_minutes() -> None:
     clock = Clock()
     cache = LiveCache(clock)
-    for _ in range(4):
+    # Reads no further apart than the cache keeps an unwatched entry, over longer than the trail.
+    step = KEEP_UNWATCHED_SECONDS
+    for _ in range(TRAIL_SECONDS // step + 4):
         cache.get(1, "health", 2, _counting(), figures=lambda v: v)
-        clock.now += TRAIL_SECONDS / 2
+        clock.now += step
     answer = cache.get(1, "health", 2, _counting(), figures=lambda v: v)
     assert all(at >= clock.now - TRAIL_SECONDS for at, _ in answer.trail)
-    assert len(answer.trail) == 3
+    assert len(answer.trail) == TRAIL_SECONDS // step + 1
 
 
 def test_peeking_at_the_trail_reads_nothing_and_goes_with_its_entry() -> None:
@@ -197,6 +199,25 @@ def test_the_health_chart_is_in_percent() -> None:
     assert view.svg is not None and [e.label for e in view.legend] == ["CPU", "Memory"]
     assert view.legend[0].summary == "now 11%, highest 12.5%"
     assert health_trail_chart((), now=1010.0, floor=2).svg is None
+
+
+def test_the_health_chart_fills_its_holes_from_the_stored_minutes() -> None:
+    # Readings every 10 s, then the tab was hidden for three minutes (#108).
+    trail = [(at, (10.0, 50.0)) for at in (1000.0, 1010.0, 1020.0, 1210.0, 1220.0)]
+    holed = health_trail_chart(trail, now=1230.0, floor=2)
+    assert str(holed.svg).count("chart-line") == 4  # two pieces of each line
+    stored = (
+        [(1030.0, 30.0), (1090.0, 40.0), (1150.0, 35.0), (1210.0, 99.0)],
+        [(1030.0, 60.0), (1090.0, 61.0), (1150.0, 62.0), (1210.0, 99.0)],
+    )
+    filled = health_trail_chart(trail, now=1230.0, floor=2, stored=stored)
+    assert str(filled.svg).count("chart-line") == 2 and "chart-dot" not in str(filled.svg)
+    # A stored minute with a reading of its own is left out: the reading wins.
+    assert filled.legend[0].summary == "now 10%, highest 40%"
+    assert filled.legend[1].summary == "now 50%, highest 62%"
+    assert "stored one-a-minute samples" in filled.note
+    # The stored minutes alone (the page was just opened) draw the chart too.
+    assert health_trail_chart((), now=1230.0, floor=2, stored=stored).svg is not None
 
 
 # ---- the pages -------------------------------------------------------------------

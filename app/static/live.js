@@ -22,6 +22,20 @@
 
   form.classList.add("live-js");
 
+  // A time of day in the zone and on the 12-hour or 24-hour clock chosen under Settings
+  // (the same as the graphs), not the browser's own.
+  var zone = form.getAttribute("data-time-zone") || "UTC";
+  var hour12 = form.getAttribute("data-clock-format") === "12";
+  function timeOfDay(date) {
+    var options = { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: hour12 };
+    if (!hour12) options.hourCycle = "h23";
+    try {
+      return new Intl.DateTimeFormat("en-US", Object.assign({ timeZone: zone }, options)).format(date);
+    } catch (e) {
+      return date.toLocaleTimeString("en-US", options);
+    }
+  }
+
   function seconds() {
     var choice = select.value;
     if (choice === "off") return 0;
@@ -103,7 +117,7 @@
       }
       pauseButton.hidden = false;
       pauseButton.textContent = paused ? "Resume" : "Pause";
-      if (lastRead) showStamp("Updated " + lastRead.toLocaleTimeString() + (paused ? " (paused)" : ""), false);
+      if (lastRead) showStamp("Updated " + timeOfDay(lastRead) + (paused ? " (paused)" : ""), false);
       else showStamp(paused ? "(paused)" : "", false);
       return;
     }
@@ -116,7 +130,7 @@
     pauseButton.textContent = paused ? "Resume" : "Pause";
     if (r && r.getAttribute("data-live-at")) {
       var at = new Date(parseInt(r.getAttribute("data-live-at"), 10) * 1000);
-      var text = "Updated " + at.toLocaleTimeString();
+      var text = "Updated " + timeOfDay(at);
       if (paused) text += " (paused)";
       showStamp(text, r.hasAttribute("data-live-problem"));
     }

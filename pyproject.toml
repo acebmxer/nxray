@@ -1,6 +1,6 @@
 [project]
 name = "nxray"
-version = "0.3.0"
+version = "0.4.0"
 description = "A web interface for monitoring and managing Cisco Nexus switches through NX-API."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,6 +21,8 @@ dependencies = [
     "paramiko>=4",
     # QR code on the two-factor setup page (app/totp.py); pure Python.
     "segno>=1.6",
+    # The time zone database (app/display_time.py): the slim image has none of its own.
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

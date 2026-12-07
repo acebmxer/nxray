@@ -1,0 +1,69 @@
+name: Switch package inputs check
+
+# The package for a Nexus switch carries a standalone Python whose build date and checksum are
+# written in switch/build-python.py, and library versions pinned in switch/requirements.txt.
+# Dependabot cannot renew either (the libraries must be ones built for the switch's old C
+# library), so once a week this compares them with the newest releases and opens an issue when
+# the package is behind. It changes nothing by itself.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Are the package's Python and libraries the newest?
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pinned=$(sed -n 's/^PYTHON_BUILD = "\(.*\)"/\1/p' switch/build-python.py)
+          version=$(sed -n 's/^PYTHON_VERSION = "\(.*\)"/\1/p' switch/build-python.py)
+          test -n "$pinned" && test -n "$version" || { echo "::error::could not read the pinned build from switch/build-python.py"; exit 1; }
+          latest=$(gh api repos/astral-sh/python-build-standalone/releases/latest --jq .tag_name)
+          test -n "$latest" || { echo "::error::could not read the newest release"; exit 1; }
+          echo "package: Python $version, build $pinned; newest build: $latest"
+          if [ "$latest" = "$pinned" ]; then
+            echo "up to date"; exit 0
+          fi
+          title="Switch package: a newer standalone Python build is out ($latest)"
+          if [ -n "$(gh issue list --state all --search "\"$latest\" in:title" --json number --jq '.[].number')" ]; then
+            echo "an issue for $latest already exists"; exit 0
+          fi
+          gh issue create --title "$title" --body "The package for running NXray on a Nexus switch carries Python $version from python-build-standalone build $pinned (switch/build-python.py). The newest build is $latest.
+
+          To move up: read the new release's SHA256SUMS for cpython-<version>+$latest-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz, set PYTHON_VERSION, PYTHON_BUILD and PYTHON_SHA256 together, and build the package (the switch package job in CI scans it).
+
+          Opened by the Switch package inputs check workflow."
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      # The same command that renews the list (switch/build-python.py), compared with the one
+      # committed.
+      - name: Compare the library list with the newest versions the switch can load
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python switch/build-python.py --lock pyproject.toml "$RUNNER_TEMP/requirements.txt"
+          if diff -u switch/requirements.txt "$RUNNER_TEMP/requirements.txt"; then
+            echo "up to date"; exit 0
+          fi
+          title="Switch package: newer library versions are available"
+          if [ -n "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number')" ]; then
+            echo "an open issue for this already exists"; exit 0
+          fi
+          gh issue create --title "$title" --body "The libraries pinned in switch/requirements.txt (the package for running NXray on a Nexus switch) are behind the newest versions that have a wheel the switch can load.
+
+          To renew: run the command in switch/build-python.py's description and copy the result over switch/requirements.txt; the switch package job in CI builds and scans it.
+
+          Opened by the Switch package inputs check workflow."
