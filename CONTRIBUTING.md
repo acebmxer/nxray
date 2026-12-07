@@ -85,7 +85,17 @@ hostnames, addresses, usernames and port descriptions before adding a fixture.
 
 Work happens on `dev` and reaches `main` through a pull request. The changelog
 version section is part of the branch the pull request carries. The tag is
-created on `main` after the merge.
+made by the release workflow after the merge; do not create the release by hand
+on github.com.
+
+To publish a release, merge the pull request into `main`, then open **Actions >
+Publish release > Run workflow** with the `main` branch selected. It pushes
+`:X.Y.Z`, `:X.Y` and `:latest` to GHCR, builds and signs the switch package, and
+creates the GitHub release `vX.Y.Z` with the package files attached and the
+changelog section as its notes. It stops if `vX.Y.Z` already exists or the
+changelog has no section for the version. The release must be made this way
+because releases are immutable: a file cannot be added once one is published.
+The notes can still be edited on github.com afterwards.
 
 To publish a beta, open **Actions > Publish beta (dev channel) > Run
 workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
