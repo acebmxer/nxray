@@ -1,44 +1,23 @@
-name: Publish release
+name: Publish image
 
-run-name: ${{ inputs.description || 'Publish release' }}
-
-# Run by hand from the Actions tab (Actions -> Publish release -> Run workflow) with the
-# `main` branch selected, after the release's pull request is merged. It builds the image from
-# `main`, pushes it to GHCR, builds and signs the switch package, and creates the GitHub release
-# with the package files already attached:
+# Builds the image and pushes it to GHCR so a user can deploy with only
+# docker-compose.yml and nxray.env: no clone, no local build.
 #
-#   :X.Y.Z, :X.Y and :latest   the image
-#   vX.Y.Z                      the GitHub release (the tag is made at this moment)
-#
-# X.Y.Z is the version in pyproject.toml; the run stops if CHANGELOG.md has no section for it or
-# if vX.Y.Z already exists. The release is made here, not by hand on github.com, because the
-# repository's releases are immutable: once published, no file can be added, so the package has
-# to be on the release when it is created. Betas from the dev branch work the same way
-# (beta.yml).
+# Fires on a version tag (v0.2.0 -> :0.2.0, :0.2 and :latest). Betas from the
+# dev branch are published by hand with beta.yml instead.
 on:
-  workflow_dispatch:
-    inputs:
-      description:
-        description: Title shown in the Actions run list (optional)
-        required: false
-        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  # Works out the release's name once, so the image and the release agree on it.
-  prepare:
+  publish:
+    name: Build and push to GHCR
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      version: ${{ steps.name.outputs.version }}
-      minor: ${{ steps.name.outputs.minor }}
     steps:
-      - name: Only the main branch is released
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Run this workflow on the main branch (it was run on ${GITHUB_REF_NAME}); betas are published with Publish beta."
-          exit 1
-
       # The switch package is signed at the end; stop now rather than after the image is pushed.
       - name: The release signing key is set
         env:
@@ -46,35 +25,6 @@ jobs:
         run: |
           [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set (see docs/install-on-switch.md, Build the package)"; exit 1; }
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Name this release
-        id: name
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)"
-          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
-            echo "::error::pyproject.toml must hold a plain x.y.z version, found '$version'"
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-            echo "::error::v$version already exists; bump the version in pyproject.toml first"
-            exit 1
-          fi
-          if [ -z "$(awk -v v="$version" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/{f=0} f' CHANGELOG.md | tr -d '[:space:]')" ]; then
-            echo "::error::CHANGELOG.md has no section (or an empty one) for [$version]"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "minor=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build and push to GHCR
-    needs: prepare
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -95,15 +45,12 @@ jobs:
         id: meta
         with:
           images: ${{ steps.name.outputs.image }}
-          flavor: latest=false
           tags: |
-            type=raw,value=${{ needs.prepare.outputs.version }}
-            type=raw,value=${{ needs.prepare.outputs.minor }}
-            type=raw,value=latest
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
           labels: |
             org.opencontainers.image.title=NXray
             org.opencontainers.image.description=Web interface for Cisco Nexus switches, built on NX-API
-            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -118,14 +65,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The release, with the package for running NXray on a Nexus switch itself
-  # (docs/install-on-switch.md) attached in the same step: releases are immutable, so a file
-  # cannot be added once it is published. Created only after the image is pushed, so the tag
-  # never exists for a build that failed. Its notes are the changelog section for the version;
-  # the notes (not the files or the tag) can be edited on github.com afterwards.
-  release:
-    name: Build the switch package and create the release
-    needs: [prepare, build]
+  # The package for running NXray on a Nexus switch itself (docs/install-on-switch.md),
+  # attached to the release the tag was made from. Its version is the tag's.
+  package:
+    name: Build the switch package and attach it to the release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,22 +78,18 @@ jobs:
       # Signed with the release key, which the install tool checks before it installs or updates.
       - name: Build and sign the package
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
           SIGNING_KEY: ${{ secrets.NXRAY_RELEASE_SIGNING_KEY }}
         run: |
           [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set"; exit 1; }
           keyfile="$RUNNER_TEMP/release.key"
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$keyfile")
-          NXRAY_SIGNING_KEY="$keyfile" NXRAY_VERSION="$VERSION" sh switch/build-package.sh switch/out
+          NXRAY_SIGNING_KEY="$keyfile" NXRAY_VERSION="${GITHUB_REF_NAME#v}" sh switch/build-package.sh switch/out
           rm -f "$keyfile"
 
-      - name: Create the release
+      - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/{f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "v$VERSION" --latest --notes-file "$RUNNER_TEMP/notes.md" \
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
             switch/out/nxray-switch.tgz switch/out/nxray-switch.tgz.sha256 switch/out/nxray-switch.tgz.sig \
             switch/out/nxray-switch.sh switch/out/nxray-switch.sh.sig
