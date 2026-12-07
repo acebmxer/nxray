@@ -9,6 +9,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
 ### Added
 
 - **A sign-in has a longest life (#137).** A sign-in used to last as long as it was used: every
@@ -33,7 +35,9 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   `--allow-unsigned` for one you built yourself. The install steps now have you check the tool's
   signature before the first run. An install made before this updates once with its old tool
   (checksum only); that update brings the new tool. Tried with OpenSSL 1.0.2 on the switch (a
-  throwaway key, nothing installed); the first signed release has not been built yet.
+  throwaway key, nothing installed); the build of v0.4.0-beta.9 made the signatures and the
+  tool's signature checks out against the built-in key, but an install or update on the switch
+  from a signed release has not been tried.
 
 - **An NXray on the switch sees new versions and updates itself (#126).** An NXray that runs on
   the Nexus switch (Python on the switch) never learned that a newer release was out, and its
