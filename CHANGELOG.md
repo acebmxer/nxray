@@ -9,6 +9,16 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-06
+
+### Fixed
+
+- **The switch package is on the release (#145).** v0.4.0 and v0.4.1 were published without
+  `nxray-switch.tgz`, `nxray-switch.sh` and their signatures, and v0.4.1 without a container
+  image, so the install links that follow `releases/latest` and **Update now** on the switch found
+  no file. v0.4.2 carries the files and the image. Use v0.4.2 or newer; it also contains
+  everything in v0.4.0 and v0.4.1.
+
 ## [0.4.1] - 2026-12-06
 
 ### Fixed
