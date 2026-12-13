@@ -124,7 +124,7 @@ prose columns; those are a reviewer's job.
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
 | List the switch's features, or turn one on or off | `app/features.py`, `load_features` and `Feature.refusal`; the command from `NxapiClient.set_feature` |
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
-| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
+| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; its Needs attention box `app/dashboard_attention.py`, `needs_attention`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
 | Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
@@ -342,7 +342,8 @@ self-signed certificate is accepted on purpose.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `fan_speed_percent` | `(zone_speed) -> int \| None` | Fan zone speed (`"0x80"`) as a percentage | `switch.parse_environment` | v0.1.0 |
-| `health_problems` | `(dashboard: Dashboard) -> list[str]` | Plain-words list of hot sensors and failed fans or power supplies | `routes/dashboard.dashboard` | v0.1.0 |
+| `health_problem_items` | `(dashboard: Dashboard) -> list[tuple[str, str]]` | Hot sensors and failed fans or power supplies as (kind, words), the kind one of `TEMPERATURE_PROBLEM`, `FAN_PROBLEM`, `POWER_PROBLEM` | `switch.health_problems`, `dashboard_attention.needs_attention` | v0.4.3 |
+| `health_problems` | `(dashboard: Dashboard) -> list[str]` | Plain-words list of hot sensors and failed fans or power supplies (`health_problem_items` without the kinds) | tests | v0.1.0 |
 | `load_dashboard` | `(client: NxapiClient) -> Dashboard` | Everything the dashboard shows, from one request | `switch_setup.load_dashboard_status` | v0.1.0 |
 | `parse_environment` | `(body) -> Environment` | Temperatures, fans, power supplies from `show environment` | `switch.load_dashboard` | v0.1.0 |
 | `parse_port_summary` | `(body) -> PortSummary` | Ethernet port counts from `show interface brief` | `switch.load_dashboard` | v0.1.0 |
@@ -355,6 +356,7 @@ self-signed certificate is accepted on purpose.
 | `chassis_model` | `(inventory) -> str` | The chassis description and product id together, what the pages that depend on the model look for a model name in | `ngoam.loop_refused`, `flexlink.model_note`, `tunnel_encryption.model_note` | v0.3.0 |
 | `module_version` | `(module) -> str` | The NX-OS version the active module runs, from `show module` | `switch.parse_identity` | v0.3.0 |
 | `last_reset_reason` | `(reset) -> str` | The newest restart reason, from `show system reset-reason` | `switch.parse_identity` | v0.3.0 |
+| `last_reset_time` | `(reset) -> str` | When the newest restart happened by the switch's clock ("Sun Dec 6 06:16:55 2026"), from `show system reset-reason`; "" when it names none | `switch.parse_identity` | v0.4.3 |
 | `rows` | `(body, table: str, row: str) -> list[dict]` | An NX-OS table's rows as a list, one row or many | every parser | v0.1.0 |
 | `section` | `(body, key: str) -> dict` | A nested object of an NX-OS body, or `{}` | `switch.parse_environment` | v0.1.0 |
 | `text` | `(value) -> str` | A value from NX-OS JSON as stripped text; `""` for missing or null | every parser | v0.2.1 |
@@ -1191,13 +1193,14 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `bucket_seconds` | `(span: int) -> int` | How wide one chart point is: a minute at least, and at most 500 points | `system_charts`, `port_charts` | v0.1.0 |
-| `build_rows` | `(environment, resources, ports, previous_errors) -> (rows, error_totals)` | The rows one sample stores; a port's errors as the increase since the last sample | `Sampler.sample_switch` | v0.1.0 |
+| `build_rows` | `(environment, resources, ports, previous_totals) -> (rows, totals)` | The rows one sample stores; a port's errors and link resets as the increase since the last sample (`PORT_ERRORS`, `PORT_RESETS`; the totals keep link resets under `RESETS_KEY` + the port's name) | `Sampler.sample_switch` | v0.1.0 |
 | `chart_view` | `(title, lines, *, start, end, bucket, fmt, summarize=None, note="", empty=..., zero_based=True, y_max=None, anchor="") -> ChartView` | One chart's card: the SVG with a legend (now and highest unless `summarize` says otherwise), or the `empty` words when no line has a point | `system_charts`, `port_charts`, `vlan_charts`, `live.port_trail_chart`, `live.health_trail_chart` | v0.2.0 |
 | `fill_zeros` | `(points, start, end, bucket) -> list` | Every bucket of a range, 0 where there is no point | `port_charts` | v0.1.0 |
 | `last_sample_time` | `(conn, switch_id) -> float \| None` | When a switch's newest row was stored | `routes/history.history_page`, `latest_vlan_traffic` | v0.1.0 |
 | `latest_vlan_traffic` | `(conn, switch_id, *, now, max_age) -> dict[int, (in, out)]` | Each VLAN's estimated traffic in a switch's newest sample; empty when that sample is older than `max_age` | `routes/vlans._vlan_traffic` | v0.2.0 |
 | `percent_text` | `(value: float) -> str` | An axis value in percent, at most one decimal: `45.56` -> `45.6%` | the charts | v0.2.0 |
 | `port_charts` | `(conn, switch_id, port, key, now) -> list[ChartView]` | One port's traffic and errors charts for a range | `routes/ports._render_port` | v0.1.0 |
+| `recent_totals` | `(conn, switch_id, metric, *, since, now) -> dict[str, float]` | Each item's rows of a count (errors, link resets) added up over a time, items with none left out | `dashboard_attention.needs_attention` | v0.4.3 |
 | `purge` | `(conn, now, keep_days=30) -> int` | Deletes every switch's rows older than the retention; how many went | `start_sampler` | v0.1.0 |
 | `rate_text` | `(value: float) -> str` | An axis rate: `500000000` -> `500 Mb/s` | the charts | v0.2.0 |
 | `range_key` | `(value) -> str` | A valid `?range=` name; the default for anything else | `routes/history`, `routes/ports` | v0.1.0 |
@@ -1214,8 +1217,8 @@ list shown in the top bar. Held in `app.state.live_cache`.
 
 `Sampler` (class) samples every switch in turn: `sample_once(now=None)` reads
 each one and returns what failed in words (None when all went well), and
-`sample_switch(switch_id, now=None)` reads one. It keeps each switch's error
-totals, its previous port reading and `alerts.AlertMonitor` apart: each port's
+`sample_switch(switch_id, now=None)` reads one. It keeps each switch's error and
+link-reset totals, its previous port reading and `alerts.AlertMonitor` apart: each port's
 stored In and Out are what its byte counters moved since the previous sample
 (`measure_rates`), the switch's 30-second average only when there is no
 usable previous sample.
@@ -2247,6 +2250,18 @@ and keeps the committed copy when the IEEE cannot be reached.
 | `shown_sensor` | `(sensors) -> TempSensor \| None` | The sensor the temperature tile shows: one at or above a limit (major first), otherwise the hottest | `health_tiles` | v0.4.3 |
 
 `HealthTile` (class) is one tile: `key`, `label`, `value`, `detail`, `level` (ok, warn, crit, unknown), `svg`, `summary` (the window's lowest and highest, on hover).
+
+## `app/dashboard_attention.py` — the Dashboard's Needs attention box
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
+| `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
+| `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
+| `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
+
+`Attention` (class) is one line: `words`, `href` (where to look into it), `link_text`.
 
 ## `app/dashboard_traffic.py` — the Dashboard's traffic cards
 

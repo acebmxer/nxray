@@ -7,8 +7,10 @@ port is read through the live cache for the strip of ports (a reading the
 refresh took a moment ago is used as it is); the traffic cards are drawn from
 that reading's trail and the stored minutes, and the list of port-channels is
 asked for at most once a minute, so a port-channel's card is there from the
-start. The page then refreshes by itself (``/live/dashboard``), even for a
-browser set to Off, so the cards move.
+start. The Needs attention box gathers the switch's own alarms, an abnormal
+last restart and the ports whose errors rose or whose link went up and down in
+the last hour (``app/dashboard_attention.py``). The page then refreshes by
+itself (``/live/dashboard``), even for a browser set to Off, so the cards move.
 """
 
 from __future__ import annotations
@@ -18,11 +20,13 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.dashboard_attention import Attention, needs_attention
 from app.dashboard_tiles import HealthTile, health_tiles
 from app.dashboard_traffic import SCALES, traffic_scale
 from app.db import open_db
 from app.dependencies import login_required, stored_switch, templates
 from app.live import HEALTH, health_trail_chart, stored_health
+from app.port_labels import get_labels
 from app.routes.live import (
     STRIP_MODES,
     dashboard_ports,
@@ -34,7 +38,7 @@ from app.routes.live import (
     strip_mode,
 )
 from app.routes.ports import ports_link
-from app.switch import Dashboard, health_problems
+from app.switch import Dashboard
 from app.switch_connection import set_switch_identity
 from app.switch_setup import ConnectionStatus, load_dashboard_status
 
@@ -70,6 +74,7 @@ def dashboard(
     )
     cards = []
     tiles: list[HealthTile] = []
+    attention: list[Attention] = []
     ports_face = None
     ports_problem = ""
     color = strip_mode(color)
@@ -101,6 +106,14 @@ def dashboard(
                 now=now,
                 floor=request.app.state.settings.live_min_interval,
             )
+            attention = needs_attention(
+                conn,
+                connection.id,
+                data,
+                ports.value.ports if ports.value else [],
+                get_labels(conn, connection.id),
+                now=now,
+            )
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -109,7 +122,8 @@ def dashboard(
             "connection": connection,
             "status": status,
             "data": data,
-            "problems": health_problems(data) if data else [],
+            "attention": attention,
+            "history_on": request.app.state.settings.history_interval > 0,
             "live_page": HEALTH,
             "live_url": "/live/dashboard" + dashboard_query(color, scale),
             "live_default": "live",

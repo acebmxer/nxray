@@ -18,15 +18,15 @@
   {% endfor %}
 </div>
 {% endif %}
-{% if problems %}
+{% if attention %}
 <div class="alert alert-error" role="alert">
   <strong>Needs attention</strong>
   <ul class="problems">
-    {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+    {% for line in attention %}<li>{{ line.words }} <a href="{{ line.href }}">{{ line.link_text }}</a></li>{% endfor %}
   </ul>
 </div>
 {% else %}
-<p class="note health-status">{{ status.message }} Temperatures, fans and power supplies are all OK.</p>
+<p class="note health-status">{{ status.message }} Temperatures, fans and power supplies are all OK. The last restart was a normal one.{% if history_on %} No port had new errors or went up and down in the last hour.{% endif %}</p>
 {% endif %}
 {% endif %}
 {% include "_traffic_cards.html" %}
@@ -91,7 +91,7 @@
     </dl>
   </section>
 
-  <section class="card card-wide">
+  <section class="card card-wide" id="power">
     <h2 class="card-title">Power</h2>
     <table class="table">
       <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>
@@ -117,7 +117,7 @@
   </section>
 </div>
 
-<section class="card">
+<section class="card" id="temperatures">
   <h2 class="card-title">Temperatures</h2>
   <table class="table">
     <thead><tr><th>Sensor</th><th>Now</th><th>Minor limit</th><th>Major limit</th><th>Status</th></tr></thead>
@@ -140,7 +140,7 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card" id="fans">
   <h2 class="card-title">Fans</h2>
   <p class="lead">Fan speed: {% if env.fan_speed_percent is not none %}{{ env.fan_speed_percent }}%{% else %}unknown{% endif %}</p>
   <table class="table">

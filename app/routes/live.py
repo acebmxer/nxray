@@ -13,6 +13,7 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.dashboard_attention import needs_attention
 from app.dashboard_tiles import health_tiles
 from app.dashboard_traffic import SCALES, TrafficCard, traffic_cards, traffic_scale
 from app.db import open_db
@@ -48,7 +49,6 @@ from app.preferences import ui_preferences
 from app.routes.neighbors import QUERY_MAX
 from app.routes.ports import FILTERS, ports_link, ports_summary
 from app.sflow import vlan_cards
-from app.switch import health_problems
 from app.switch_choice import selected_switch_id
 from app.switch_connection import SwitchConnection
 from app.switch_setup import load_dashboard_status, read_switch
@@ -190,8 +190,8 @@ def live_dashboard(
     color: str = "state",
     scale: str = "",
 ) -> Response:
-    """The dashboard's figures and health tiles, its strip of ports (coloured by
-    ``color``) and its traffic cards (on the scale named ``scale``). The
+    """The dashboard's figures, health tiles and Needs attention box, its strip
+    of ports (coloured by ``color``) and its traffic cards (on the scale named ``scale``). The
     Dashboard refreshes by itself even for a browser set to Off, for its
     traffic cards; the slower dashboard reading is then taken at most every
     ``HISTORY_HEALTH_SECONDS``."""
@@ -214,6 +214,18 @@ def live_dashboard(
             if data is not None
             else []
         )
+        attention = (
+            needs_attention(
+                conn,
+                connection.id,
+                data,
+                ports.value.ports if ports.value else [],
+                get_labels(conn, connection.id),
+                now=now,
+            )
+            if data is not None
+            else []
+        )
     return no_cache(
         templates.TemplateResponse(
             request,
@@ -221,7 +233,8 @@ def live_dashboard(
             {
                 "status": status,
                 "data": data,
-                "problems": health_problems(data) if data else [],
+                "attention": attention,
+                "history_on": request.app.state.settings.history_interval > 0,
                 "live_at": int(max(answer.read_at, ports.read_at)),
                 "live_problem": live_problem_message(answer) or live_problem_message(ports),
                 "trail_chart": health_trail_chart(

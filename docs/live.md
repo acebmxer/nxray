@@ -131,8 +131,17 @@ when its figure needs a look: CPU or memory at 70% or 90% (the marks of the
 meters in the CPU and memory card), a power supply that is not OK, a sensor at
 or above its minor or major limit, or fewer ports up than earlier in the 10
 minutes. The temperature tile shows the hottest sensor, or a sensor at or above
-its limit when there is one. Under the tiles, the **Needs attention** box lists
-any hot sensor, failed fan or power supply.
+its limit when there is one. Under the tiles, the **Needs attention** box
+gathers everything worth a look, each line with a link to where it can be looked
+into: a hot sensor, failed fan or power supply (linked to its card further down);
+a last restart that was not a normal one, such as a kernel panic, with when it
+happened by the switch's clock (linked to the switch's log; a reload, a software
+install or upgrade, or the power being switched off and on count as normal);
+ports whose errors or discards rose in the last hour; and ports whose link was
+reset three times or more in the last hour, that is going up and down (each
+linked to the port's page). The ports' part comes from the stored samples
+(`NXRAY_HISTORY_INTERVAL`), so with history off no port is listed. When nothing
+needs a look, the box is replaced by one grey line saying so.
 
 Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in

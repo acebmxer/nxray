@@ -11,6 +11,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **One Needs attention box on the Dashboard (#151).** Besides hot sensors and failed fans or
+  power supplies, it now lists a last restart that was not a normal one (for example a kernel
+  panic), with when it happened by the switch's clock; ports whose errors, discards or CRC errors
+  rose in the last hour; and ports whose link went up and down three times or more in the last
+  hour. Each line links to where it can be looked into: the card further down, the switch's log
+  or the port's page. A reload, a software install or upgrade, or the power being switched off and
+  on count as a normal restart. History now also stores each port's link resets, one count a
+  minute, for this. With history off, no port is listed.
 - **Dashboard traffic cards can be compared (#150).** Buttons above the cards pick the scale:
   **Share of link speed** (the default; every card on one scale in %, with the link's speed and
   the share now beside In and Out), **Same scale for all** (one scale in bits per second), or
