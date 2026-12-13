@@ -786,6 +786,29 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .spark-crit { --series: var(--crit); }
 .health-status { margin: 0 0 14px; }
 
+/* The Dashboard's headroom bars (app/dashboard_headroom.py, _headroom.html):
+   each reading against its limits or capacity, so the room left shows at a
+   glance. Calm while all is well; amber or red past a limit. */
+.headroom { display: grid; gap: 8px; margin: 4px 0 8px; }
+.headroom-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(10rem, 2fr) 8.5rem minmax(16rem, 1fr) 7rem;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.headroom-name { color: var(--text-2); }
+.headroom-bar { display: block; overflow: visible; }
+.headroom-track { fill: var(--line-soft); }
+.headroom-fill { fill: var(--accent); }
+.headroom-warn .headroom-fill { fill: var(--warn); }
+.headroom-crit .headroom-fill { fill: var(--crit); }
+.headroom-mark-warn { fill: var(--warn); }
+.headroom-mark-crit { fill: var(--crit); }
+.headroom-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.headroom-room { color: var(--text-3); font-size: 12px; }
+.headroom-state { justify-self: start; }
+
 .legend {
   list-style: none;
   display: flex;

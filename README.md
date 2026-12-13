@@ -239,9 +239,10 @@ along the way that no stage below covers is added to the stage it fits best.
 3. **Dashboard**: health tiles at the top (CPU, memory, power draw, temperature,
    ports up) with 10-minute trend lines that turn amber or red when a figure
    needs a look; one Needs attention box for alarms, an abnormal last restart,
-   ports with new errors and links going up and down; hostname, model, NX-OS
-   version, uptime, temperatures against their limits, fans, power supplies
-   and power draw, CPU and memory, a strip of every port on the front panel
+   ports with new errors and links going up and down; uptime and last restart,
+   each temperature as a bar against its limits, each power supply and the
+   total as a bar against capacity (every figure kept under "All figures"),
+   fans, CPU and memory, a strip of every port on the front panel
    coloured by link state or load, and live In and Out cards for the busiest
    ports and port-channels over the last 40 minutes. *(built)*
 4. **Ports page**: every port's state, speed, VLAN, description, transceiver,

@@ -146,6 +146,14 @@
     timer = setTimeout(tick, wait);
   }
 
+  // Which <details> inside ``old`` are open carries over to the same ones,
+  // by place, inside ``fresh``.
+  function keepOpen(old, fresh) {
+    var open = [];
+    old.querySelectorAll("details").forEach(function (d) { open.push(d.open); });
+    fresh.querySelectorAll("details").forEach(function (d, i) { if (i < open.length) d.open = open[i]; });
+  }
+
   // A whole page: the new <main> replaces the old one. Which <details> are
   // open, and how far each wide table is scrolled, are carried over.
   function applyWhole(html) {
@@ -153,12 +161,10 @@
     var fresh = parsed.querySelector("main");
     var old = document.querySelector("main");
     if (!fresh || !old) return;
-    var open = [];
-    old.querySelectorAll("details").forEach(function (d) { open.push(d.open); });
     var scrolls = [];
     old.querySelectorAll(".card-flush, .table-wrap").forEach(function (e) { scrolls.push(e.scrollLeft); });
     var imported = document.importNode(fresh, true);
-    imported.querySelectorAll("details").forEach(function (d, i) { if (i < open.length) d.open = open[i]; });
+    keepOpen(old, imported);
     old.replaceWith(imported);
     imported.querySelectorAll(".card-flush, .table-wrap").forEach(function (e, i) {
       if (i < scrolls.length) e.scrollLeft = scrolls[i];
@@ -170,12 +176,16 @@
     if (whole) return applyWhole(html);
     var parsed = new DOMParser().parseFromString(html, "text/html");
     var fresh = parsed.querySelectorAll("[data-live-region]");
-    // Each region the answer carries replaces the one of that name; a region
-    // the answer leaves out is left as it is.
+    // Each region the answer carries replaces the one of that name, keeping
+    // which of its <details> are open; a region the answer leaves out is left
+    // as it is.
     for (var i = 0; i < fresh.length; i++) {
       var name = fresh[i].getAttribute("data-live-region");
       var old = document.querySelector('[data-live-region="' + name + '"]');
-      if (old) old.replaceWith(document.importNode(fresh[i], true));
+      if (!old) continue;
+      var imported = document.importNode(fresh[i], true);
+      keepOpen(old, imported);
+      old.replaceWith(imported);
     }
   }
 

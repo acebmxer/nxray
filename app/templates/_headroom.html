@@ -1,0 +1,21 @@
+{#- The Dashboard's headroom bars (app/dashboard_headroom.py): a name, the
+    reading as a filled share of the bar with its limits drawn across it, the
+    figure, how much room is left and the state. Drawn as SVG with positions in
+    attributes: the Content-Security-Policy allows no inline style. -#}
+{% macro headroom(bars) %}
+<div class="headroom">
+  {% for bar in bars %}
+  <div class="headroom-row" title="{{ bar.title }}">
+    <span class="headroom-name">{{ bar.name }}</span>
+    <svg class="headroom-bar headroom-{{ bar.level }}" width="100%" height="12" role="img" aria-label="{{ bar.title }}" xmlns="http://www.w3.org/2000/svg">
+      <rect class="headroom-track" x="0" y="2" width="100%" height="8" rx="2"></rect>
+      {% if bar.fill %}<rect class="headroom-fill" x="0" y="2" width="{{ bar.fill }}%" height="8" rx="2"></rect>{% endif %}
+      {% for mark in bar.marks %}<rect class="headroom-mark headroom-mark-{{ mark.level }}" x="{{ mark.at }}%" y="0" width="2" height="12"><title>{{ mark.label }}</title></rect>{% endfor %}
+    </svg>
+    <span class="headroom-value">{{ bar.value }}</span>
+    <span class="headroom-room">{{ bar.room }}</span>
+    <span class="headroom-state">{% if bar.status %}<span class="badge badge-{{ bar.level }}">{{ bar.status }}</span>{% endif %}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}

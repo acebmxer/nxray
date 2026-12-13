@@ -1,6 +1,7 @@
 {#- The dashboard's figures: drawn with the page and again, alone, by /live/dashboard. -#}
 {% from "_chart.html" import chart %}
 {% from "_ports_live.html" import face_legend %}
+{% from "_headroom.html" import headroom %}
 <div data-live-region="health" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
 {% if live_problem %}
 <p class="alert alert-error" role="alert">{{ live_problem }}</p>
@@ -63,10 +64,8 @@
 <div class="grid">
   <section class="card">
     <h2 class="card-title">Switch</h2>
+    {#- The name, model and NX-OS version are in the top bar of every page. -#}
     <dl class="facts">
-      <dt>Hostname</dt><dd>{{ data.system.hostname }}</dd>
-      <dt>Model</dt><dd>{{ data.system.model }}</dd>
-      <dt>NX-OS</dt><dd>{{ data.system.nxos_version }}</dd>
       <dt>Up for</dt><dd>{{ data.system.uptime }}</dd>
       {% if data.system.last_reset_reason %}
       <dt>Last restart</dt><dd>{{ data.system.last_reset_reason }}</dd>
@@ -93,50 +92,72 @@
 
   <section class="card card-wide" id="power">
     <h2 class="card-title">Power</h2>
-    <table class="table">
-      <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>
-      <tbody>
-        {% for psu in env.power_supplies %}
-        <tr>
-          <td>{{ psu.number }}</td>
-          <td>{{ psu.model }}</td>
-          <td>{% if psu.input_w is not none %}{{ psu.input_w }} W{% endif %}</td>
-          <td>{% if psu.output_w is not none %}{{ psu.output_w }} W{% endif %}</td>
-          <td>{% if psu.capacity_w is not none %}{{ psu.capacity_w }} W{% endif %}</td>
-          <td><span class="badge {{ 'badge-ok' if psu.ok else 'badge-crit' }}">{{ "OK" if psu.ok else (psu.status or "Unknown") }}</span></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6">The switch reported no power supplies.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <dl class="facts facts-after">
-      <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W{% else %}unknown{% endif %}</dd>
-      <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
-    </dl>
+    {% set bars = power_bars(env) %}
+    {% if bars %}
+    {{ headroom(bars) }}
+    <p class="note">Each bar is the power a supply gives the switch against what it can give{% if env.total_capacity_w is not none %}; All supplies is set against {{ env.total_capacity_w }} W, what the switch can count on in its {{ env.redundancy_mode or "current" }} mode{% endif %}. Hover over a bar for its figures.</p>
+    {% else %}
+    <p>The switch reported no power supplies.</p>
+    {% endif %}
+    {% if env.power_supplies %}
+    <details class="settings-group">
+      <summary>All figures</summary>
+      <table class="table">
+        <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for psu in env.power_supplies %}
+          <tr>
+            <td>{{ psu.number }}</td>
+            <td>{{ psu.model }}</td>
+            <td>{% if psu.input_w is not none %}{{ psu.input_w }} W{% endif %}</td>
+            <td>{% if psu.output_w is not none %}{{ psu.output_w }} W{% endif %}</td>
+            <td>{% if psu.capacity_w is not none %}{{ psu.capacity_w }} W{% endif %}</td>
+            <td><span class="badge {{ 'badge-ok' if psu.ok else 'badge-crit' }}">{{ "OK" if psu.ok else (psu.status or "Unknown") }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <dl class="facts facts-after">
+        <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W from the mains{% else %}unknown{% endif %}</dd>
+        <dt>Total output</dt><dd>{% if env.total_output_w is not none %}{{ env.total_output_w }} W{% else %}unknown{% endif %}</dd>
+        <dt>Usable capacity</dt><dd>{% if env.total_capacity_w is not none %}{{ env.total_capacity_w }} W{% else %}unknown{% endif %}</dd>
+        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
+      </dl>
+    </details>
+    {% endif %}
   </section>
 </div>
 
 <section class="card" id="temperatures">
   <h2 class="card-title">Temperatures</h2>
-  <table class="table">
-    <thead><tr><th>Sensor</th><th>Now</th><th>Minor limit</th><th>Major limit</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for sensor in env.temperatures %}
-      <tr>
-        <td>{{ sensor.name }}</td>
-        <td>{% if sensor.current_c is not none %}{{ sensor.current_c }}°C{% else %}unknown{% endif %}</td>
-        <td>{% if sensor.minor_c is not none %}{{ sensor.minor_c }}°C{% endif %}</td>
-        <td>{% if sensor.major_c is not none %}{{ sensor.major_c }}°C{% endif %}</td>
-        <td><span class="badge badge-{{ sensor.level }}">{{ {"ok": "OK", "warn": "Above minor", "crit": "Above major"}.get(sensor.level, "Unknown") }}</span></td>
-      </tr>
-      {% else %}
-      <tr><td colspan="5">The switch reported no temperature sensors.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% set bars = temperature_bars(env) %}
+  {% if bars %}
+  {{ headroom(bars) }}
+  <p class="note">Each bar runs from 0°C; the amber line is the sensor's minor limit and the red line its major limit. Hover over a bar for its figures.</p>
+  {% else %}
+  <p>The switch reported no temperature sensors.</p>
+  {% endif %}
   {% if env.fans|selectattr("direction", "equalto", "back-to-front")|list %}
   <p class="note">Intake and Exhaust are the switch's own names for where two sensors sit in the chassis. This switch's fans blow back-to-front (see Fans below): air goes in at the power supplies and out at the ports, so Exhaust can read a degree or two below Intake. That is not a fault.</p>
+  {% endif %}
+  {% if env.temperatures %}
+  <details class="settings-group">
+    <summary>All figures</summary>
+    <table class="table">
+      <thead><tr><th>Sensor</th><th>Now</th><th>Minor limit</th><th>Major limit</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for sensor in env.temperatures %}
+        <tr>
+          <td>{{ sensor.name }}</td>
+          <td>{% if sensor.current_c is not none %}{{ sensor.current_c }}°C{% else %}unknown{% endif %}</td>
+          <td>{% if sensor.minor_c is not none %}{{ sensor.minor_c }}°C{% endif %}</td>
+          <td>{% if sensor.major_c is not none %}{{ sensor.major_c }}°C{% endif %}</td>
+          <td><span class="badge badge-{{ sensor.level }}">{{ {"ok": "OK", "warn": "Above minor", "crit": "Above major"}.get(sensor.level, "Unknown") }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
   {% endif %}
 </section>
 

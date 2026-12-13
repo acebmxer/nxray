@@ -11,6 +11,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Temperatures and power as headroom bars on the Dashboard (#152).** Each temperature sensor is
+  a bar from 0°C with its minor and major limits drawn across it and how many degrees are left
+  below the next limit. Each power supply is a bar of its output against its capacity, followed by
+  **All supplies** against what the switch can count on in its power mode, with the watts to
+  spare. Hovering over a bar gives its figures, and **All figures** under each card opens the full
+  table as before; an open **All figures** stays open while the Dashboard refreshes. The Switch
+  card now shows only the uptime and the last restart: the name, model and NX-OS version were the
+  same as in the top bar.
 - **One Needs attention box on the Dashboard (#151).** Besides hot sensors and failed fans or
   power supplies, it now lists a last restart that was not a normal one (for example a kernel
   panic), with when it happened by the switch's clock; ports whose errors, discards or CRC errors

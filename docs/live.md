@@ -143,6 +143,16 @@ linked to the port's page). The ports' part comes from the stored samples
 (`NXRAY_HISTORY_INTERVAL`), so with history off no port is listed. When nothing
 needs a look, the box is replaced by one grey line saying so.
 
+Further down, the **Temperatures** card draws each sensor as a bar from 0°C
+with its minor limit (amber line) and major limit (red line) across it, and
+says how many degrees are left below the next limit. The **Power** card draws
+each supply's output against its capacity, then **All supplies** against what
+the switch can count on in its power mode (in a redundant mode, one supply's
+worth), with the watts to spare. Hover over a bar for its figures; **All
+figures** under each card opens the full table. The **Switch** card keeps the
+uptime and the last restart: the switch's name, model and NX-OS version are in
+the top bar of every page.
+
 Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in
 TrueNAS. The busiest is drawn large, over two columns and two rows, with the

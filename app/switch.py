@@ -191,7 +191,11 @@ class Environment:
     fan_speed_percent: int | None
     power_supplies: list[PowerSupply]
     redundancy_mode: str
-    total_draw_w: int | None
+    total_draw_w: int | None  # drawn from the mains by every supply together
+    # What every supply gives the switch together, and what the switch can
+    # count on in its power mode (one supply's worth when redundant).
+    total_output_w: int | None = None
+    total_capacity_w: int | None = None
 
 
 @dataclass(frozen=True)
@@ -387,6 +391,8 @@ def parse_environment(body: dict[str, Any]) -> Environment:
         power_supplies=supplies,
         redundancy_mode=str(summary.get("ps_oper_mode", "")),
         total_draw_w=to_int(summary.get("tot_pow_input_actual_draw")),
+        total_output_w=to_int(summary.get("tot_pow_out_actual_draw")),
+        total_capacity_w=to_int(summary.get("tot_pow_capacity")),
     )
 
 

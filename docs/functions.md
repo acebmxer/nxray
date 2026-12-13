@@ -124,7 +124,7 @@ prose columns; those are a reviewer's job.
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
 | List the switch's features, or turn one on or off | `app/features.py`, `load_features` and `Feature.refusal`; the command from `NxapiClient.set_feature` |
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
-| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; its Needs attention box `app/dashboard_attention.py`, `needs_attention`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
+| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; its Needs attention box `app/dashboard_attention.py`, `needs_attention`; its temperature and power headroom bars `app/dashboard_headroom.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
 | Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
@@ -345,7 +345,7 @@ self-signed certificate is accepted on purpose.
 | `health_problem_items` | `(dashboard: Dashboard) -> list[tuple[str, str]]` | Hot sensors and failed fans or power supplies as (kind, words), the kind one of `TEMPERATURE_PROBLEM`, `FAN_PROBLEM`, `POWER_PROBLEM` | `switch.health_problems`, `dashboard_attention.needs_attention` | v0.4.3 |
 | `health_problems` | `(dashboard: Dashboard) -> list[str]` | Plain-words list of hot sensors and failed fans or power supplies (`health_problem_items` without the kinds) | tests | v0.1.0 |
 | `load_dashboard` | `(client: NxapiClient) -> Dashboard` | Everything the dashboard shows, from one request | `switch_setup.load_dashboard_status` | v0.1.0 |
-| `parse_environment` | `(body) -> Environment` | Temperatures, fans, power supplies from `show environment` | `switch.load_dashboard` | v0.1.0 |
+| `parse_environment` | `(body) -> Environment` | Temperatures, fans, power supplies from `show environment`, with the total drawn, the total output and the usable capacity in the power mode | `switch.load_dashboard` | v0.1.0 |
 | `parse_port_summary` | `(body) -> PortSummary` | Ethernet port counts from `show interface brief` | `switch.load_dashboard` | v0.1.0 |
 | `parse_resources` | `(body) -> Resources` | CPU and memory use from `show system resources` | `switch.load_dashboard` | v0.1.0 |
 | `parse_version` | `(body) -> SystemInfo` | Hostname, model, NX-OS version, uptime from `show version` | `switch_setup`, `switch_repair` | v0.1.0 |
@@ -2250,6 +2250,18 @@ and keeps the committed copy when the IEEE cannot be reached.
 | `shown_sensor` | `(sensors) -> TempSensor \| None` | The sensor the temperature tile shows: one at or above a limit (major first), otherwise the hottest | `health_tiles` | v0.4.3 |
 
 `HealthTile` (class) is one tile: `key`, `label`, `value`, `detail`, `level` (ok, warn, crit, unknown), `svg`, `summary` (the window's lowest and highest, on hover).
+
+## `app/dashboard_headroom.py` — the Dashboard's headroom bars
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `power_bars` | `(environment) -> list[HeadroomBar]` | A bar for each power supply, then All supplies when the switch gave the totals; none without a supply | `_dashboard_live.html` (template global) | v0.4.3 |
+| `supply_bar` | `(supply) -> HeadroomBar` | What a supply gives the switch against its capacity, the watts to spare, red with the switch's own word when it is not OK | `power_bars` | v0.4.3 |
+| `temperature_bar` | `(sensor) -> HeadroomBar` | A sensor's reading on a bar from 0°C to past its major limit, its minor and major limits drawn across it, and how far it is below (or over) the next limit | `temperature_bars` | v0.4.3 |
+| `temperature_bars` | `(environment) -> list[HeadroomBar]` | A bar for each temperature sensor | `_dashboard_live.html` (template global) | v0.4.3 |
+| `total_power_bar` | `(environment) -> HeadroomBar \| None` | Every supply's output together against what the switch can count on in its power mode (`Environment.total_capacity_w`); None when the switch gave neither | `power_bars` | v0.4.3 |
+
+`HeadroomBar` (class) is one bar: `name`, `value`, `fill` (percent of the bar), `level` (ok, warn, crit, unknown), `status` (the badge's word, "" for none), `room` (what is left, in words), `title` (every figure, on hover), `marks` (`Mark`: `at`, `level`, `label`, a limit drawn across the bar). Drawn by `_headroom.html`.
 
 ## `app/dashboard_attention.py` — the Dashboard's Needs attention box
 
