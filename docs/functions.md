@@ -50,7 +50,7 @@ prose columns; those are a reviewer's job.
 | Read or change a port's speed, MTU, FEC, flow control, storm control, layer, or split it | `app/port_settings.py` (`plan_port_settings`, `plan_breakout`); commands from `NxapiClient.configure_port_settings`, `breakout_port`, `join_port` |
 | Type configuration lines NX-API refuses (they contain `;`) | `app/switch_ssh.py`, `run_config` |
 | Give NXray's account the port-changes role | `app/port_changes.py`, `enable_port_changes` |
-| Draw the front panel, or colour a port by state, speed, VLAN, port-channel, traffic or errors | `app/face.py`, `draw_face` |
+| Draw the front panel, or colour a port by state, speed, VLAN, port-channel, traffic or errors | `app/face.py`, `draw_face` (the Dashboard's compact strip: `routes/live.dashboard_ports`) |
 | Refresh figures on a page by themselves, or share one switch reading between browsers | `app/live.py`, `LiveCache.get`; the answers are in `app/routes/live.py`; `app/static/live.js` is the browser side ([Live figures](live.md)) |
 | Know a browser's theme (system, light, dark) or menu width | `app/preferences.py`, `ui_preferences` (a template global) |
 | Fold the menu's groups shut and open, and remember which are shut in the browser | `app/static/nav.js` (the headings and `nav-group-here` are in `base.html`) |
@@ -124,7 +124,7 @@ prose columns; those are a reviewer's job.
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
 | List the switch's features, or turn one on or off | `app/features.py`, `load_features` and `Feature.refusal`; the command from `NxapiClient.set_feature` |
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
-| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below) |
+| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; its Needs attention box `app/dashboard_attention.py`, `needs_attention`; its temperature and power headroom bars `app/dashboard_headroom.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
 | Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
@@ -342,9 +342,10 @@ self-signed certificate is accepted on purpose.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `fan_speed_percent` | `(zone_speed) -> int \| None` | Fan zone speed (`"0x80"`) as a percentage | `switch.parse_environment` | v0.1.0 |
-| `health_problems` | `(dashboard: Dashboard) -> list[str]` | Plain-words list of hot sensors and failed fans or power supplies | `routes/dashboard.dashboard` | v0.1.0 |
+| `health_problem_items` | `(dashboard: Dashboard) -> list[tuple[str, str]]` | Hot sensors and failed fans or power supplies as (kind, words), the kind one of `TEMPERATURE_PROBLEM`, `FAN_PROBLEM`, `POWER_PROBLEM` | `switch.health_problems`, `dashboard_attention.needs_attention` | v0.4.3 |
+| `health_problems` | `(dashboard: Dashboard) -> list[str]` | Plain-words list of hot sensors and failed fans or power supplies (`health_problem_items` without the kinds) | tests | v0.1.0 |
 | `load_dashboard` | `(client: NxapiClient) -> Dashboard` | Everything the dashboard shows, from one request | `switch_setup.load_dashboard_status` | v0.1.0 |
-| `parse_environment` | `(body) -> Environment` | Temperatures, fans, power supplies from `show environment` | `switch.load_dashboard` | v0.1.0 |
+| `parse_environment` | `(body) -> Environment` | Temperatures, fans, power supplies from `show environment`, with the total drawn, the total output and the usable capacity in the power mode | `switch.load_dashboard` | v0.1.0 |
 | `parse_port_summary` | `(body) -> PortSummary` | Ethernet port counts from `show interface brief` | `switch.load_dashboard` | v0.1.0 |
 | `parse_resources` | `(body) -> Resources` | CPU and memory use from `show system resources` | `switch.load_dashboard` | v0.1.0 |
 | `parse_version` | `(body) -> SystemInfo` | Hostname, model, NX-OS version, uptime from `show version` | `switch_setup`, `switch_repair` | v0.1.0 |
@@ -355,6 +356,7 @@ self-signed certificate is accepted on purpose.
 | `chassis_model` | `(inventory) -> str` | The chassis description and product id together, what the pages that depend on the model look for a model name in | `ngoam.loop_refused`, `flexlink.model_note`, `tunnel_encryption.model_note` | v0.3.0 |
 | `module_version` | `(module) -> str` | The NX-OS version the active module runs, from `show module` | `switch.parse_identity` | v0.3.0 |
 | `last_reset_reason` | `(reset) -> str` | The newest restart reason, from `show system reset-reason` | `switch.parse_identity` | v0.3.0 |
+| `last_reset_time` | `(reset) -> str` | When the newest restart happened by the switch's clock ("Sun Dec 6 06:16:55 2026"), from `show system reset-reason`; "" when it names none | `switch.parse_identity` | v0.4.3 |
 | `rows` | `(body, table: str, row: str) -> list[dict]` | An NX-OS table's rows as a list, one row or many | every parser | v0.1.0 |
 | `section` | `(body, key: str) -> dict` | A nested object of an NX-OS body, or `{}` | `switch.parse_environment` | v0.1.0 |
 | `text` | `(value) -> str` | A value from NX-OS JSON as stripped text; `""` for missing or null | every parser | v0.2.1 |
@@ -397,7 +399,7 @@ none reads or changes "the" switch by default.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `delete_connection` | `(conn, switch_id) -> bool` | Forgets a switch: its login, history, port labels, config backups and open problems; the switch account stays | `routes/switch_page.switch_forget` | v0.1.0 |
+| `delete_connection` | `(conn, switch_id) -> bool` | Forgets a switch: its login, history, port labels, config backups, open problems, account links, sFlow traffic and dismissed Dashboard problems; the switch account stays | `routes/switch_page.switch_forget` | v0.1.0 |
 | `find_by_address` | `(conn, host, port) -> int \| None` | The id of the switch stored at that address and NX-API port (host in any case) | `save_connection`, `routes/switch_page` (setup, address, repair) | v0.1.0 |
 | `get_connection` | `(conn, switch_id) -> SwitchConnection \| None` | One stored switch without its password; None for no such switch (or `None`) | Switch page, dashboard | v0.1.0 |
 | `list_connections` | `(conn) -> list[SwitchConnection]` | Every stored switch, in the order they were added | `history.Sampler`, the switch picker, Switch page | v0.1.0 |
@@ -480,7 +482,7 @@ expected to take only while the nve feature is on.
 | `read_switch` | `(target, reader, transport=None) -> tuple[ConnectionStatus, T \| None]` | Runs `reader(client)` with NXray's account; result or the failure message | `load_dashboard_status`, `routes/ports` | v0.1.0 |
 | `generate_password` | `() -> str` | 32 random letters and digits that pass NX-OS's strength check | `switch_setup.run_setup`, `switch_repair.run_repair` | v0.1.0 |
 | `run_setup` | `(*, host, port, admin_user, admin_password, account_name, store, transport=None) -> SetupResult` | Creates the account, checks it signs in, stores it, saves the config; undoes the account if a later step fails | `routes/switch_page.switch_setup` | v0.1.0 |
-| `scrub_secrets` | `(text, *secrets_to_hide) -> str` | The text with every secret given replaced by `***`, for a page or a log | `run_setup`, `connection_error`, `switch_accounts.run_as_admin`, `switch_repair`, `port_changes`, `protocols`, `routes/protocols`, `routes/config_page` | v0.2.0 |
+| `redact_secrets` | `(text, *secrets_to_hide) -> str` | The text with every secret given replaced by `***`, for a page or a log | `run_setup`, `connection_error`, `switch_accounts.run_as_admin`, `switch_repair`, `port_changes`, `protocols`, `routes/protocols`, `routes/config_page` | v0.2.0 |
 | `verify_account` | `(host, port, name, password, transport) -> None` | Signs in with a login NXray just set, retrying briefly; raises the `NxapiError` if it never works | `run_setup`, `switch_repair.run_repair` | v0.1.0 |
 
 `SetupError` carries the message the page shows. The admin login lives only
@@ -654,7 +656,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `account_2fa_off` | `(request, username, csrf, current_password) -> Response` | `POST /account/2fa/off`: turns your own two-factor off, needs your password | router | v0.1.0 |
 | `account_2fa_setup` | `(request, username, csrf) -> Response` | `POST /account/2fa/setup`: a new key and its QR code; nothing changes until confirmed | router | v0.1.0 |
 | `account_password` | `(request, username, csrf, current_password, new_password, confirm_password) -> Response` | `POST /account/password`: needs the current password (throttled like sign-in), signs out your other sessions | router | v0.1.0 |
-| `dashboard` | `(request, username) -> Response` | `GET /`, the switch's health read live | router | v0.1.0 |
+| `dashboard` | `(request, username, color="state") -> Response` | `GET /?color=state\|traffic`, the switch's health read live, with the strip of ports coloured by `color` | router | v0.1.0 |
+| `dashboard_attention` | `(request, username, csrf, action, problem, back) -> Response` | `POST /dashboard/attention`: dismisses Needs attention lines (`action=dismiss`, one `problem` per line) or shows every dismissed one again (`action=show`) for the signed-in account and switch, then goes back to the Dashboard; any role | router | v0.4.3 |
 | `change_refused` | `(exc, target) -> str` | The message for a port, VLAN or settings change the switch did not make; a port the role does not name points to Update the port list | `port_change`, `ports_bulk_change`, `port_vlans_change`, `port_settings_change`, `port_breakout`, `port_discovery_change`, `routes/vlans`, `routes/features`, `routes/neighbors` | v0.1.0 |
 | `feature_set` | `(request, username, csrf, name, state, confirm) -> Response` | `POST /features/set`: asks to confirm, then turns one feature on or off; admin only; refuses what `Feature.refusal` names | router | v0.1.0 |
 | `features_page` | `(request, username) -> Response` | `GET /features`: every switch feature by group with its state, read live; every role looks, admins change | router | v0.1.0 |
@@ -1163,12 +1166,15 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | `live_neighbors` | `(request, username, q) -> Response` | `GET /live/neighbors`: who announces themselves, the busiest devices and the MAC table narrowed by `q`; ports and tables read at the slower clients pace | router, `live.js` | v0.2.0 |
 | `live_port` | `(request, username, name, rates) -> Response` | `GET /live/port`: one port's state, rates, counters and devices; 204 for an unknown port | router, `live.js` | v0.2.0 |
 | `live_ports` | `(request, username, show, color, port, rates) -> Response` | `GET /live/ports`: the Ports page's counts, front panel and port rows (no VLAN colouring) | router, `live.js` | v0.2.0 |
-| `live_dashboard` | `(request, username) -> Response` | `GET /live/dashboard`: the dashboard's figures and traffic cards alone, read through the cache (the ports at the floor, the dashboard reading at most every 10 s for a browser set to Off, since the page then refreshes by itself); 204 with no switch | router, `live.js` | v0.2.0 |
+| `live_dashboard` | `(request, username, color="state") -> Response` | `GET /live/dashboard`: the dashboard's figures, strip of ports (coloured by `color`) and traffic cards alone, read through the cache (the ports at the floor, the dashboard reading at most every 10 s for a browser set to Off, since the page then refreshes by itself); 204 with no switch | router, `live.js` | v0.2.0 |
 | `live_problem_message` | `(answer) -> str` | The banner for a failed read, saying the figures shown are older and when NXray tries again | `live_dashboard` | v0.2.0 |
 | `read_health` | `(request, switch_id, target, floor) -> LiveAnswer` | The newest dashboard reading (CPU, memory, temperatures, fans, power) through the cache, shared by the Dashboard and the History page's Live window | `live_dashboard`, `history_live_view` | v0.4.0 |
-| `read_port_answer` | `(request, switch_id, target, floor) -> LiveAnswer` | The newest reading of every port, with rates measured from the byte counters, through the cache | `shared_readings`, `history_live_view`, `live_dashboard` | v0.4.0 |
+| `read_port_answer` | `(request, switch_id, target, floor) -> LiveAnswer` | The newest reading of every port, with rates measured from the byte counters, through the cache | `shared_readings`, `history_live_view`, `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
 | `read_port_channels` | `(request, switch_id, target) -> list[PortChannel]` | The switch's port-channels and members through the cache, read at most once a minute (`CHANNELS_SECONDS`); empty when the switch did not give them | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
-| `dashboard_traffic` | `(request, switch_id, trail, reading, channels, now) -> list[TrafficCard]` | The Dashboard's traffic cards from the ports trail and the stored minutes, each port's NXray label (or else its description) as its note | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
+| `dashboard_traffic` | `(request, switch_id, trail, reading, channels, now) -> list[TrafficCard]` | The Dashboard's traffic cards from the ports trail and the stored minutes, each port's NXray label (or else its description) as its note and its link speed from the newest reading | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.0 |
+| `dashboard_ports` | `(request, switch_id, reading, color) -> Face \| None` | The Dashboard's strip of ports: every port on a compact front panel (`draw_face(compact=True)`) coloured by state or traffic, In and Out measured from the byte counters, each port linking to the Ports page with its side panel open; None without a reading | `live_dashboard`, `routes/dashboard.dashboard` | v0.4.3 |
+| `strip_mode` | `(value) -> str` | A valid colour for the Dashboard's strip (`STRIP_MODES`: state or traffic); `state` for anything else | `dashboard_ports`, `live_dashboard`, `routes/dashboard.dashboard` | v0.4.3 |
+| `dashboard_query` | `(color, *, keep=False) -> str` | The Dashboard strip's colour as a query string, left out at the one it opens with unless `keep` (for the buttons that pick it) | `live_dashboard`, `routes/dashboard.dashboard`, `_dashboard_live.html`, `_traffic_cards.html` | v0.4.3 |
 | `history_live_view` | `(request, connection, target, now) -> dict` | The History page's Live window: its charts (the trails plus the stored minutes before them), when the switch was last read and why the newest read failed | `routes/history.history_page`, `live_history` | v0.4.0 |
 | `live_history` | `(request, username) -> Response` | `GET /live/history`: the History page's Live window charts alone; 204 with no switch | router, `live.js` | v0.4.0 |
 | `live_traffic` | `(request, username) -> Response` | `GET /live/traffic`: the Traffic page's VLAN cards for the Live window, from the sFlow collector's memory and the stored minutes; the switch is not asked | router, `live.js` | v0.4.0 |
@@ -1188,13 +1194,14 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `bucket_seconds` | `(span: int) -> int` | How wide one chart point is: a minute at least, and at most 500 points | `system_charts`, `port_charts` | v0.1.0 |
-| `build_rows` | `(environment, resources, ports, previous_errors) -> (rows, error_totals)` | The rows one sample stores; a port's errors as the increase since the last sample | `Sampler.sample_switch` | v0.1.0 |
+| `build_rows` | `(environment, resources, ports, previous_totals) -> (rows, totals)` | The rows one sample stores; a port's errors and link resets as the increase since the last sample (`PORT_ERRORS`, `PORT_RESETS`; the totals keep link resets under `RESETS_KEY` + the port's name) | `Sampler.sample_switch` | v0.1.0 |
 | `chart_view` | `(title, lines, *, start, end, bucket, fmt, summarize=None, note="", empty=..., zero_based=True, y_max=None, anchor="") -> ChartView` | One chart's card: the SVG with a legend (now and highest unless `summarize` says otherwise), or the `empty` words when no line has a point | `system_charts`, `port_charts`, `vlan_charts`, `live.port_trail_chart`, `live.health_trail_chart` | v0.2.0 |
 | `fill_zeros` | `(points, start, end, bucket) -> list` | Every bucket of a range, 0 where there is no point | `port_charts` | v0.1.0 |
 | `last_sample_time` | `(conn, switch_id) -> float \| None` | When a switch's newest row was stored | `routes/history.history_page`, `latest_vlan_traffic` | v0.1.0 |
 | `latest_vlan_traffic` | `(conn, switch_id, *, now, max_age) -> dict[int, (in, out)]` | Each VLAN's estimated traffic in a switch's newest sample; empty when that sample is older than `max_age` | `routes/vlans._vlan_traffic` | v0.2.0 |
 | `percent_text` | `(value: float) -> str` | An axis value in percent, at most one decimal: `45.56` -> `45.6%` | the charts | v0.2.0 |
 | `port_charts` | `(conn, switch_id, port, key, now) -> list[ChartView]` | One port's traffic and errors charts for a range | `routes/ports._render_port` | v0.1.0 |
+| `recent_totals` | `(conn, switch_id, metric, *, since, now) -> dict[str, float]` | Each item's rows of a count (errors, link resets) added up over a time, items with none left out | `dashboard_attention.needs_attention` | v0.4.3 |
 | `purge` | `(conn, now, keep_days=30) -> int` | Deletes every switch's rows older than the retention; how many went | `start_sampler` | v0.1.0 |
 | `rate_text` | `(value: float) -> str` | An axis rate: `500000000` -> `500 Mb/s` | the charts | v0.2.0 |
 | `range_key` | `(value) -> str` | A valid `?range=` name; the default for anything else | `routes/history`, `routes/ports` | v0.1.0 |
@@ -1211,8 +1218,8 @@ list shown in the top bar. Held in `app.state.live_cache`.
 
 `Sampler` (class) samples every switch in turn: `sample_once(now=None)` reads
 each one and returns what failed in words (None when all went well), and
-`sample_switch(switch_id, now=None)` reads one. It keeps each switch's error
-totals, its previous port reading and `alerts.AlertMonitor` apart: each port's
+`sample_switch(switch_id, now=None)` reads one. It keeps each switch's error and
+link-reset totals, its previous port reading and `alerts.AlertMonitor` apart: each port's
 stored In and Out are what its byte counters moved since the previous sample
 (`measure_rates`), the switch's 30-second average only when there is no
 usable previous sample.
@@ -1287,9 +1294,10 @@ seconds up to it, as `RecentVlans(since, series)`.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `area_chart` | `(points, *, start, end, bucket, fmt, colour=0, label="") -> Markup` | One series as a short filled-area SVG from zero, the value axis on the right, breaking at gaps | `sflow.vlan_cards` | v0.2.0 |
-| `in_out_chart` | `(ins, outs, *, start, end, bucket, fmt, label="") -> Markup` | In as a filled area above the zero line and Out below it on one scale, the value axis on the right without minus signs, breaking at gaps (TrueNAS's network interface graphs) | `dashboard_traffic.traffic_cards` | v0.4.0 |
+| `in_out_chart` | `(ins, outs, *, start, end, bucket, fmt, label="", scale=None, ticks=4) -> Markup` | In as a filled area above the zero line and Out below it on one scale, the value axis on the right without minus signs, breaking at gaps (TrueNAS's network interface graphs); `scale` (highest In, highest Out) puts several charts on one scale; the chart fills the box CSS gives it, its text at the page's size (#154), `ticks` is about how many values the axis writes | `dashboard_traffic.traffic_cards` | v0.4.0 |
 | `line_chart` | `(lines, *, start, end, bucket, fmt, zero_based=True, y_max=None, label="") -> Markup` | Draws lines over a time range as inline SVG, breaking a line where samples are missing | `history._chart` | v0.1.0 |
 | `nice_ticks` | `(low, high, target=5) -> list[float]` | Round axis values covering a range | `line_chart` | v0.1.0 |
+| `sparkline` | `(points, *, start, end, bucket, min_span, colour="s0", label="") -> Markup \| None` | One series as a small filled trend line with no axes, its scale widened to at least `min_span` so a steady figure draws flat, breaking at gaps; None for no points | `dashboard_tiles.health_tiles` | v0.4.3 |
 | `time_label` | `(moment, step) -> str` | An axis label in the shown time zone: the clock time, or the date for a midnight or labels a day apart | `line_chart` | v0.1.0 |
 | `time_ticks` | `(start, end) -> (list[float], int)` | Round times on the shown zone's clock to label an axis (at most seven) and the step between them | `line_chart` | v0.1.0 |
 
@@ -1301,8 +1309,8 @@ seconds up to it, as `RecentVlans(since, series)`.
 | `color_mode` | `(value) -> str` | A valid `?color=` name; `state` for anything else | `draw_face`, `routes/ports.ports_page` | v0.1.0 |
 | `detail_link` | `(name) -> str` | A port's own page, `draw_face`'s default link | `draw_face` | v0.1.0 |
 | `device_lines` | `(devices: PortDevices) -> list[str]` | The tooltip lines for what is plugged into a port: neighbors, its port-channel, then up to three learned addresses with their makers | `tooltip` | v0.1.0 |
-| `draw_face` | `(ports, mode, labels=None, vlan_names=None, neighbors=None, *, model="", link=detail_link, selected="") -> Face` | The front panel as inline SVG, drawn as the switch's metal front: each port a link (`link(name)`) with a tooltip and a light that is lit while up; with `neighbors` the device's name next to each port; the model at the left; the `selected` port outlined; plus a legend with a count per colour | `routes/ports.render_ports_page` | v0.1.0 |
-| `panel_layout` | `(ports, left=12) -> tuple[list[Cage], float, float]` | Where each port sits: pairs with the odd port on top, SFP cages in blocks of eight pairs (1-16, 17-32, 33-48), then QSFP cages (40 Gb/s or more, or broken out); plus width and height | `draw_face` | v0.1.0 |
+| `draw_face` | `(ports, mode, labels=None, vlan_names=None, neighbors=None, *, model="", link=detail_link, selected="", compact=False) -> Face` | The front panel as inline SVG, drawn as the switch's metal front: each port a link (`link(name)`) with a tooltip and a light that is lit while up; with `neighbors` the device's name next to each port; the model at the left; the `selected` port outlined; `compact` leaves out the room for device names (the Dashboard's strip); plus a legend with a count per colour | `routes/ports.render_ports_page`, `routes/live.live_ports`, `routes/live.dashboard_ports` | v0.1.0 |
+| `panel_layout` | `(ports, left=12, *, bands=True) -> tuple[list[Cage], float, float]` | Where each port sits: pairs with the odd port on top, SFP cages in blocks of eight pairs (1-16, 17-32, 33-48), then QSFP cages (40 Gb/s or more, or broken out); plus width and height; without `bands`, no room above and below the cages for device names | `draw_face` | v0.1.0 |
 | `port_colour` | `(port, mode, colours, vlan_names=None, channel="") -> tuple[str, str]` | A port's CSS classes and legend words in one colour mode | `draw_face` | v0.1.0 |
 | `short_device_name` | `(name) -> str` | A neighbor's name without its domain or CDP serial | `draw_face`, `routes/ports` (the table) | v0.1.0 |
 | `speed_class` | `(port) -> tuple[str, str]` | The CSS class and words (1G ... 100G) for the speed a port runs at; `f-none` without a link | `port_colour`, `routes/ports` (the table) | v0.1.0 |
@@ -2232,16 +2240,58 @@ and keeps the committed copy when the IEEE cannot be reached.
 | --- | --- | --- | --- | --- |
 | `live_system_charts` | `(conn, switch_id, health, ports, now) -> list[ChartView]` | Temperatures, CPU and memory, power, fans and traffic through all ports for the last 40 minutes: the live trails for the newest part, the stored samples before them | `routes/live.history_live_view` | v0.4.0 |
 | `live_vlan_charts` | `(conn, switch_id, ports, now) -> list[ChartView]` | The two Traffic per VLAN charts for the last 40 minutes, each VLAN's access ports added up from the ports trail (measured rates), the stored samples before it | `routes/live.history_live_view` | v0.4.0 |
+| `health_points`, `temperature_points` | `(trail, pick) -> list[Point]`, `(trail) -> dict[str, list[Point]]` | One figure, or each temperature sensor, from the health trail's readings | `live_system_charts`, `dashboard_tiles.health_tiles` | v0.4.0 |
+
+## `app/dashboard_tiles.py` — the Dashboard's health tiles
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `health_tiles` | `(conn, switch_id, data, health, ports, *, now, floor) -> list[HealthTile]` | The CPU, memory, power draw, temperature and ports up tiles for a dashboard reading, each with the last 10 minutes as a trend line (`charts.sparkline`) from the health and ports trails, the stored samples filling the time with no reading; amber or red when a figure needs a look | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `percent_level` | `(value) -> str` | ok, warn (from `PERCENT_WARN`, 70) or crit (from `PERCENT_CRIT`, 90) for a CPU or memory figure; unknown for None | `health_tiles` | v0.4.3 |
+| `shown_sensor` | `(sensors) -> TempSensor \| None` | The sensor the temperature tile shows: one at or above a limit (major first), otherwise the hottest | `health_tiles` | v0.4.3 |
+
+`HealthTile` (class) is one tile: `key`, `label`, `value`, `detail`, `level` (ok, warn, crit, unknown), `svg`, `summary` (the window's lowest and highest, on hover).
+
+## `app/dashboard_headroom.py` — the Dashboard's headroom bars
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `power_bars` | `(environment) -> list[HeadroomBar]` | A bar for each power supply, then All supplies when the switch gave the totals; none without a supply | `_dashboard_live.html` (template global) | v0.4.3 |
+| `supply_bar` | `(supply) -> HeadroomBar` | What a supply gives the switch against its capacity, the watts to spare, red with the switch's own word when it is not OK | `power_bars` | v0.4.3 |
+| `temperature_bar` | `(sensor) -> HeadroomBar` | A sensor's reading on a bar from 0°C to past its major limit, its minor and major limits drawn across it, and how far it is below (or over) the next limit | `temperature_bars` | v0.4.3 |
+| `temperature_bars` | `(environment) -> list[HeadroomBar]` | A bar for each temperature sensor | `_dashboard_live.html` (template global) | v0.4.3 |
+| `total_power_bar` | `(environment) -> HeadroomBar \| None` | Every supply's output together against what the switch can count on in its power mode (`Environment.total_capacity_w`); None when the switch gave neither | `power_bars` | v0.4.3 |
+
+`HeadroomBar` (class) is one bar: `name`, `value`, `fill` (percent of the bar), `level` (ok, warn, crit, unknown), `status` (the badge's word, "" for none), `room` (what is left, in words), `title` (every figure, on hover), `marks` (`Mark`: `at`, `level`, `label`, a limit drawn across the bar). Drawn by `_headroom.html`.
+
+## `app/dashboard_attention.py` — the Dashboard's Needs attention box
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `dismiss` | `(conn, user_id, switch_id, problems, *, now) -> None` | Hides these problems from an account's box on a switch (`attention_dismissed`) | `routes/dashboard.dashboard_attention` | v0.4.3 |
+| `dismissed_problems` | `(conn, user_id, switch_id) -> set[str]` | The problems an account dismissed on a switch | `shown_attention` | v0.4.3 |
+| `environment_problem` | `(kind, words) -> str` | What an alarm is about: its words without the temperatures, so a moving reading stays the same problem and minor to major does not | `needs_attention` | v0.4.3 |
+| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
+| `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
+| `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
+| `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
+| `shown_attention` | `(conn, user_id, switch_id, lines) -> tuple[list[Attention], int]` | The lines an account has not dismissed and how many it has; forgets a dismissal whose problem is no longer in `lines`, so it shows again if it comes back | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `undismiss` | `(conn, user_id, switch_id) -> None` | Shows every problem an account dismissed on a switch again | `routes/dashboard.dashboard_attention` | v0.4.3 |
+
+`Attention` (class) is one line: `words`, `href` (where to look into it), `link_text`, `problem` (what it is about, the same while it is the same problem: `restart:<reason>:<time>`, `flapping:<port>`, `errors:<port>`, or the alarm's kind and words; what a dismissal is kept under).
 
 ## `app/dashboard_traffic.py` — the Dashboard's traffic cards
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `card_items` | `(ports, channels) -> dict[str, tuple[str, ...]]` | Each card's name and the ports it adds up: a port-channel stands for its members, every other port for itself | `traffic_cards` | v0.4.0 |
-| `traffic_cards` | `(conn, switch_id, trail, *, channels, notes, now) -> list[TrafficCard]` | A card for each of the busiest (`MAX_CARDS`) ports and port-channels over the last 40 minutes: the ports trail's measured In and Out for the newest part, the stored minutes before it, drawn by `charts.in_out_chart`; no card for one down all along | `routes/live.dashboard_traffic` | v0.4.0 |
+| `card_places` | `(count) -> list[str]` | Where each card sits in the grid, busiest first: every card the same size, three to a row (`""`); a last row that is not full is shared, two cards taking half each (`half`) or one taking all of it (`full`) | `traffic_cards` | v0.4.3 |
+| `minute_average` | `(stored, live, *, start, span=AVERAGE_SECONDS, bucket=STORED_BUCKET) -> list[Point]` | A point at the end of each live reading: the average of the minute up to it, each reading weighted by the time it covers, the stored samples filling in before the first reading; so the live part matches the stored minutes (the switch renews its byte counters only about every 2 s) | `traffic_cards` | v0.4.3 |
+| `traffic_cards` | `(conn, switch_id, trail, *, channels, notes, now, speeds=None) -> list[TrafficCard]` | A card for each of the busiest (`MAX_CARDS`) ports and port-channels over the last 40 minutes: the ports trail's measured In and Out averaged over a minute (`minute_average`) for the newest part, the stored minutes before it, each drawn by `charts.in_out_chart` on its own scale; no card for one down all along | `routes/live.dashboard_traffic` | v0.4.0 |
 | `window_average` | `(points) -> float` | A series' average over the time it covers (each point weighted by how long it lasts), so a stored minute counts as much as a minute of live readings and the cards keep their places | `traffic_cards` | v0.4.0 |
 
-`TrafficCard` (class) is one card: `name`, `note`, `up` (None before a reading), `now_in`, `now_out`, `svg`.
+`TrafficCard` (class) is one card: `name`, `note`, `up` (None before a reading), `now_in`, `now_out`, `svg`, `speed` (the link's), `place` (see `card_places`).
 
 ## `app/routes/history.py` — the History page
 

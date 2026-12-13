@@ -9,6 +9,66 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-13
+
+### Added
+
+- **Dismiss a Needs attention line on the Dashboard (#156).** Each line has a **Dismiss** button,
+  and **Dismiss all** appears when there are several. A dismissed line stays hidden for that
+  NXray account while it is the same problem, and shows again when something new happens:
+  another restart, another port, or a sensor going from its minor to its major limit. A
+  dismissal is forgotten once its problem is over. **Show again** brings back every dismissed
+  line.
+- **Temperatures and power as headroom bars on the Dashboard (#152).** Each temperature sensor is
+  a bar from 0°C with its minor and major limits drawn across it and how many degrees are left
+  below the next limit. Each power supply is a bar of its output against its capacity, followed by
+  **All supplies** against what the switch can count on in its power mode, with the watts to
+  spare. Hovering over a bar gives its figures, and **All figures** under each card opens the full
+  table as before; an open **All figures** stays open while the Dashboard refreshes. The Switch
+  card now shows only the uptime and the last restart: the name, model and NX-OS version were the
+  same as in the top bar.
+- **One Needs attention box on the Dashboard (#151).** Besides hot sensors and failed fans or
+  power supplies, it now lists a last restart that was not a normal one (for example a kernel
+  panic), with when it happened by the switch's clock; ports whose errors, discards or CRC errors
+  rose in the last hour; and ports whose link went up and down three times or more in the last
+  hour. Each line links to where it can be looked into: the card further down, the switch's log
+  or the port's page. A reload, a software install or upgrade, or the power being switched off and
+  on count as a normal restart. History now also stores each port's link resets, one count a
+  minute, for this. With history off, no port is listed.
+- **Dashboard traffic cards all the same size (#150).** Each card keeps its own scale and shows
+  the link's speed beside In and Out. Every card is the same size, three to a row, busiest
+  first, and the cards of a last row that is not full share it, so the grid has no gaps; each
+  chart keeps a calm height with its text at the page's size on any screen width, where it used
+  to grow with the card and fill a wide screen (#154). The whole Dashboard is now about half its
+  old height: smaller cards, text, tiles, port strip and charts, the legend on each card's figures
+  line, and the Switch, CPU and memory, Power, Temperatures, Fans and CPU and memory chart cards
+  side by side instead of one per row. The live part of each chart is now the
+  average of the minute up to each point: the switch renews its byte counters only about every 2
+  seconds, so single 2-second readings swung between nothing and double, which made a sharp jump
+  where the stored one-a-minute samples ended.
+- **Health tiles on the Dashboard, under the Ports card (#149).** The green "all OK" line is replaced by a
+  row of tiles: CPU, memory, power draw, temperature and ports up. Each shows the figure now and
+  the last 10 minutes as a small chart with its scale from zero on the right (0 to 100% for CPU
+  and memory) and the times under it, like the traffic cards, drawn from the refresh's readings
+  and, where there was none, the stored samples; hovering shows the lowest and highest of those minutes. A tile
+  turns amber or red when its figure needs a look: CPU or memory at 70% or 90%, a power supply
+  that is not OK, a sensor at or above its minor or major limit (that sensor is then the one
+  shown, otherwise the hottest), or fewer ports up than earlier in the 10 minutes. The tiles
+  refresh with the rest of the Dashboard.
+- **The Dashboard draws every port (#148).** The Ports card used to give four counts (Ethernet
+  ports, Up, Down, No transceiver). It is now a small front panel with every port in its place,
+  coloured by **State** (link and speed) or **Traffic** (share of the link's speed in use,
+  measured from the byte counters), with a count per colour. Hovering over a port shows its
+  name, label, state, speed and In and Out; clicking it opens it on the Ports page with its side
+  panel. It refreshes with the rest of the Dashboard and sits at the top of it, above the health
+  tiles (#155). Opening the Dashboard now also reads every port, through the same shared reading
+  as the refresh and the Ports page.
+
+### Changed
+
+- **The switch package carries newer libraries (#147):** fastapi 0.168.0 (was 0.165.2), uvicorn
+  0.56.0 (was 0.55.0), uvloop 0.24.0 (was 0.23.0) and idna 3.22 (was 3.21).
+
 ## [0.4.2] - 2026-12-06
 
 ### Fixed

@@ -255,17 +255,30 @@ def _filled_segments(
     y_of: Callable[[float], float],
     base: float,
     class_colour: str,
+    *,
+    stretched: bool = False,
 ) -> list[str]:
     """The SVG of one series filled between its line and ``base`` (a y position),
-    broken where samples are missing; a lone sample is a dot."""
+    broken where samples are missing; a lone sample is a dot.
+
+    ``stretched`` is for a drawing stretched unevenly to its box (``in_out_chart``):
+    a circle would come out as an oval there, so the dot is a round line cap
+    instead, which keeps its size and shape (``.chart-dot-cap``).
+    """
     parts = []
     for segment in _segments(points, bucket):
         if len(segment) == 1:
             moment, value = segment[0]
-            parts.append(
-                f'<circle class="chart-dot {class_colour}" cx="{x_of(moment):.1f}" '
-                f'cy="{y_of(value):.1f}" r="2"/>'
-            )
+            if stretched:
+                parts.append(
+                    f'<path class="chart-dot chart-dot-cap {class_colour}" '
+                    f'd="M{x_of(moment):.1f},{y_of(value):.1f} h0"/>'
+                )
+            else:
+                parts.append(
+                    f'<circle class="chart-dot {class_colour}" cx="{x_of(moment):.1f}" '
+                    f'cy="{y_of(value):.1f}" r="2"/>'
+                )
             continue
         edge = " ".join(f"L{x_of(m):.1f},{y_of(v):.1f}" for m, v in segment)
         first, last = x_of(segment[0][0]), x_of(segment[-1][0])
@@ -282,11 +295,21 @@ def _filled_segments(
 
 
 # The Dashboard's traffic cards: In above the zero line and Out below it, as a
-# network interface is drawn in TrueNAS. Narrower than ``area_chart`` (a card
-# shows it about 360px wide, so its text stays readable) and a little taller,
-# for the two sides.
-IN_OUT_WIDTH = 420
-IN_OUT_HEIGHT = 170
+# network interface is drawn in TrueNAS. The chart takes the size its box is
+# given in CSS (``.traffic-chart .chart``) and is two layers in that box: the
+# axis text in an <svg> with no viewBox, so it stays the size of the page's
+# text at any screen width, and under it the plot, an <svg> stretched to fill
+# what the axis text leaves (``.chart-plot``), its lines kept thin by
+# ``vector-effect: non-scaling-stroke``. A drawing of a fixed size scaled up
+# with the card made the charts and their text far too large on a wide screen
+# (#154).
+_PLOT_WIDTH = 1000  # the nested plot's own units, stretched to its box
+_PLOT_HEIGHT = 200
+# The axis text's room around the plot, in pixels (also in ``.chart-plot``).
+_IN_OUT_LEFT = 8
+_IN_OUT_RIGHT = 70
+_IN_OUT_TOP = 8
+_IN_OUT_BOTTOM = 22
 
 
 def in_out_chart(
@@ -298,55 +321,156 @@ def in_out_chart(
     bucket: float,
     fmt: Callable[[float], str],
     label: str = "",
+    scale: tuple[float, float] | None = None,
+    ticks: int = 4,
 ) -> Markup:
     """The SVG of In as a filled area above the zero line and Out as one below it.
 
     One scale for both sides, so the larger reaches further; the value axis on
     the right writes both sides without a minus sign. In takes the first
     series colour and Out the second, the colours of the legend beside it.
-    Gaps break the areas as in ``area_chart``.
+    Gaps break the areas as in ``area_chart``. ``scale`` is the highest In and
+    Out the axis must reach (several charts drawn on one scale); without it
+    the axis reaches this chart's own highest. ``ticks`` is about how many
+    values the axis writes: more for a taller chart.
     """
     in_high = max((value for _, value in ins), default=0.0)
     out_high = max((value for _, value in outs), default=0.0)
+    if scale is not None:
+        in_high, out_high = max(in_high, scale[0]), max(out_high, scale[1])
     if in_high <= 0 and out_high <= 0:
         in_high = 1.0
-    ticks = nice_ticks(-out_high, in_high, target=4)
-    top_value, bottom_value = max(ticks[-1], 0.0), min(ticks[0], 0.0)
-    plot_width = IN_OUT_WIDTH - _AREA_LEFT - _AREA_RIGHT
-    plot_height = IN_OUT_HEIGHT - _AREA_TOP - _AREA_BOTTOM
+    values = nice_ticks(-out_high, in_high, target=ticks)
+    top_value, bottom_value = max(values[-1], 0.0), min(values[0], 0.0)
+    across = _IN_OUT_LEFT + _IN_OUT_RIGHT
+    down = _IN_OUT_TOP + _IN_OUT_BOTTOM
+
+    def share_across(moment: float) -> float:
+        return (moment - start) / (end - start)
+
+    def share_down(value: float) -> float:
+        return (top_value - value) / (top_value - bottom_value)
 
     def x_of(moment: float) -> float:
-        return _AREA_LEFT + (moment - start) / (end - start) * plot_width
+        return share_across(moment) * _PLOT_WIDTH
 
     def y_of(value: float) -> float:
-        return _AREA_TOP + (top_value - value) / (top_value - bottom_value) * plot_height
+        return share_down(value) * _PLOT_HEIGHT
 
     def y_below(value: float) -> float:
         return y_of(-value)
 
-    parts = [
-        f'<svg class="chart chart-area-svg" viewBox="0 0 {IN_OUT_WIDTH} {IN_OUT_HEIGHT}" '
-        f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
+    # Text sits at a share of the box plus a fixed offset in pixels (x/y with
+    # dx/dy), so it lines up with the stretched plot at any size.
+    plot = [
+        f'<svg class="chart-plot" viewBox="0 0 {_PLOT_WIDTH} {_PLOT_HEIGHT}" '
+        f'preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
     ]
-    right_edge = _AREA_LEFT + plot_width
-    for tick in ticks:
+    for tick in values:
         y = y_of(tick)
         kind = "chart-grid chart-zero" if tick == 0 else "chart-grid"
+        plot.append(f'<line class="{kind}" x1="0" x2="{_PLOT_WIDTH}" y1="{y:.1f}" y2="{y:.1f}"/>')
+    zero = y_of(0.0)
+    plot.extend(_filled_segments(ins, bucket, x_of, y_of, zero, "s0", stretched=True))
+    plot.extend(_filled_segments(outs, bucket, x_of, y_below, zero, "s1", stretched=True))
+    plot.append("</svg>")
+    parts = [
+        f'<div class="chart chart-in-out" role="img" aria-label="{html.escape(label)}">',
+        *plot,
+        '<svg class="chart-axes" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">',
+    ]
+    for tick in values:
+        share = share_down(tick)
         parts.append(
-            f'<line class="{kind}" x1="{_AREA_LEFT}" x2="{right_edge}" y1="{y:.1f}" y2="{y:.1f}"/>'
-        )
-        parts.append(
-            f'<text class="chart-text" x="{right_edge + 6}" y="{y + 4:.1f}" '
+            f'<text class="chart-text" x="100%" dx="{6 - _IN_OUT_RIGHT}" '
+            f'y="{share * 100:.2f}%" dy="{_IN_OUT_TOP + 4 - share * down:.1f}" '
             f'text-anchor="start">{html.escape(fmt(abs(tick)))}</text>'
         )
     moments, step = time_ticks(start, end)
     for moment in moments:
+        share = share_across(moment)
         parts.append(
-            f'<text class="chart-text" x="{x_of(moment):.1f}" y="{IN_OUT_HEIGHT - 6}" '
+            f'<text class="chart-text" x="{share * 100:.2f}%" '
+            f'dx="{_IN_OUT_LEFT - share * across:.1f}" y="100%" dy="-6" '
             f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
         )
-    zero = y_of(0.0)
-    parts.extend(_filled_segments(ins, bucket, x_of, y_of, zero, "s0"))
-    parts.extend(_filled_segments(outs, bucket, x_of, y_below, zero, "s1"))
+    parts.append("</svg></div>")
+    return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape
+
+
+# The Dashboard's health tiles: a small chart of the last 10 minutes with a
+# value scale from zero on the right and the times under it, like the traffic
+# cards, drawn at its own size in pixels (``.spark``) so its text stays 10px.
+SPARK_WIDTH = 210
+SPARK_HEIGHT = 104
+_SPARK_LEFT = 2
+_SPARK_RIGHT = 38  # room for the value labels
+_SPARK_TOP = 6
+_SPARK_BOTTOM = 14  # room for the time labels
+_SPARK_TIME_GAP = 56  # the least room between two time labels ("12:56 PM" fits)
+_SPARK_TIME_EDGE = 24  # half a time label: none is cut off at either end
+
+
+def sparkline(
+    points: Sequence[Point],
+    *,
+    start: float,
+    end: float,
+    bucket: float,
+    fmt: Callable[[float], str],
+    top: float | None = None,
+    colour: str = "s0",
+    label: str = "",
+) -> Markup | None:
+    """The SVG of one series as a small filled chart over start..end, with its
+    value scale and times, or None for no points.
+
+    The scale runs from zero to ``top`` (a figure with a fixed range, such as
+    a percentage) or, without it, to a round value above the highest point,
+    so the height of the line is the size of the figure, as on the other
+    charts. ``fmt`` writes the scale's values. Gaps break the line as in
+    ``area_chart``. ``colour`` is the CSS class that gives the line its
+    colour (``--series``).
+    """
+    if not points:
+        return None
+    high = top if top is not None else max(value for _, value in points)
+    ticks = nice_ticks(0.0, high if high > 0 else 1.0, target=2)
+    scale_top = ticks[-1]
+    right = SPARK_WIDTH - _SPARK_RIGHT
+    base = SPARK_HEIGHT - _SPARK_BOTTOM
+    plot_width = right - _SPARK_LEFT
+    plot_height = base - _SPARK_TOP
+
+    def x_of(moment: float) -> float:
+        return _SPARK_LEFT + (moment - start) / (end - start) * plot_width
+
+    def y_of(value: float) -> float:
+        return base - min(max(value, 0.0), scale_top) / scale_top * plot_height
+
+    parts = [
+        f'<svg class="spark" viewBox="0 0 {SPARK_WIDTH} {SPARK_HEIGHT}" '
+        f'width="{SPARK_WIDTH}" height="{SPARK_HEIGHT}" '
+        f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
+    ]
+    for tick in ticks:
+        y = y_of(tick)
+        parts.append(
+            f'<line class="chart-grid" x1="{_SPARK_LEFT}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}"/>'
+            f'<text class="chart-text" x="{right + 4}" y="{y + 3.5:.1f}">'
+            f"{html.escape(fmt(tick))}</text>"
+        )
+    parts.extend(_filled_segments(points, bucket, x_of, y_of, base, html.escape(colour)))
+    moments, step = time_ticks(start, end)
+    last_x = -math.inf
+    for moment in moments:
+        x = x_of(moment)
+        if x - last_x < _SPARK_TIME_GAP or not _SPARK_TIME_EDGE <= x <= right - _SPARK_TIME_EDGE:
+            continue
+        last_x = x
+        parts.append(
+            f'<text class="chart-text" x="{x:.1f}" y="{SPARK_HEIGHT - 2}" '
+            f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
+        )
     parts.append("</svg>")
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape

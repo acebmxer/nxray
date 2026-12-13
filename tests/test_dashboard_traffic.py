@@ -11,7 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.charts import in_out_chart
-from app.dashboard_traffic import MAX_CARDS, card_items, traffic_cards, window_average
+from app.dashboard_traffic import (
+    MAX_CARDS,
+    card_items,
+    card_places,
+    minute_average,
+    traffic_cards,
+    window_average,
+)
 from app.db import init_db, open_db
 from app.history import LIVE_SPAN, PORT_IN, PORT_OUT, rate_text, record
 from app.live import PortFigures
@@ -55,6 +62,22 @@ def test_an_idle_or_empty_chart_still_has_an_axis() -> None:
     assert 'aria-label="a &lt;b&gt;"' in svg
     idle = str(in_out_chart([(1.0, 0.0), (2.0, 0.0)], [], start=0, end=60, bucket=1, fmt=rate_text))
     assert 'class="chart-area s0"' in idle
+
+
+def test_the_chart_fills_its_box_with_its_text_at_the_page_size() -> None:
+    # #154: a drawing of a fixed size scaled up with its card, text and all.
+    # Now the axis text has no viewBox to be scaled by, and only the plot
+    # under it stretches, its lines kept thin.
+    ins = [(float(i), 1e6) for i in range(60)]
+    chart = str(in_out_chart(ins, [(60.0, 5e5)], start=0, end=60, bucket=1, fmt=rate_text))
+    assert chart.startswith('<div class="chart chart-in-out" role="img"')
+    axes = re.search(r'<svg class="chart-axes"[^>]*>', chart)
+    assert axes and "viewBox" not in axes.group(0)
+    plot = re.search(r'<svg class="chart-plot"[^>]*>', chart)
+    assert plot and 'preserveAspectRatio="none"' in plot.group(0)
+    assert chart.count("<text") == len(re.findall(r'<text[^>]*dx="', chart))
+    # A lone sample in a stretched plot is a round line cap, not an oval.
+    assert 'class="chart-dot chart-dot-cap s1"' in chart and "<circle" not in chart
 
 
 def test_a_gap_breaks_the_areas() -> None:
@@ -186,6 +209,110 @@ def test_only_the_last_forty_minutes_count(db: sqlite3.Connection) -> None:
     assert traffic_cards(db, 2, [], channels=[], notes={}, now=now) == []
 
 
+# ---- the live part matches the stored part (#150) -----------------------------------
+
+
+def _renewals(begin: float, end: float, rate: float) -> list[tuple[float, float, float]]:
+    """Readings every 2 s of a port the switch renews the counters of only
+    about every 2 s: each holds none or two renewals, so it reads 0 or double."""
+    moments = [begin + 2 * index for index in range(int((end - begin) / 2) + 1)]
+    return [
+        (earlier, later, 0.0 if index % 2 else 2 * rate)
+        for index, (earlier, later) in enumerate(zip(moments, moments[1:], strict=False))
+    ]
+
+
+def test_live_readings_are_averaged_over_a_minute() -> None:
+    live = _renewals(1000.0, 1300.0, 1e6)
+    points = minute_average([], live, start=0.0)
+    assert len(points) == len(live)
+    # After the first minute each point is the minute's real rate, not 0 or 2 Mb/s.
+    settled = [value for moment, value in points if moment >= 1060]
+    assert settled and all(value == pytest.approx(1e6, rel=0.05) for value in settled)
+
+
+def test_the_first_live_points_carry_on_from_the_stored_minutes() -> None:
+    stored = [(1000.0 - 60 * index, 1e6) for index in range(10, 0, -1)]
+    points = minute_average(stored, _renewals(970.0, 1100.0, 1e6), start=0.0)
+    # No jump where the stored part ends: every point is about the same rate.
+    assert all(value == pytest.approx(1e6, rel=0.05) for _, value in points)
+
+
+def test_a_card_has_no_jump_where_the_stored_minutes_end(db: sqlite3.Connection) -> None:
+    now = time.time()
+    for minutes in range(30, 4, -1):
+        record(
+            db,
+            1,
+            now - minutes * 60,
+            [(PORT_IN, "Ethernet1/5", 1e6), (PORT_OUT, "Ethernet1/5", 1e6)],
+        )
+    trail = [
+        (now - seconds, {"Ethernet1/5": _measured(0 if seconds % 4 else 2_000_000, 1_000_000)})
+        for seconds in range(240, -1, -2)
+    ]
+    (card,) = traffic_cards(db, 1, trail, channels=[], notes={}, now=now)
+    ys = _ys(str(card.svg), "s0")[1:-1]  # the edge of In, without the two corners on the line
+    zero = _zero_line(str(card.svg))
+    heights = [zero - y for y in ys]
+    # The stored part and the live part reach the same height (within 10%).
+    assert max(heights) == pytest.approx(min(heights), rel=0.1)
+
+
+# ---- the scale and the grid (#150) -----------------------------------------------------
+
+
+def _two_ports(now: float) -> list[tuple[float, dict[str, PortFigures]]]:
+    return [
+        (
+            now - seconds,
+            {"Ethernet1/1": _measured(2_000_000_000, 0), "Ethernet1/2": _measured(500_000_000, 0)},
+        )
+        for seconds in range(10, -1, -2)
+    ]
+
+
+def _top_label(card) -> str:
+    return re.findall(r'text-anchor="start">([^<]+)<', str(card.svg))[-1]
+
+
+def test_each_card_is_drawn_on_its_own_scale(db: sqlite3.Connection) -> None:
+    now = time.time()
+    cards = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now)
+    assert (_top_label(cards[0]), _top_label(cards[1])) == ("2 Gb/s", "600 Mb/s")
+
+
+def test_a_port_channel_s_speed_is_its_members_that_are_up(db: sqlite3.Connection) -> None:
+    now = time.time()
+    channel = PortChannel("port-channel41", ("Ethernet1/41", "Ethernet1/42"), "LACP", True)
+    trail = [
+        (
+            now - seconds,
+            {
+                "Ethernet1/41": _measured(5_000_000_000, 0),
+                "Ethernet1/42": PortFigures(False, 0, 0),
+            },
+        )
+        for seconds in (4, 2, 0)
+    ]
+    speeds = {"Ethernet1/41": 25_000_000_000, "Ethernet1/42": 25_000_000_000}
+    (card,) = traffic_cards(db, 1, trail, channels=[channel], notes={}, now=now, speeds=speeds)
+    assert (card.speed, card.now_in) == ("25 Gb/s", "5 Gb/s")
+
+
+def test_every_card_is_the_same_size_and_the_grid_has_no_hole() -> None:
+    # Sixths of a row: three cards to a row, the last row's cards sharing it.
+    widths = {"": 2, "half": 3, "full": 6}
+    for count in range(1, MAX_CARDS + 1):
+        places = card_places(count)
+        assert len(places) == count
+        full_rows = count - count % 3
+        assert places[:full_rows] == [""] * full_rows, (count, places)
+        assert len(set(places[full_rows:])) <= 1, (count, places)
+        assert sum(widths[place] for place in places) % 6 == 0, (count, places)
+    assert card_places(0) == []
+
+
 # ---- the pages -----------------------------------------------------------------------
 
 
@@ -237,11 +364,18 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     # Ethernet1/43-44 are port-channel43: one card for both, from the first view.
     assert ">port-channel43</a>" in page and "Eth1/43, Eth1/44" in page
     assert ">Ethernet1/43</a>" not in page and ">Ethernet1/1</a>" in page
-    assert page.index("port-channel43") < page.index("Ethernet1/1")
+    # The cards in order of business (searched from the traffic heading: the
+    # Ports strip above it names every port, #155).
+    cards = page[page.index("traffic-heading") :]
+    assert cards.index("port-channel43") < cards.index("Ethernet1/1")
     assert page.count('class="card traffic-card"') == 2
-    # Opening the page asks for the dashboard figures and the port-channels only.
-    assert switch.requests[1:] == [["show port-channel summary"]]
-    # The refresh reads the ports too, and draws the same cards.
+    # Opening the page asks for the dashboard figures, every port (for the strip of
+    # ports, #148) and the port-channels.
+    assert switch.requests[1:] == [
+        ["show interface", "show interface status", "show interface transceiver"],
+        ["show port-channel summary"],
+    ]
+    # The refresh draws the same cards.
     answer = logged_in.get("/live/dashboard").text
     assert answer.lstrip().startswith('<div data-live-region="health"')
     assert ">port-channel43</a>" in answer and answer.count('class="card traffic-card"') == 2
@@ -249,6 +383,24 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     logged_in.get("/")
     asked = [cmd for request in switch.requests for cmd in request]
     assert asked.count("show port-channel summary") == 1
+
+
+def test_the_dashboard_has_no_scale_buttons(logged_in: TestClient, switch: FakeSwitch) -> None:
+    _store_minutes(logged_in, {"Ethernet1/43": 2e6, "Ethernet1/1": 5e3})
+    page = logged_in.get("/").text
+    # No buttons to pick a scale; the two cards share their row.
+    assert "?scale=" not in page and "Share of link speed" not in page
+    assert "Same scale for all" not in page and "Each card&#39;s own scale" not in page
+    assert page.count('data-place="half"') == 2 and 'data-place="lead"' not in page
+    assert "each card on its own scale" in page
+    # The strip's colour stays with the refresh and its buttons.
+    page = logged_in.get("/?color=traffic").text
+    assert 'data-live-url="/live/dashboard?color=traffic"' in page
+    assert 'href="/?color=state"' in page
+    answer = logged_in.get("/live/dashboard?color=traffic").text
+    assert '<a class="seg-on" href="/?color=traffic"' in answer
+    # An old link with a scale in it still opens the Dashboard.
+    assert logged_in.get("/?scale=link").status_code == 200
 
 
 def test_the_dashboard_without_traffic_says_the_cards_fill_in(

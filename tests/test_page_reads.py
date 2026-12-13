@@ -306,8 +306,15 @@ def test_the_dashboard_still_reads_what_changes_every_time(
 ) -> None:
     reusing.get("/")
     reusing.get("/")
-    # The traffic cards' port-channel list is asked for once, apart from the figures.
-    figures = [request for request in switch.requests if request != ["show port-channel summary"]]
+    # The traffic cards' port-channel list is asked for once, apart from the figures,
+    # and every port once: the second page uses the live reading the first one took.
+    ports = ["show interface", "show interface status", "show interface transceiver"]
+    figures = [
+        request
+        for request in switch.requests
+        if request not in (["show port-channel summary"], ports)
+    ]
+    assert switch.requests.count(ports) == 1
     assert len(figures) == 2
     assert all("show system resources" in request for request in figures)
     assert "show interface brief" not in figures[1]

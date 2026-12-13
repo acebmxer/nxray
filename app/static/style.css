@@ -409,6 +409,8 @@ main.wrap:not(.wrap-alone) > .breadcrumb { margin-bottom: 4px; }
 }
 .grid .card + .card { margin-top: 0; }
 .grid + .card { margin-top: 0; }
+.card + .grid { margin-top: 14px; }
+.grid > .card-wide { grid-column: 1 / -1; }
 
 
 /* ---- facts (label : value lists) ---- */
@@ -422,7 +424,12 @@ main.wrap:not(.wrap-alone) > .breadcrumb { margin-bottom: 4px; }
 .facts dt { color: var(--text-3); }
 .facts dd { margin: 0; }
 .facts-after { margin: 12px 0 0; }
-.problems { margin: 6px 0 0; padding-left: 18px; }
+.problems { margin: 6px 0 0; padding: 0; list-style: none; }
+/* The Dashboard's Needs attention box: a Dismiss button at the end of each line (#156). */
+.attention-form { display: inline; margin: 0; }
+.problems li { display: flex; align-items: baseline; gap: 12px; }
+.problems li + li { margin-top: 4px; }
+.attention-hidden { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; }
 
 /* ---- forms ---- */
 
@@ -695,30 +702,171 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .vlan-name { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--text); }
 .vlan-figures .note { margin: 4px 0 0; }
 .vlan-now { margin: 0; font-size: 22px; font-weight: 600; color: var(--text); }
-/* The Dashboard's traffic cards: a port's name, In and Out and its link on the
-   left; In above the zero line and Out below it on the right (app/charts.py,
-   in_out_chart). Laid out in the .vlan-cards grid. */
-.traffic-section { margin-top: 14px; }
-.traffic-card { display: flex; align-items: center; gap: 12px; }
-.traffic-figures { flex: 0 0 auto; min-width: 150px; }
-.card .traffic-name { margin: 0; font-size: 18px; font-weight: 650; }
+/* The Dashboard's traffic cards: a port's name, In and Out, its link and the legend in one line;
+   In above the zero line and Out below it under them (app/charts.py,
+   in_out_chart). Every card the same size, three to a row; the cards of a
+   last row that is not full share it equally (app/dashboard_traffic.py,
+   card_places), on a grid of six so two can take half each. */
+.traffic-section { margin-top: 8px; }
+.traffic-head { display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; }
+.traffic-head .vlan-heading { margin: 0; }
+.traffic-cards {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.traffic-cards > .card, .traffic-cards > .card + .card { margin-top: 0; }
+.traffic-card { grid-column: span 2; }
+.traffic-card[data-place="half"] { grid-column: span 3; }
+.traffic-card[data-place="full"] { grid-column: 1 / -1; }
+.traffic-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.traffic-figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.traffic-title { flex: 1 1 auto; min-width: 0; }
+.card .traffic-name { margin: 0; font-size: 13px; font-weight: 650; }
 .traffic-name a { color: var(--text); text-decoration: none; }
 .traffic-name a:hover { text-decoration: underline; }
-.traffic-figures .traffic-note { margin: 2px 0 0; max-width: 180px; overflow-wrap: anywhere; }
+.traffic-figures .traffic-note { margin: 2px 0 0; overflow-wrap: anywhere; }
 .traffic-now {
   display: grid;
   grid-template-columns: max-content max-content;
-  gap: 2px 8px;
-  margin: 10px 0 0;
-  font-size: 16px;
+  gap: 0 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
 }
 .traffic-now dt { color: var(--text-2); font-weight: 600; text-align: right; }
 .traffic-now dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-.traffic-link { margin: 10px 0 0; font-size: 11px; }
-.traffic-chart { flex: 1 1 auto; min-width: 0; }
-.traffic-chart .chart { max-width: none; }
-.traffic-legend { justify-content: flex-end; margin: 0 0 2px; }
+.traffic-link { margin: 0; font-size: 11px; }
+.traffic-speed { color: var(--text-3); }
+.traffic-chart { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+/* The chart fills the box given here at any width, its text at 10px
+   (app/charts.py, in_out_chart), at one fixed, low height on every card. */
+.traffic-chart .chart { max-width: none; height: 100px; margin-top: auto; }
+.traffic-chart .chart-text { font-size: 10px; }
+/* Its two layers: the plot in the room the axis text leaves (_IN_OUT_* in
+   app/charts.py) and the axis text over the whole box. */
+.chart-in-out { position: relative; }
+.chart-plot { position: absolute; top: 6px; right: 62px; bottom: 18px; left: 6px; width: calc(100% - 68px); height: calc(100% - 24px); overflow: visible; }
+.chart-axes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.chart-plot .chart-grid, .chart-plot .chart-line, .chart-plot .chart-dot-cap { vector-effect: non-scaling-stroke; }
+.chart-dot-cap { fill: none; stroke: var(--series); stroke-width: 4; stroke-linecap: round; }
+.traffic-figures .traffic-legend { gap: 2px 10px; margin: 0; font-size: 11px; }
+.traffic-legend .swatch { width: 9px; height: 7px; margin-right: 4px; }
 .chart-zero { stroke: var(--line); }
+
+/* The Dashboard's health tiles (app/dashboard_tiles.py): a figure, one line
+   under it and its last 10 minutes as a trend line (app/charts.py, sparkline).
+   Calm while all is well; amber or red when the figure needs a look. */
+/* Below the Ports strip at the top of the Dashboard (#155). */
+.card + .health-tiles { margin-top: 8px; }
+.health-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+/* The figure on the left and its chart beside it, or under it in a narrow tile. */
+.tile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--r);
+}
+.tile-warn { border-color: var(--warn-line); border-left-color: var(--warn); background: var(--warn-soft); }
+.tile-crit { border-color: var(--crit-line); border-left-color: var(--crit); background: var(--crit-soft); }
+.tile-label {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.tile-value { margin: 1px 0 0; font-size: 16px; line-height: 1.25; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.tile-warn .tile-value { color: var(--warn); }
+.tile-crit .tile-value { color: var(--crit); }
+.tile-unknown .tile-value { color: var(--text-3); }
+.tile-text { flex: 1 0 110px; min-width: 0; }
+.tile-detail { margin: 0; font-size: 11px; line-height: 1.35; color: var(--text-3); }
+.tile-spark { flex: 0 1 210px; min-width: 150px; margin-left: auto; }
+.spark { display: block; width: 100%; height: auto; overflow: visible; }
+.spark .chart-area { fill-opacity: 0.18; }
+.spark .chart-text { font-size: 10px; }
+.spark .chart-line { stroke-width: 1.5; }
+.spark-ok, .spark-unknown { --series: var(--accent); }
+.spark-warn { --series: var(--warn); }
+.spark-crit { --series: var(--crit); }
+.health-status { margin: 0 0 8px; }
+
+/* The Dashboard's headroom bars (app/dashboard_headroom.py, _headroom.html):
+   each reading against its limits or capacity, so the room left shows at a
+   glance. Calm while all is well; amber or red past a limit. */
+.headroom { display: grid; gap: 6px; margin: 0 0 4px; }
+.headroom-row {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  grid-template-areas: "name value room state" "bar bar bar bar";
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.headroom-name { grid-area: name; color: var(--text-2); }
+.headroom-bar { grid-area: bar; display: block; overflow: visible; }
+.headroom-value { grid-area: value; }
+.headroom-room { grid-area: room; }
+.headroom-state { grid-area: state; }
+.headroom-track { fill: var(--line-soft); }
+.headroom-fill { fill: var(--accent); }
+.headroom-warn .headroom-fill { fill: var(--warn); }
+.headroom-crit .headroom-fill { fill: var(--crit); }
+.headroom-mark-warn { fill: var(--warn); }
+.headroom-mark-crit { fill: var(--crit); }
+.headroom-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.headroom-room { color: var(--text-3); font-size: 11px; }
+
+/* The Dashboard (_dashboard_live.html) is a page to take in at a glance, so
+   its cards, text and gaps are smaller than other pages' and its lower cards
+   sit side by side, as many as the width takes (#154). */
+.dash .card { padding: 6px 10px 8px; }
+.dash .card-title { margin: -6px -10px 6px; padding: 5px 10px; font-size: 10.5px; }
+.dash .box-head { margin: -6px -10px 0; padding: 4px 10px; gap: 8px; }
+.dash .seg a { height: 22px; padding: 0 8px; font-size: 11px; }
+.dash .btn-quiet { height: 22px; padding: 0 8px; font-size: 11px; }
+.dash .vlan-heading { font-size: 10.5px; }
+.dash .note { margin-top: 4px; font-size: 11px; }
+.dash .lead { margin-bottom: 6px; font-size: 12px; }
+.dash .facts { gap: 2px 12px; margin: 0 0 4px; font-size: 12px; }
+.dash .badge { height: 16px; padding: 0 5px; font-size: 10px; }
+.dash .settings-group { margin-top: 4px; font-size: 12px; }
+.dash .table { font-size: 12px; }
+.dash .table th { padding: 3px 8px; }
+.dash .table td { padding: 2px 8px; }
+.dash .alert { margin-bottom: 8px; padding: 6px 10px; font-size: 12px; }
+.dash .problems { margin-top: 2px; }
+.dash .problems li + li { margin-top: 2px; }
+.dash .legend { gap: 2px 12px; font-size: 11px; }
+.dash .legend .swatch { width: 9px; height: 7px; margin-right: 4px; }
+.dash .faceplate-strip { padding: 6px 0 2px; }
+.dash .face-compact { width: auto; max-width: 100%; height: 92px; margin: 0 auto; }
+.dash .face-legend { justify-content: center; }
+.dash .face-legend + .note { text-align: center; }
+.dash-lower {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+.dash-lower .card + .card, .dash-lower > .card { margin-top: 0; }
+.dash-stack { display: grid; gap: 8px; }
+.dash-lower .chart { max-width: none; }
 
 .legend {
   list-style: none;
@@ -863,6 +1011,7 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .seg a:hover { color: var(--text); text-decoration: none; }
 .seg .seg-on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .faceplate { padding: 16px 0 6px; }
+.faceplate-strip { padding: 12px 0 4px; }
 .face-legend { margin: 6px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line-soft); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line-soft); }

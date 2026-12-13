@@ -296,3 +296,17 @@ def test_a_light_is_lit_on_ports_with_a_link() -> None:
     ports[0] = replace(ports[0], up=True)
     svg = str(draw_face(ports, "state").svg)
     assert svg.count('class="face-light face-light-on"') == 1
+
+
+def test_a_compact_face_leaves_out_the_room_for_device_names() -> None:
+    """The Dashboard's strip (#148): only as tall as the cages."""
+    full_cages, full_width, full_height = panel_layout(_ports())
+    cages, width, height = panel_layout(_ports(), bands=False)
+    band = full_cages[0].y - cages[0].y
+    assert band > 0 and height == full_height - 2 * band and width == full_width
+    face = draw_face(_ports(), "state", neighbors=_view(), compact=True)
+    svg = str(face.svg)
+    assert svg.startswith('<svg class="face face-compact"')
+    assert "face-device" not in svg
+    assert svg.count('<a class="face-port"') == 54
+    assert sum(entry.count for entry in face.legend) == 54

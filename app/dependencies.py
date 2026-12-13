@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from app import __version__
 from app.activity import record_activity
 from app.alerts import notify_change, switch_label
+from app.dashboard_headroom import power_bars, temperature_bars
 from app.db import open_db
 from app.display_time import clock_format, local_time, zone_name
 from app.features import feature_anchor
@@ -48,6 +49,10 @@ templates.env.filters["rate"] = human_rate
 templates.env.filters["local_time"] = local_time
 templates.env.globals["time_zone_name"] = zone_name
 templates.env.globals["clock_format"] = clock_format
+# The Dashboard's headroom bars, laid out from the reading it was drawn with:
+# the page and its refresh both use them.
+templates.env.globals["temperature_bars"] = temperature_bars
+templates.env.globals["power_bars"] = power_bars
 
 # Sent on every response. The pages use no inline script, no inline style and
 # nothing from another site, so the policy can be strict. frame-ancestors and

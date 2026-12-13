@@ -11,10 +11,21 @@ or nobody had a page open) is the stored samples, one a minute
 (``app/history.py``), so a card shows the whole window as soon as the page
 opens. A port-channel's card adds up its member ports, which then get no card
 of their own. Nothing here reads the switch.
+
+Each live point is the average of the minute up to it (``minute_average``),
+the same as a stored sample: the switch renews its byte counters only about
+every 2 seconds, so a single reading taken every 2 seconds holds none, one or
+two of those renewals and swings between nothing and double the real rate.
+Averaged over a minute, the live part runs on from the stored part with no
+jump, and still moves at every refresh.
+
+Each card is drawn on its own scale. Every card is the same size, three to a
+row (``card_places``).
 """
 
 from __future__ import annotations
 
+import bisect
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +44,12 @@ MAX_CARDS = 8
 # The stored samples are a minute apart; a card breaks its areas where two
 # points are further apart than a few of these.
 STORED_BUCKET = 60
+# Each live point is the average of this many seconds up to it: as long as a
+# stored sample, so the two parts of a card match.
+AVERAGE_SECONDS = 60
+
+# One stretch of time and the rate over it: (begins, ends, bits per second).
+Piece = tuple[float, float, float]
 
 
 @dataclass(frozen=True)
@@ -45,6 +62,12 @@ class TrafficCard:
     now_in: str
     now_out: str
     svg: Markup
+    # The link's speed ("25 Gb/s"), "" when the switch did not give it.
+    speed: str = ""
+    # Where the card sits in the grid: "" for a third of a row, "half" for half
+    # of the last row (two cards left over), "full" for the whole last row (one
+    # card left over).
+    place: str = ""
 
     @property
     def is_channel(self) -> bool:
@@ -70,14 +93,18 @@ def card_items(ports: Sequence[str], channels: Sequence[PortChannel]) -> dict[st
     return items
 
 
-def _live_points(
+def _live_pieces(
     trail: Sequence[tuple[float, Any]], members: tuple[str, ...], start: float
-) -> tuple[list[Point], list[Point]]:
+) -> tuple[list[Piece], list[Piece]]:
     """In and Out of ``members`` added up, per reading of the trail that has rates
-    measured from the byte counters for at least one of them that is up."""
+    measured from the byte counters for at least one of them that is up, each
+    over the time since the reading before it (what it was measured over).
+    Readings that end before ``start`` less ``AVERAGE_SECONDS`` are left out."""
     ins, outs = [], []
+    previous: float | None = None
     for moment, figures in trail:
-        if moment < start or not isinstance(figures, dict):
+        begins, previous = previous, moment
+        if begins is None or moment < start - AVERAGE_SECONDS or not isinstance(figures, dict):
             continue
         measured: list[PortFigures] = [
             port
@@ -88,9 +115,58 @@ def _live_points(
             and port.out_measured is not None
         ]
         if measured:
-            ins.append((moment, float(sum(port.in_measured or 0 for port in measured))))
-            outs.append((moment, float(sum(port.out_measured or 0 for port in measured))))
+            ins.append((begins, moment, float(sum(port.in_measured or 0 for port in measured))))
+            outs.append((begins, moment, float(sum(port.out_measured or 0 for port in measured))))
     return ins, outs
+
+
+def minute_average(
+    stored: Sequence[Point],
+    live: Sequence[Piece],
+    *,
+    start: float,
+    span: float = AVERAGE_SECONDS,
+    bucket: float = STORED_BUCKET,
+) -> list[Point]:
+    """A point at the end of each live reading from ``start`` on: the average
+    rate of the ``span`` seconds up to it, each reading weighted by how long it
+    covers. Where the live readings do not reach back that far, the stored
+    samples before the first of them fill in (each covering the minute around
+    its point), so the first live points carry on from the stored part. Time
+    that nothing covers (a gap in the readings) is left out of the average."""
+    if not live:
+        return []
+    first = live[0][0]
+    pieces: list[Piece] = [
+        (moment - bucket / 2, min(moment + bucket / 2, first), value)
+        for moment, value in stored
+        if moment - bucket / 2 < first
+    ]
+    pieces = [piece for piece in pieces if piece[1] > piece[0]] + list(live)
+    begins = [piece[0] for piece in pieces]
+    area, covered = [0.0], [0.0]
+    for piece_begins, piece_ends, value in pieces:
+        area.append(area[-1] + value * (piece_ends - piece_begins))
+        covered.append(covered[-1] + (piece_ends - piece_begins))
+
+    def up_to(moment: float) -> tuple[float, float]:
+        """The rate times time, and the time covered, of every piece before ``moment``."""
+        index = bisect.bisect_right(begins, moment) - 1
+        if index < 0:
+            return 0.0, 0.0
+        piece_begins, piece_ends, value = pieces[index]
+        inside = max(0.0, min(moment, piece_ends) - piece_begins)
+        return area[index] + value * inside, covered[index] + inside
+
+    points = []
+    for _, moment, _ in live:
+        if moment < start:
+            continue
+        area_end, covered_end = up_to(moment)
+        area_begin, covered_begin = up_to(moment - span)
+        if covered_end - covered_begin > 0:
+            points.append((moment, (area_end - area_begin) / (covered_end - covered_begin)))
+    return points
 
 
 def _stored_points(series: dict[str, list[Point]], members: tuple[str, ...]) -> list[Point]:
@@ -117,6 +193,32 @@ def window_average(points: Sequence[Point]) -> float:
     return area / span if span > 0 else points[-1][1]
 
 
+def card_places(count: int) -> list[str]:
+    """Where each of ``count`` cards sits in the grid, busiest first.
+
+    Every card is the same size, three to a row. The cards of a last row that
+    is not full share it equally, so the grid has no hole: two take half of it
+    each, one takes all of it.
+    """
+    places = [""] * max(count, 0)
+    left_over = len(places) % 3
+    if left_over == 1:
+        places[-1] = "full"
+    elif left_over == 2:
+        places[-2:] = ["half", "half"]
+    return places
+
+
+def _card_speed(
+    members: tuple[str, ...], speeds: dict[str, int], newest: dict[str, PortFigures] | None
+) -> int:
+    """A card's link speed in bits per second: its port's, or a port-channel's
+    member ports that are up added up (all of them while none is); 0 when the
+    switch gave none."""
+    up = [port for port in members if newest and port in newest and newest[port].up]
+    return sum(speeds.get(port, 0) for port in (up or members))
+
+
 def _link_up(
     name: str,
     members: tuple[str, ...],
@@ -139,16 +241,19 @@ def traffic_cards(
     channels: Sequence[PortChannel],
     notes: dict[str, str],
     now: float,
+    speeds: dict[str, int] | None = None,
 ) -> list[TrafficCard]:
     """A card for each of the busiest ports and port-channels over the last 40
     minutes, busiest first (In and Out added up, ``window_average``).
 
     ``trail`` is the port reading's trail (``{port: PortFigures}`` per reading),
     ``channels`` the switch's port-channels (empty when unknown: each member
-    port then has its own card), ``notes`` each port's label or description.
-    A port or port-channel with no point in the window (down all along) gets
-    no card.
+    port then has its own card), ``notes`` each port's label or description,
+    ``speeds`` each port's link speed in bits per second. Each card is drawn on
+    its own scale. A port or port-channel with no point in the window (down all
+    along) gets no card.
     """
+    speeds = speeds or {}
     start = now - LIVE_SPAN
     stored_in = read_series(conn, switch_id, PORT_IN, start=start, end=now, bucket=STORED_BUCKET)
     stored_out = read_series(conn, switch_id, PORT_OUT, start=start, end=now, bucket=STORED_BUCKET)
@@ -158,19 +263,23 @@ def traffic_cards(
 
     drawn: list[tuple[float, str, list[Point], list[Point]]] = []
     for name, members in items.items():
-        live_in, live_out = _live_points(trail, members, start)
-        ins = stitch(_stored_points(stored_in, members), live_in)
-        outs = stitch(_stored_points(stored_out, members), live_out)
+        live_in, live_out = _live_pieces(trail, members, start)
+        older_in = _stored_points(stored_in, members)
+        older_out = _stored_points(stored_out, members)
+        ins = stitch(older_in, minute_average(older_in, live_in, start=start))
+        outs = stitch(older_out, minute_average(older_out, live_out, start=start))
         if not ins and not outs:
             continue
         drawn.append((window_average(ins) + window_average(outs), name, ins, outs))
     # Busiest first; equal ones in port order, so the cards do not swap places.
     channel_numbers = {c.name: i for i, c in enumerate(channels)}
     drawn.sort(key=lambda d: (-d[0], channel_numbers.get(d[1], 1_000), port_sort_key(d[1])))
+    chosen = drawn[:MAX_CARDS]
 
     cards = []
-    for _average, name, ins, outs in drawn[:MAX_CARDS]:
+    for place, (_average, name, ins, outs) in zip(card_places(len(chosen)), chosen, strict=True):
         members = items[name]
+        speed = _card_speed(members, speeds, newest)
         note = (
             ", ".join(_short(port) for port in members)
             if name in channel_numbers
@@ -191,7 +300,10 @@ def traffic_cards(
                     bucket=STORED_BUCKET,
                     fmt=rate_text,
                     label=f"{name}: In above the line, Out below, over the last 40 minutes",
+                    ticks=4,
                 ),
+                speed=rate_text(speed) if speed > 0 else "",
+                place=place,
             )
         )
     return cards

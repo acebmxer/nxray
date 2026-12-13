@@ -13,10 +13,12 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.dashboard_attention import needs_attention, shown_attention
+from app.dashboard_tiles import health_tiles
 from app.dashboard_traffic import TrafficCard, traffic_cards
 from app.db import open_db
 from app.dependencies import live_login_required, may_change, stored_switch, templates
-from app.face import color_mode, draw_face, short_device_name, speed_class
+from app.face import MODES, Face, color_mode, draw_face, short_device_name, speed_class
 from app.history import LIVE
 from app.live import (
     CHANNELS,
@@ -47,11 +49,11 @@ from app.preferences import ui_preferences
 from app.routes.neighbors import QUERY_MAX
 from app.routes.ports import FILTERS, ports_link, ports_summary
 from app.sflow import vlan_cards
-from app.switch import health_problems
 from app.switch_choice import selected_switch_id
 from app.switch_connection import SwitchConnection
 from app.switch_setup import load_dashboard_status, read_switch
 from app.traffic import busiest_devices, device_traffic, port_device
+from app.users import get_user
 
 router = APIRouter()
 
@@ -118,9 +120,11 @@ def dashboard_traffic(
     now: float,
 ) -> list[TrafficCard]:
     """The Dashboard's traffic cards from the port reading's ``trail`` and the
-    stored minutes; ``reading`` (the newest, None when there is none) gives each
-    port's description, which NXray's own label for the port replaces."""
+    stored minutes; ``reading``
+    (the newest, None when there is none) gives each port's link speed and
+    description, which NXray's own label for the port replaces."""
     notes = {port.name: port.description for port in reading.ports} if reading else {}
+    speeds = {port.name: port.bandwidth_bits for port in reading.ports} if reading else {}
     with open_db(request.app.state.settings.db_path) as conn:
         notes.update(get_labels(conn, switch_id))
         return traffic_cards(
@@ -130,14 +134,58 @@ def dashboard_traffic(
             channels=channels,
             notes={name: text for name, text in notes.items() if text},
             now=now,
+            speeds=speeds,
         )
 
 
+# How the Dashboard's strip of ports can be coloured: by link state or by load.
+STRIP_MODES = {key: MODES[key] for key in ("state", "traffic")}
+
+
+def strip_mode(value: str | None) -> str:
+    """The Dashboard strip's colour mode asked for, or "state" for anything else."""
+    return value if value in STRIP_MODES else "state"
+
+
+def dashboard_query(color: str, *, keep: bool = False) -> str:
+    """The Dashboard's choice of strip colour mode as a query string ("" for the
+    one it opens with, unless ``keep``: the buttons that pick it write it)."""
+    color = strip_mode(color)
+    return f"?color={color}" if color != "state" or keep else ""
+
+
+def dashboard_ports(
+    request: Request, switch_id: int, reading: PortReading | None, color: str
+) -> Face | None:
+    """The Dashboard's strip: every port on a compact front panel, coloured by
+    ``color`` (see ``STRIP_MODES``), with In and Out measured from the byte
+    counters when there was an earlier reading. Each port opens on the Ports
+    page with its side panel. None without a reading."""
+    if reading is None or not reading.live:
+        return None
+    color = strip_mode(color)
+    with open_db(request.app.state.settings.db_path) as conn:
+        labels = get_labels(conn, switch_id)
+    return draw_face(
+        reading.live,
+        color,
+        labels,
+        link=lambda name: ports_link("all", color, name),
+        compact=True,
+    )
+
+
 @router.get("/live/dashboard", response_class=HTMLResponse)
-def live_dashboard(request: Request, username: str = Depends(live_login_required)) -> Response:
-    """The dashboard's figures and its traffic cards. The Dashboard refreshes by
-    itself even for a browser set to Off, for its traffic cards; the slower
-    dashboard reading is then taken at most every ``HISTORY_HEALTH_SECONDS``."""
+def live_dashboard(
+    request: Request,
+    username: str = Depends(live_login_required),
+    color: str = "state",
+) -> Response:
+    """The dashboard's figures, health tiles and Needs attention box, its strip
+    of ports (coloured by ``color``) and its traffic cards. The
+    Dashboard refreshes by itself even for a browser set to Off, for its
+    traffic cards; the slower dashboard reading is then taken at most every
+    ``HISTORY_HEALTH_SECONDS``."""
     connection, target, error = stored_switch(request)
     if connection is None or target is None:
         # Nothing to read; the page shows why when it is reloaded.
@@ -152,6 +200,29 @@ def live_dashboard(request: Request, username: str = Depends(live_login_required
     now = time.time()
     with open_db(request.app.state.settings.db_path) as conn:
         stored = stored_health(conn, connection.id, now)
+        tiles = (
+            health_tiles(conn, connection.id, data, answer.trail, ports.trail, now=now, floor=floor)
+            if data is not None
+            else []
+        )
+        account = get_user(conn, username)
+        attention, dismissed = (
+            shown_attention(
+                conn,
+                account.id if account else None,
+                connection.id,
+                needs_attention(
+                    conn,
+                    connection.id,
+                    data,
+                    ports.value.ports if ports.value else [],
+                    get_labels(conn, connection.id),
+                    now=now,
+                ),
+            )
+            if data is not None
+            else ([], 0)
+        )
     return no_cache(
         templates.TemplateResponse(
             request,
@@ -159,15 +230,24 @@ def live_dashboard(request: Request, username: str = Depends(live_login_required
             {
                 "status": status,
                 "data": data,
-                "problems": health_problems(data) if data else [],
+                "attention": attention,
+                "attention_dismissed": dismissed,
+                "dashboard_back": "/" + dashboard_query(color),
+                "history_on": request.app.state.settings.history_interval > 0,
                 "live_at": int(max(answer.read_at, ports.read_at)),
                 "live_problem": live_problem_message(answer) or live_problem_message(ports),
                 "trail_chart": health_trail_chart(
                     answer.trail, now=now, floor=floor, stored=stored
                 ),
+                "health_tiles": tiles,
                 "traffic_cards": dashboard_traffic(
                     request, connection.id, ports.trail, ports.value, channels, now
                 ),
+                "ports_face": dashboard_ports(request, connection.id, ports.value, color),
+                "strip_color": strip_mode(color),
+                "strip_modes": STRIP_MODES,
+                "dashboard_query": dashboard_query,
+                "ports_link": ports_link,
             },
         )
     )

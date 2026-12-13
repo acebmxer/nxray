@@ -64,6 +64,11 @@ def _temperature_points(trail: Trail) -> dict[str, list[Point]]:
     return found
 
 
+# The same two under public names, for the Dashboard's health tiles (app/dashboard_tiles.py).
+health_points = _health_points
+temperature_points = _temperature_points
+
+
 def _measured_ports(trail: Trail) -> list[tuple[float, list[PortFigures]]]:
     """The readings of the ports trail that have rates measured from the byte
     counters (the first reading after a pause has none), with the ports that are up."""

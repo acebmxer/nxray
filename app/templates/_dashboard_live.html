@@ -1,32 +1,94 @@
 {#- The dashboard's figures: drawn with the page and again, alone, by /live/dashboard. -#}
 {% from "_chart.html" import chart %}
-<div data-live-region="health" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
+{% from "_ports_live.html" import face_legend %}
+{% from "_headroom.html" import headroom %}
+<div data-live-region="health" class="dash" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
 {% if live_problem %}
 <p class="alert alert-error" role="alert">{{ live_problem }}</p>
 {% endif %}
 {% if data %}
-{% if problems %}
+{#- The Ports strip first, so every port's state is the first thing on the page (#155). -#}
+<section class="card">
+  <div class="box-head">
+    <h2 class="card-title">Ports</h2>
+    {% if ports_face %}
+    <nav class="seg" aria-label="Colour the ports by">
+      {% for key, label in strip_modes.items() %}
+      <a class="{% if strip_color == key %}seg-on{% endif %}" href="/{{ dashboard_query(key, keep=True) }}"{% if strip_color == key %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <span class="box-gap"></span>
+    <a class="btn btn-quiet" href="{{ ports_link('all', strip_color) }}">Every port in detail</a>
+  </div>
+  {% if ports_face %}
+  <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
+  {{ face_legend(ports_face, none) }}
+  <p class="note">{% if strip_color == "traffic" %}Each port's busier direction, In or Out, as a share of the link's speed. {% endif %}Hover over a port for its name, label, state, speed and traffic; click it to open it on the Ports page.</p>
+  {% else %}
+  <dl class="facts">
+    <dt>Ethernet ports</dt><dd>{{ data.ports.total }}</dd>
+    <dt>Up</dt><dd>{{ data.ports.up }}</dd>
+    <dt>Down</dt><dd>{{ data.ports.down }}</dd>
+    <dt>No transceiver</dt><dd>{{ data.ports.no_transceiver }}</dd>
+  </dl>
+  {% endif %}
+</section>
+{% if health_tiles %}
+<div class="health-tiles">
+  {% for tile in health_tiles %}
+  <section class="tile tile-{{ tile.level }}"{% if tile.summary %} title="{{ tile.summary }}"{% endif %}>
+    <div class="tile-text">
+      <h2 class="tile-label">{{ tile.label }}</h2>
+      <p class="tile-value">{{ tile.value }}</p>
+      <p class="tile-detail">{{ tile.detail }}</p>
+    </div>
+    <div class="tile-spark">{% if tile.svg %}{{ tile.svg }}{% endif %}</div>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+{#- Dismissing a line hides it for this account until the problem is over (#156). -#}
+{% macro attention_form(action, label, problems=[]) %}
+<form method="post" action="/dashboard/attention" class="attention-form">
+  <input type="hidden" name="csrf" value="{{ form_token(request) }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="back" value="{{ dashboard_back }}">
+  {% for problem in problems %}<input type="hidden" name="problem" value="{{ problem }}">{% endfor %}
+  <button type="submit" class="btn btn-quiet">{{ label }}</button>
+</form>
+{% endmacro %}
+{% if attention %}
 <div class="alert alert-error" role="alert">
   <strong>Needs attention</strong>
   <ul class="problems">
-    {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+    {% for line in attention %}<li><span>{{ line.words }} <a href="{{ line.href }}">{{ line.link_text }}</a></span>{{ attention_form("dismiss", "Dismiss", [line.problem]) }}</li>{% endfor %}
   </ul>
+  {% if attention|length > 1 or attention_dismissed %}
+  <div class="attention-hidden">
+    {% if attention_dismissed %}{{ attention_dismissed }} more {{ "line" if attention_dismissed == 1 else "lines" }} dismissed. {{ attention_form("show", "Show again") }}{% endif %}
+    {% if attention|length > 1 %}{{ attention_form("dismiss", "Dismiss all", attention|map(attribute="problem")|list) }}{% endif %}
+  </div>
+  {% endif %}
 </div>
+{% elif attention_dismissed %}
+<div class="note health-status attention-hidden">{{ status.message }} {{ attention_dismissed }} {{ "problem" if attention_dismissed == 1 else "problems" }} you dismissed {{ "is" if attention_dismissed == 1 else "are" }} not over yet. {{ attention_form("show", "Show again") }}</div>
 {% else %}
-<p class="alert alert-ok">{{ status.message }} Temperatures, fans and power supplies are all OK.</p>
+<p class="note health-status">{{ status.message }} Temperatures, fans and power supplies are all OK. The last restart was a normal one.{% if history_on %} No port had new errors or went up and down in the last hour.{% endif %}</p>
 {% endif %}
 {% endif %}
 {% include "_traffic_cards.html" %}
 {% if data %}
 {% set env = data.environment %}
 
-<div class="grid">
+
+{#- The lower cards side by side, as many as the width takes (#154). -#}
+<div class="dash-lower">
+  <div class="dash-stack">
   <section class="card">
     <h2 class="card-title">Switch</h2>
+    {#- The name, model and NX-OS version are in the top bar of every page. -#}
     <dl class="facts">
-      <dt>Hostname</dt><dd>{{ data.system.hostname }}</dd>
-      <dt>Model</dt><dd>{{ data.system.model }}</dd>
-      <dt>NX-OS</dt><dd>{{ data.system.nxos_version }}</dd>
       <dt>Up for</dt><dd>{{ data.system.uptime }}</dd>
       {% if data.system.last_reset_reason %}
       <dt>Last restart</dt><dd>{{ data.system.last_reset_reason }}</dd>
@@ -50,68 +112,79 @@
       <dt>Load (1 min)</dt><dd>{{ data.resources.load_1min or "unknown" }}</dd>
     </dl>
   </section>
+  </div>
 
-  <section class="card">
-    <h2 class="card-title">Ports</h2>
-    <dl class="facts">
-      <dt>Ethernet ports</dt><dd>{{ data.ports.total }}</dd>
-      <dt>Up</dt><dd>{{ data.ports.up }}</dd>
-      <dt>Down</dt><dd>{{ data.ports.down }}</dd>
-      <dt>No transceiver</dt><dd>{{ data.ports.no_transceiver }}</dd>
-    </dl>
-    <p class="note"><a href="/ports">Every port in detail</a></p>
-  </section>
-
-  <section class="card">
+  <section class="card" id="power">
     <h2 class="card-title">Power</h2>
-    <table class="table">
-      <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>
-      <tbody>
-        {% for psu in env.power_supplies %}
-        <tr>
-          <td>{{ psu.number }}</td>
-          <td>{{ psu.model }}</td>
-          <td>{% if psu.input_w is not none %}{{ psu.input_w }} W{% endif %}</td>
-          <td>{% if psu.output_w is not none %}{{ psu.output_w }} W{% endif %}</td>
-          <td>{% if psu.capacity_w is not none %}{{ psu.capacity_w }} W{% endif %}</td>
-          <td><span class="badge {{ 'badge-ok' if psu.ok else 'badge-crit' }}">{{ "OK" if psu.ok else (psu.status or "Unknown") }}</span></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6">The switch reported no power supplies.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <dl class="facts facts-after">
-      <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W{% else %}unknown{% endif %}</dd>
-      <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
-    </dl>
+    {% set bars = power_bars(env) %}
+    {% if bars %}
+    {{ headroom(bars) }}
+    <p class="note">Each bar is the power a supply gives the switch against what it can give{% if env.total_capacity_w is not none %}; All supplies is set against {{ env.total_capacity_w }} W, what the switch can count on in its {{ env.redundancy_mode or "current" }} mode{% endif %}. Hover over a bar for its figures.</p>
+    {% else %}
+    <p>The switch reported no power supplies.</p>
+    {% endif %}
+    {% if env.power_supplies %}
+    <details class="settings-group">
+      <summary>All figures</summary>
+      <table class="table">
+        <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for psu in env.power_supplies %}
+          <tr>
+            <td>{{ psu.number }}</td>
+            <td>{{ psu.model }}</td>
+            <td>{% if psu.input_w is not none %}{{ psu.input_w }} W{% endif %}</td>
+            <td>{% if psu.output_w is not none %}{{ psu.output_w }} W{% endif %}</td>
+            <td>{% if psu.capacity_w is not none %}{{ psu.capacity_w }} W{% endif %}</td>
+            <td><span class="badge {{ 'badge-ok' if psu.ok else 'badge-crit' }}">{{ "OK" if psu.ok else (psu.status or "Unknown") }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <dl class="facts facts-after">
+        <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W from the mains{% else %}unknown{% endif %}</dd>
+        <dt>Total output</dt><dd>{% if env.total_output_w is not none %}{{ env.total_output_w }} W{% else %}unknown{% endif %}</dd>
+        <dt>Usable capacity</dt><dd>{% if env.total_capacity_w is not none %}{{ env.total_capacity_w }} W{% else %}unknown{% endif %}</dd>
+        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
+      </dl>
+    </details>
+    {% endif %}
   </section>
-</div>
 
-<section class="card">
+<section class="card" id="temperatures">
   <h2 class="card-title">Temperatures</h2>
-  <table class="table">
-    <thead><tr><th>Sensor</th><th>Now</th><th>Minor limit</th><th>Major limit</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for sensor in env.temperatures %}
-      <tr>
-        <td>{{ sensor.name }}</td>
-        <td>{% if sensor.current_c is not none %}{{ sensor.current_c }}°C{% else %}unknown{% endif %}</td>
-        <td>{% if sensor.minor_c is not none %}{{ sensor.minor_c }}°C{% endif %}</td>
-        <td>{% if sensor.major_c is not none %}{{ sensor.major_c }}°C{% endif %}</td>
-        <td><span class="badge badge-{{ sensor.level }}">{{ {"ok": "OK", "warn": "Above minor", "crit": "Above major"}.get(sensor.level, "Unknown") }}</span></td>
-      </tr>
-      {% else %}
-      <tr><td colspan="5">The switch reported no temperature sensors.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% set bars = temperature_bars(env) %}
+  {% if bars %}
+  {{ headroom(bars) }}
+  <p class="note">Each bar runs from 0°C; the amber line is the sensor's minor limit and the red line its major limit. Hover over a bar for its figures.</p>
+  {% else %}
+  <p>The switch reported no temperature sensors.</p>
+  {% endif %}
   {% if env.fans|selectattr("direction", "equalto", "back-to-front")|list %}
   <p class="note">Intake and Exhaust are the switch's own names for where two sensors sit in the chassis. This switch's fans blow back-to-front (see Fans below): air goes in at the power supplies and out at the ports, so Exhaust can read a degree or two below Intake. That is not a fault.</p>
   {% endif %}
+  {% if env.temperatures %}
+  <details class="settings-group">
+    <summary>All figures</summary>
+    <table class="table">
+      <thead><tr><th>Sensor</th><th>Now</th><th>Minor limit</th><th>Major limit</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for sensor in env.temperatures %}
+        <tr>
+          <td>{{ sensor.name }}</td>
+          <td>{% if sensor.current_c is not none %}{{ sensor.current_c }}°C{% else %}unknown{% endif %}</td>
+          <td>{% if sensor.minor_c is not none %}{{ sensor.minor_c }}°C{% endif %}</td>
+          <td>{% if sensor.major_c is not none %}{{ sensor.major_c }}°C{% endif %}</td>
+          <td><span class="badge badge-{{ sensor.level }}">{{ {"ok": "OK", "warn": "Above minor", "crit": "Above major"}.get(sensor.level, "Unknown") }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
 </section>
 
-<section class="card">
+<section class="card" id="fans">
   <h2 class="card-title">Fans</h2>
   <p class="lead">Fan speed: {% if env.fan_speed_percent is not none %}{{ env.fan_speed_percent }}%{% else %}unknown{% endif %}</p>
   <table class="table">
@@ -131,6 +204,7 @@
   </table>
 </section>
 {% if trail_chart %}{{ chart(trail_chart) }}{% endif %}
+</div>
 {% endif %}
 <p class="note">These figures refresh by themselves at the pace of the Refresh box in the top bar (Live unless you pick another interval). Pause there to hold them.</p>
 </div>

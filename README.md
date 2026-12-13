@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
-[![Tests](https://img.shields.io/badge/tests-4403%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-4465%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 
@@ -236,10 +236,15 @@ along the way that no stage below covers is added to the stage it fits best.
 2. **Switch setup**: a setup page that connects to the switch and creates
    NXray's own read-only account on it; clear messages when the switch can't
    be reached or refuses the login; a "Test connection" button. *(built)*
-3. **Dashboard**: hostname, model, NX-OS version, uptime, temperatures against
-   their limits, fans, power supplies and power draw, CPU and memory, port
-   counts, and live In and Out cards for the busiest ports and port-channels
-   over the last 40 minutes. *(built)*
+3. **Dashboard**: health tiles under the port strip (CPU, memory, power draw, temperature,
+   ports up) with 10-minute charts on a scale from zero that turn amber or red when a figure
+   needs a look; one Needs attention box for alarms, an abnormal last restart,
+   ports with new errors and links going up and down, each line dismissable; uptime and last restart,
+   each temperature as a bar against its limits, each power supply and the
+   total as a bar against capacity (every figure kept under "All figures"),
+   fans, CPU and memory, a strip of every port on the front panel
+   coloured by link state or load (at the top), and live In and Out cards for the busiest
+   ports and port-channels over the last 40 minutes. *(built)*
 4. **Ports page**: every port's state, speed, VLAN, description, transceiver,
    traffic and error counters. Read-only. *(built)*
 5. **Port changes**: turn a port on or off and edit its description, with a

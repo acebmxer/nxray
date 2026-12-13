@@ -400,6 +400,18 @@ _MIGRATIONS: list[str] = [
     """
     ALTER TABLE update_state ADD COLUMN latest_version TEXT NOT NULL DEFAULT '';
     """,
+    # 18 -> 19: the Needs attention lines each account dismissed on a switch's Dashboard
+    # (app/dashboard_attention.py, issue #156), kept under the problem's name (not its
+    # words) until the problem is over.
+    """
+    CREATE TABLE attention_dismissed (
+        user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        switch_id    INTEGER NOT NULL,
+        problem      TEXT NOT NULL,
+        dismissed_at REAL NOT NULL,
+        PRIMARY KEY (user_id, switch_id, problem)
+    );
+    """,
 ]
 
 

@@ -130,6 +130,9 @@ class SystemInfo:
     nxos_version: str
     uptime: str
     last_reset_reason: str
+    # When that restart happened, by the switch's own clock, as the switch
+    # words it ("Sun Dec 6 06:16:55 2026"); "" when it names no time.
+    last_reset_time: str = ""
 
 
 @dataclass(frozen=True)
@@ -188,7 +191,11 @@ class Environment:
     fan_speed_percent: int | None
     power_supplies: list[PowerSupply]
     redundancy_mode: str
-    total_draw_w: int | None
+    total_draw_w: int | None  # drawn from the mains by every supply together
+    # What every supply gives the switch together, and what the switch can
+    # count on in its power mode (one supply's worth when redundant).
+    total_output_w: int | None = None
+    total_capacity_w: int | None = None
 
 
 @dataclass(frozen=True)
@@ -237,6 +244,7 @@ def parse_version(body: dict[str, Any]) -> SystemInfo:
             body.get("kern_uptm_days"), body.get("kern_uptm_hrs"), body.get("kern_uptm_mins")
         ),
         last_reset_reason=str(body.get("rr_reason") or ""),
+        last_reset_time=" ".join(str(body.get("rr_ctime") or "").split()),
     )
 
 
@@ -276,15 +284,32 @@ def module_version(module: Any) -> str:
     return text(((mine or versions or [{}])[0]).get("sw"))
 
 
-def last_reset_reason(reset: Any) -> str:
-    """The newest restart reason, from ``show system reset-reason`` (it lists them
-    newest first); "" when the switch lists none."""
+def _newest_reset(reset: Any) -> dict[str, Any]:
+    """The newest row of ``show system reset-reason`` (it lists them newest
+    first); empty when the switch lists none."""
     if not isinstance(reset, dict):
-        return ""
+        return {}
     for slot in rows(reset, "TABLE_reason", "ROW_reason"):
         for entry in rows(slot, "TABLE_rr", "ROW_rr"):
-            return text(entry.get("reason"))
-    return ""
+            return entry
+    return {}
+
+
+def last_reset_reason(reset: Any) -> str:
+    """The newest restart reason, from ``show system reset-reason``; "" when the
+    switch lists none."""
+    return text(_newest_reset(reset).get("reason"))
+
+
+# "1) At 306903 usecs after Sun Dec  6 06:16:55 2026"
+_RESET_TIME = re.compile(r"\bafter\s+(.+?)\s*$")
+
+
+def last_reset_time(reset: Any) -> str:
+    """When the newest restart happened, by the switch's clock ("Sun Dec 6
+    06:16:55 2026"), from ``show system reset-reason``; "" when it names none."""
+    match = _RESET_TIME.search(text(_newest_reset(reset).get("time")).strip())
+    return " ".join(match.group(1).split()) if match else ""
 
 
 def parse_identity(
@@ -303,6 +328,7 @@ def parse_identity(
             uptime.get("kn_up_days"), uptime.get("kn_up_hrs"), uptime.get("kn_up_mins")
         ),
         last_reset_reason=last_reset_reason(reset),
+        last_reset_time=last_reset_time(reset),
     )
 
 
@@ -365,6 +391,8 @@ def parse_environment(body: dict[str, Any]) -> Environment:
         power_supplies=supplies,
         redundancy_mode=str(summary.get("ps_oper_mode", "")),
         total_draw_w=to_int(summary.get("tot_pow_input_actual_draw")),
+        total_output_w=to_int(summary.get("tot_pow_out_actual_draw")),
+        total_capacity_w=to_int(summary.get("tot_pow_capacity")),
     )
 
 
@@ -414,29 +442,52 @@ def load_dashboard(client: NxapiClient) -> Dashboard:
     )
 
 
-def health_problems(dashboard: Dashboard) -> list[str]:
-    """What needs attention, in plain words; empty when everything is fine.
+# What part of the switch a health problem is about, for where it links to.
+TEMPERATURE_PROBLEM = "temperature"
+FAN_PROBLEM = "fan"
+POWER_PROBLEM = "power"
+
+
+def health_problem_items(dashboard: Dashboard) -> list[tuple[str, str]]:
+    """What needs attention, as (kind, words); empty when everything is fine.
 
     Based only on the switch's own judgement: a sensor's alarm status and
     thresholds, and the status the switch reports for each fan and power
-    supply.
+    supply. The kind is one of the ``*_PROBLEM`` names above.
     """
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     for sensor in dashboard.environment.temperatures:
         if sensor.level == "crit":
             problems.append(
-                f"Temperature {sensor.name} is {sensor.current_c}°C, at or above its "
-                f"major limit of {sensor.major_c}°C."
+                (
+                    TEMPERATURE_PROBLEM,
+                    f"Temperature {sensor.name} is {sensor.current_c}°C, at or above its "
+                    f"major limit of {sensor.major_c}°C.",
+                )
             )
         elif sensor.level == "warn":
             problems.append(
-                f"Temperature {sensor.name} is {sensor.current_c}°C, at or above its "
-                f"minor limit of {sensor.minor_c}°C."
+                (
+                    TEMPERATURE_PROBLEM,
+                    f"Temperature {sensor.name} is {sensor.current_c}°C, at or above its "
+                    f"minor limit of {sensor.minor_c}°C.",
+                )
             )
     for fan in dashboard.environment.fans:
         if not fan.ok:
-            problems.append(f"Fan {fan.name} reports {fan.status or 'no status'}.")
+            problems.append((FAN_PROBLEM, f"Fan {fan.name} reports {fan.status or 'no status'}."))
     for supply in dashboard.environment.power_supplies:
         if not supply.ok:
-            problems.append(f"Power supply {supply.number} reports {supply.status or 'no status'}.")
+            problems.append(
+                (
+                    POWER_PROBLEM,
+                    f"Power supply {supply.number} reports {supply.status or 'no status'}.",
+                )
+            )
     return problems
+
+
+def health_problems(dashboard: Dashboard) -> list[str]:
+    """What needs attention, in plain words; empty when everything is fine
+    (``health_problem_items`` without the kinds)."""
+    return [words for _kind, words in health_problem_items(dashboard)]

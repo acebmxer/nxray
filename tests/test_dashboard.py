@@ -8,6 +8,8 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import open_db
+from app.port_labels import set_label
 from tests.conftest import load_fixture
 from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
 
@@ -47,7 +49,7 @@ def _text(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
 
 
-def test_everything_comes_from_one_request_with_the_nxray_account(
+def test_the_figures_come_from_one_request_and_the_ports_from_another(
     logged_in: TestClient, switch: FakeSwitch
 ) -> None:
     assert logged_in.get("/").status_code == 200
@@ -62,6 +64,8 @@ def test_everything_comes_from_one_request_with_the_nxray_account(
             "show system resources",
             "show interface brief",
         ],
+        # For the strip of ports and the traffic cards: every port (#148).
+        ["show interface", "show interface status", "show interface transceiver"],
         # For the traffic cards: which ports make up each port-channel.
         ["show port-channel summary"],
     ]
@@ -85,11 +89,60 @@ def test_dashboard_shows_the_recorded_switch(logged_in: TestClient, switch: Fake
     assert "1 NXA-PAC-650W-PE 43 W 24 W 650 W OK" in text
     assert "Total draw 126 W" in text
     assert "Mode PS-Redundant" in text
-    # CPU, memory, ports
+    # CPU, memory, ports (the strip's legend counts them, #148)
     assert "10.3%" in text and "40.5%" in text
-    assert "Ethernet ports 54" in text
-    assert "No transceiver 54" in text
+    assert "Empty: nothing plugged in 54" in text
     assert "Needs attention" not in text
+
+
+def _ports_card(page: str) -> str:
+    return page.split('<h2 class="card-title">Ports</h2>')[1].split("</section>")[0]
+
+
+def test_the_ports_are_drawn_as_a_strip_of_the_front_panel(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    """#148: every port in its place, standing in for the four counts."""
+    path = logged_in.app.state.settings.db_path  # type: ignore[attr-defined]
+    with open_db(path) as conn:
+        switch_id = conn.execute("SELECT id FROM switch_connection").fetchone()[0]
+        set_label(conn, switch_id, "Ethernet1/5", "NAS", "admin")
+    card = _ports_card(logged_in.get("/").text)
+    assert '<svg class="face face-compact"' in card
+    assert card.count('<a class="face-port"') == 54
+    # A port opens on the Ports page with its side panel, in the same colours.
+    assert 'href="/ports?show=all&amp;color=state&amp;port=Ethernet1/1"' in card
+    # Hovering names the port, its label, state and speed.
+    assert "<title>Ethernet1/5 — NAS\n" in card
+    assert '<a class="seg-on" href="/?color=state" aria-current="true">State</a>' in card
+    assert 'href="/?color=traffic"' in card
+    assert "Ethernet ports" not in card
+
+
+def test_the_strip_can_be_coloured_by_load(logged_in: TestClient, switch: FakeSwitch) -> None:
+    page = logged_in.get("/?color=traffic").text
+    card = _ports_card(page)
+    assert 'href="/ports?show=all&amp;color=traffic&amp;port=Ethernet1/1"' in card
+    assert "Up, under 1 % of the link" in card and "50 % of the link or more" in card
+    assert "as a share of the link's speed" in card
+    # The refresh keeps the colours.
+    assert 'data-live-url="/live/dashboard?color=traffic"' in page
+    answer = logged_in.get("/live/dashboard?color=traffic").text
+    assert "face-compact" in _ports_card(answer)
+    assert "Up, under 1 % of the link" in _ports_card(answer)
+    # Anything else is the State view.
+    assert '<a class="seg-on" href="/?color=state"' in logged_in.get("/?color=vlan").text
+
+
+def test_the_counts_stay_when_the_ports_cannot_be_read(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.reject = {"show interface transceiver"}
+    page = logged_in.get("/").text
+    card = _text(_ports_card(page))
+    assert "face-compact" not in page
+    assert "Ethernet ports 54" in card and "No transceiver 54" in card
+    assert "The switch did not answer" in _text(page)
 
 
 def test_back_to_front_fans_explain_intake_and_exhaust(

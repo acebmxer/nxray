@@ -1,8 +1,8 @@
 """History: sampling the switches once a minute, and drawing what was recorded.
 
 A background thread asks each switch NXray has, one after the other, for
-temperatures, power, fans, CPU, memory and every port's traffic and errors,
-and stores the numbers in the ``history`` table under the switch's id, with
+temperatures, power, fans, CPU, memory and every port's traffic, errors and
+link resets, and stores the numbers in the ``history`` table under the switch's id, with
 each VLAN's traffic estimated from its access ports (``app/traffic.py``). Rows
 older than ``KEEP_DAYS`` are deleted. The pages read only that table;
 opening them costs the switch nothing.
@@ -68,12 +68,19 @@ TRAFFIC_OUT = "traffic_out"
 PORT_IN = "port_in"  # item: port name, bits per second; only while the port is up
 PORT_OUT = "port_out"
 PORT_ERRORS = "port_errors"  # item: port name, errors since the previous sample; only when above 0
+# item: port name, link resets (the link went down or came up) since the
+# previous sample; only when above 0.
+PORT_RESETS = "port_resets"
 # item: VLAN number, bits per second; its access ports that are up added up
 # (app/traffic.py), only for VLANs that have one. An estimate: trunks are left out.
 VLAN_IN = "vlan_in"
 VLAN_OUT = "vlan_out"
 
 Row = tuple[str, str, float]
+
+# Where ``build_rows`` keeps a port's link-reset total, next to its error total
+# kept under its bare name; no port name starts with it.
+RESETS_KEY = "resets:"
 
 # Chart ranges, by the name used in ?range=.
 RANGES = {"1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -112,14 +119,15 @@ def build_rows(
     environment: Environment,
     resources: Resources,
     ports: Sequence[Port],
-    previous_errors: dict[str, int],
+    previous_totals: dict[str, int],
 ) -> tuple[list[Row], dict[str, int]]:
-    """The rows one sample stores, and each port's error total for the next sample.
+    """The rows one sample stores, and each port's totals for the next sample:
+    its errors under its name, its link resets under ``RESETS_KEY`` + its name.
 
-    A port's errors are stored as the increase since the previous sample, and
-    only when there was one. With no earlier total (the first sample after
-    NXray starts) or a total that went down (the counters were cleared) there
-    is nothing honest to store.
+    A port's errors and link resets are stored as the increase since the
+    previous sample, and only when there was one. With no earlier total (the
+    first sample after NXray starts) or a total that went down (the counters
+    were cleared) there is nothing honest to store.
     """
     rows: list[Row] = []
     for sensor in environment.temperatures:
@@ -136,18 +144,23 @@ def build_rows(
     rows.append((TRAFFIC_IN, "", float(sum(port.in_bits_per_second for port in ports))))
     rows.append((TRAFFIC_OUT, "", float(sum(port.out_bits_per_second for port in ports))))
 
-    errors = {port.name: port.errors for port in ports}
+    totals = {port.name: port.errors for port in ports}
+    totals.update({RESETS_KEY + port.name: port.link_resets for port in ports})
     for port in ports:
         if port.up:
             rows.append((PORT_IN, port.name, float(port.in_bits_per_second)))
             rows.append((PORT_OUT, port.name, float(port.out_bits_per_second)))
-        before = previous_errors.get(port.name)
-        if before is not None and port.errors > before:
-            rows.append((PORT_ERRORS, port.name, float(port.errors - before)))
+        for metric, key, now in (
+            (PORT_ERRORS, port.name, port.errors),
+            (PORT_RESETS, RESETS_KEY + port.name, port.link_resets),
+        ):
+            before = previous_totals.get(key)
+            if before is not None and now > before:
+                rows.append((metric, port.name, float(now - before)))
     for vlan in vlan_traffic(ports).values():
         rows.append((VLAN_IN, str(vlan.vlan), float(vlan.in_bits)))
         rows.append((VLAN_OUT, str(vlan.vlan), float(vlan.out_bits)))
-    return rows, errors
+    return rows, totals
 
 
 def record(conn: sqlite3.Connection, switch_id: int, moment: float, rows: Sequence[Row]) -> None:
@@ -174,7 +187,8 @@ def last_sample_time(conn: sqlite3.Connection, switch_id: int) -> float | None:
 
 class Sampler:
     """Takes samples of every switch. Remembers, per switch, each port's error
-    total between them and what the alerts need (``AlertMonitor``)."""
+    and link-reset totals between them and what the alerts need
+    (``AlertMonitor``)."""
 
     def __init__(
         self,
@@ -452,6 +466,16 @@ def read_series(
             (start + (row["slot"] + 0.5) * bucket, row["value"])
         )
     return series
+
+
+def recent_totals(
+    conn: sqlite3.Connection, switch_id: int, metric: str, *, since: float, now: float
+) -> dict[str, float]:
+    """Each item's rows of a count (errors, link resets) added up from ``since``
+    to ``now``: {item: total}. Items with no rows are left out."""
+    span = max(int(now - since) + 1, 1)
+    found = read_series(conn, switch_id, metric, start=since, end=now + 1, bucket=span, total=True)
+    return {item: sum(value for _, value in points) for item, points in found.items()}
 
 
 def fill_zeros(points: Sequence[Point], start: float, end: float, bucket: int) -> list[Point]:

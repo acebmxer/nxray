@@ -144,10 +144,14 @@ def _max_speed(port: Port) -> int:
     return max((int(speed) for speed in _SPEEDS.findall(port.hardware)), default=0)
 
 
-def panel_layout(ports: Sequence[Port], left: float = _PAD) -> tuple[list[Cage], float, float]:
+def panel_layout(
+    ports: Sequence[Port], left: float = _PAD, *, bands: bool = True
+) -> tuple[list[Cage], float, float]:
     """Where each port sits on the panel, plus the picture's width and height.
 
     ``left`` is where the first cage starts (room for the model name before it).
+    Without ``bands`` there is no room above and below the cages for device
+    names, for a picture that is only as tall as the cages.
     """
     groups: dict[tuple[int, int], list[Port]] = {}
     for port in ports:
@@ -162,7 +166,8 @@ def panel_layout(ports: Sequence[Port], left: float = _PAD) -> tuple[list[Cage],
         (wide if is_wide else narrow).append(key)
 
     cages: list[Cage] = []
-    top_y = _PAD + _LABELS
+    band = _LABELS if bands else 0
+    top_y = _PAD + band
     x = float(left)
     for keys, kind in ((sorted(narrow), "sfp"), (sorted(wide), "qsfp")):
         if not keys:
@@ -190,7 +195,7 @@ def panel_layout(ports: Sequence[Port], left: float = _PAD) -> tuple[list[Cage],
         blocks = (len(pairs) - 1) // _BLOCK_PAIRS if kind == "sfp" else 0
         x += (len(pairs) - 1) * pitch + width + blocks * _BLOCK_GAP + _SECTION_GAP
     panel_width = (x - _SECTION_GAP + _PAD) if cages else left + _PAD
-    return cages, panel_width, top_y + _PAIR_HEIGHT + _LABELS + _PAD
+    return cages, panel_width, top_y + _PAIR_HEIGHT + band + _PAD
 
 
 def _sub_number(port: Port) -> int:
@@ -375,25 +380,28 @@ def draw_face(
     model: str = "",
     link: Callable[[str], str] = detail_link,
     selected: str = "",
+    compact: bool = False,
 ) -> Face:
     """The front panel as SVG, plus a legend of the colours it uses with their counts.
 
     With ``neighbors``, each port's tooltip also says what is plugged into it
     and the device's name is written next to the port. ``model`` is written at
     the left; ``link`` gives each port's address; the ``selected`` port is
-    outlined.
+    outlined. ``compact`` leaves out the room for device names above and below
+    the cages (and the names), for the Dashboard's strip.
     """
     labels = labels or {}
     mode = color_mode(mode)
     colours = channel_colours(neighbors) if mode == "channel" else vlan_colours(ports)
     left = _PAD + (_BADGE if model else 0)
-    cages, width, height = panel_layout(ports, left)
+    cages, width, height = panel_layout(ports, left, bands=not compact)
+    face_class = "face face-compact" if compact else "face"
     counts: dict[tuple[str, str], int] = {}
     # Every colour the view can use is in the legend, even with no port in it.
     for key in _FULL_LEGENDS.get(mode, ()):
         counts[key] = 0
     parts = [
-        f'<svg class="face" viewBox="0 0 {width:.0f} {height:.0f}" role="group" '
+        f'<svg class="{face_class}" viewBox="0 0 {width:.0f} {height:.0f}" role="group" '
         f'aria-label="Front panel" xmlns="http://www.w3.org/2000/svg">',
         '<defs><pattern id="face-hatch" width="5" height="5" patternUnits="userSpaceOnUse" '
         'patternTransform="rotate(45)"><rect class="face-hatch-bg" width="5" height="5"/>'
@@ -426,7 +434,7 @@ def draw_face(
     for cage in cages:
         first = cage.ports[0]
         devices = neighbors.for_port(first.name) if neighbors else None
-        if devices and devices.neighbors:
+        if devices and devices.neighbors and not compact:
             device = _fit(short_device_name(devices.neighbors[0].name), pitch[cage.wide] - 3)
             device_y = cage.y - 4 if cage.top else cage.y + cage.height + 10
             parts.append(

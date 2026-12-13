@@ -76,6 +76,9 @@ class Port:
     # Seconds the switch averages In and Out over (``load-interval counter
     # 1``), 0 when not reported.
     load_interval: int = 0
+    # How many times the link was reset (went down or came up) since the
+    # counters were last cleared: the "interface resets" of ``show interface``.
+    link_resets: int = 0
 
     @property
     def errors(self) -> int:
@@ -211,6 +214,7 @@ def parse_ports(
                 fec=str(row.get("eth_admin_fec_state", "")).strip(),
                 fec_oper=str(row.get("eth_oper_fec_state", "")).strip(),
                 load_interval=int_or(row.get("eth_load_interval1_rx")),
+                link_resets=int_or(row.get("eth_reset_cntr")),
             )
         )
     ports.sort(key=lambda port: port_sort_key(port.name))
