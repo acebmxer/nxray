@@ -237,9 +237,10 @@ along the way that no stage below covers is added to the stage it fits best.
    NXray's own read-only account on it; clear messages when the switch can't
    be reached or refuses the login; a "Test connection" button. *(built)*
 3. **Dashboard**: hostname, model, NX-OS version, uptime, temperatures against
-   their limits, fans, power supplies and power draw, CPU and memory, port
-   counts, and live In and Out cards for the busiest ports and port-channels
-   over the last 40 minutes. *(built)*
+   their limits, fans, power supplies and power draw, CPU and memory, a strip
+   of every port on the front panel coloured by link state or load, and live
+   In and Out cards for the busiest ports and port-channels over the last 40
+   minutes. *(built)*
 4. **Ports page**: every port's state, speed, VLAN, description, transceiver,
    traffic and error counters. Read-only. *(built)*
 5. **Port changes**: turn a port on or off and edit its description, with a

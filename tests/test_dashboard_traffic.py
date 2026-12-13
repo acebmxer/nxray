@@ -239,9 +239,13 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     assert ">Ethernet1/43</a>" not in page and ">Ethernet1/1</a>" in page
     assert page.index("port-channel43") < page.index("Ethernet1/1")
     assert page.count('class="card traffic-card"') == 2
-    # Opening the page asks for the dashboard figures and the port-channels only.
-    assert switch.requests[1:] == [["show port-channel summary"]]
-    # The refresh reads the ports too, and draws the same cards.
+    # Opening the page asks for the dashboard figures, every port (for the strip of
+    # ports, #148) and the port-channels.
+    assert switch.requests[1:] == [
+        ["show interface", "show interface status", "show interface transceiver"],
+        ["show port-channel summary"],
+    ]
+    # The refresh draws the same cards.
     answer = logged_in.get("/live/dashboard").text
     assert answer.lstrip().startswith('<div data-live-region="health"')
     assert ">port-channel43</a>" in answer and answer.count('class="card traffic-card"') == 2

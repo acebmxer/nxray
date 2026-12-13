@@ -409,6 +409,8 @@ main.wrap:not(.wrap-alone) > .breadcrumb { margin-bottom: 4px; }
 }
 .grid .card + .card { margin-top: 0; }
 .grid + .card { margin-top: 0; }
+.card + .grid { margin-top: 14px; }
+.grid > .card-wide { grid-column: 1 / -1; }
 
 
 /* ---- facts (label : value lists) ---- */
@@ -863,6 +865,7 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .seg a:hover { color: var(--text); text-decoration: none; }
 .seg .seg-on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .faceplate { padding: 16px 0 6px; }
+.faceplate-strip { padding: 12px 0 4px; }
 .face-legend { margin: 6px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line-soft); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line-soft); }

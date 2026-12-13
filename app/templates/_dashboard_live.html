@@ -1,5 +1,6 @@
 {#- The dashboard's figures: drawn with the page and again, alone, by /live/dashboard. -#}
 {% from "_chart.html" import chart %}
+{% from "_ports_live.html" import face_legend %}
 <div data-live-region="health" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
 {% if live_problem %}
 <p class="alert alert-error" role="alert">{{ live_problem }}</p>
@@ -19,6 +20,33 @@
 {% include "_traffic_cards.html" %}
 {% if data %}
 {% set env = data.environment %}
+
+<section class="card">
+  <div class="box-head">
+    <h2 class="card-title">Ports</h2>
+    {% if ports_face %}
+    <nav class="seg" aria-label="Colour the ports by">
+      {% for key, label in strip_modes.items() %}
+      <a class="{% if strip_color == key %}seg-on{% endif %}" href="/?color={{ key }}"{% if strip_color == key %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <span class="box-gap"></span>
+    <a class="btn btn-quiet" href="{{ ports_link('all', strip_color) }}">Every port in detail</a>
+  </div>
+  {% if ports_face %}
+  <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
+  {{ face_legend(ports_face, none) }}
+  <p class="note">{% if strip_color == "traffic" %}Each port's busier direction, In or Out, as a share of the link's speed. {% endif %}Hover over a port for its name, label, state, speed and traffic; click it to open it on the Ports page.</p>
+  {% else %}
+  <dl class="facts">
+    <dt>Ethernet ports</dt><dd>{{ data.ports.total }}</dd>
+    <dt>Up</dt><dd>{{ data.ports.up }}</dd>
+    <dt>Down</dt><dd>{{ data.ports.down }}</dd>
+    <dt>No transceiver</dt><dd>{{ data.ports.no_transceiver }}</dd>
+  </dl>
+  {% endif %}
+</section>
 
 <div class="grid">
   <section class="card">
@@ -51,18 +79,7 @@
     </dl>
   </section>
 
-  <section class="card">
-    <h2 class="card-title">Ports</h2>
-    <dl class="facts">
-      <dt>Ethernet ports</dt><dd>{{ data.ports.total }}</dd>
-      <dt>Up</dt><dd>{{ data.ports.up }}</dd>
-      <dt>Down</dt><dd>{{ data.ports.down }}</dd>
-      <dt>No transceiver</dt><dd>{{ data.ports.no_transceiver }}</dd>
-    </dl>
-    <p class="note"><a href="/ports">Every port in detail</a></p>
-  </section>
-
-  <section class="card">
+  <section class="card card-wide">
     <h2 class="card-title">Power</h2>
     <table class="table">
       <thead><tr><th>Supply</th><th>Model</th><th>Input</th><th>Output</th><th>Capacity</th><th>Status</th></tr></thead>

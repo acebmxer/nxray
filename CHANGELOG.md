@@ -9,6 +9,16 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+### Added
+
+- **The Dashboard draws every port (#148).** The Ports card used to give four counts (Ethernet
+  ports, Up, Down, No transceiver). It is now a small front panel with every port in its place,
+  coloured by **State** (link and speed) or **Traffic** (share of the link's speed in use,
+  measured from the byte counters), with a count per colour. Hovering over a port shows its
+  name, label, state, speed and In and Out; clicking it opens it on the Ports page with its side
+  panel. It refreshes with the rest of the Dashboard. Opening the Dashboard now also reads every
+  port, through the same shared reading as the refresh and the Ports page.
+
 ## [0.4.2] - 2026-12-06
 
 ### Fixed

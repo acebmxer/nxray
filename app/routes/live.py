@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from app.dashboard_traffic import TrafficCard, traffic_cards
 from app.db import open_db
 from app.dependencies import live_login_required, may_change, stored_switch, templates
-from app.face import color_mode, draw_face, short_device_name, speed_class
+from app.face import MODES, Face, color_mode, draw_face, short_device_name, speed_class
 from app.history import LIVE
 from app.live import (
     CHANNELS,
@@ -133,11 +133,44 @@ def dashboard_traffic(
         )
 
 
+# How the Dashboard's strip of ports can be coloured: by link state or by load.
+STRIP_MODES = {key: MODES[key] for key in ("state", "traffic")}
+
+
+def strip_mode(value: str | None) -> str:
+    """The Dashboard strip's colour mode asked for, or "state" for anything else."""
+    return value if value in STRIP_MODES else "state"
+
+
+def dashboard_ports(
+    request: Request, switch_id: int, reading: PortReading | None, color: str
+) -> Face | None:
+    """The Dashboard's strip: every port on a compact front panel, coloured by
+    ``color`` (see ``STRIP_MODES``), with In and Out measured from the byte
+    counters when there was an earlier reading. Each port opens on the Ports
+    page with its side panel. None without a reading."""
+    if reading is None or not reading.live:
+        return None
+    color = strip_mode(color)
+    with open_db(request.app.state.settings.db_path) as conn:
+        labels = get_labels(conn, switch_id)
+    return draw_face(
+        reading.live,
+        color,
+        labels,
+        link=lambda name: ports_link("all", color, name),
+        compact=True,
+    )
+
+
 @router.get("/live/dashboard", response_class=HTMLResponse)
-def live_dashboard(request: Request, username: str = Depends(live_login_required)) -> Response:
-    """The dashboard's figures and its traffic cards. The Dashboard refreshes by
-    itself even for a browser set to Off, for its traffic cards; the slower
-    dashboard reading is then taken at most every ``HISTORY_HEALTH_SECONDS``."""
+def live_dashboard(
+    request: Request, username: str = Depends(live_login_required), color: str = "state"
+) -> Response:
+    """The dashboard's figures, its strip of ports (coloured by ``color``) and
+    its traffic cards. The Dashboard refreshes by itself even for a browser set
+    to Off, for its traffic cards; the slower dashboard reading is then taken
+    at most every ``HISTORY_HEALTH_SECONDS``."""
     connection, target, error = stored_switch(request)
     if connection is None or target is None:
         # Nothing to read; the page shows why when it is reloaded.
@@ -168,6 +201,10 @@ def live_dashboard(request: Request, username: str = Depends(live_login_required
                 "traffic_cards": dashboard_traffic(
                     request, connection.id, ports.trail, ports.value, channels, now
                 ),
+                "ports_face": dashboard_ports(request, connection.id, ports.value, color),
+                "strip_color": strip_mode(color),
+                "strip_modes": STRIP_MODES,
+                "ports_link": ports_link,
             },
         )
     )

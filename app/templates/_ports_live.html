@@ -26,15 +26,21 @@
   </dl>
 {% endmacro %}
 
-{% macro face_block() %}
-<div data-live-region="face">
-  <div class="faceplate">{{ face.svg }}</div>
+{#- The colours a front panel uses, each with how many ports have it; the
+    Dashboard's strip of ports uses it too. -#}
+{% macro face_legend(face, labels) %}
   <ul class="legend face-legend">
     {% for entry in face.legend %}
     <li><span class="swatch {{ entry.css }}"></span>{{ entry.label }} <span class="legend-values">{{ entry.count }}</span></li>
     {% endfor %}
     {% if labels %}<li><span class="swatch swatch-mark"></span>Has a label</li>{% endif %}
   </ul>
+{% endmacro %}
+
+{% macro face_block() %}
+<div data-live-region="face">
+  <div class="faceplate">{{ face.svg }}</div>
+  {{ face_legend(face, labels) }}
   {% if color == "traffic" %}<p class="note">The busier direction {{ window_words() }}, as a share of the link's speed.</p>{% endif %}
   {% if color == "errors" %}<p class="note">Errors and discards since the switch's counters were last cleared.</p>{% endif %}
   {% if color in ("vlan", "channel") %}<p class="note">Ports without a link are drawn faded. Colours repeat after eight; hover over a port to be sure.</p>{% endif %}

@@ -134,6 +134,16 @@ soon as the page opens. The Dashboard refreshes by itself: the Refresh box shows
 (CPU, memory, temperatures, fans, power) are read at most every 10 seconds while
 the ports are read every 2. Pick another interval to slow it, or **Pause**.
 
+Below the cards, the Dashboard's **Ports** card draws every port in its place on
+a small front panel: **State** colours each port by its link (up and at which
+speed, down with something plugged in, empty, turned off), **Traffic** by the
+share of the link's speed its busier direction uses, measured from the byte
+counters. The legend counts the ports in each colour. Hovering over a port
+shows its name, label, state, speed and In and Out; clicking it opens it on the
+Ports page with its side panel. The strip moves with the rest of the Dashboard.
+If the switch does not give the ports' details, the card shows the port counts
+instead.
+
 The Traffic and History pages open on **Live, 40 minutes**, the first of their
 range links, and their charts move by themselves (the Refresh box shows **Live**
 there, even for a browser set to **Off**; pick another time to slow it, or a

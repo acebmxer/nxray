@@ -1,10 +1,11 @@
 """The landing page after logging in: the switch's health at a glance.
 
 The figures come from one NX-API request made with NXray's own read-only
-account each time the page opens. The traffic cards are drawn from what the
-live refresh has already kept and the stored minutes; only the list of
-port-channels is asked for, at most once a minute, so a port-channel's card
-is there from the start. The page then refreshes by itself
+account each time the page opens. Every port is read through the live cache
+for the strip of ports (a reading the refresh took a moment ago is used as it
+is); the traffic cards are drawn from that reading's trail and the stored
+minutes, and the list of port-channels is asked for at most once a minute, so
+a port-channel's card is there from the start. The page then refreshes by itself
 (``/live/dashboard``), even for a browser set to Off, so the cards move.
 """
 
@@ -17,8 +18,17 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.db import open_db
 from app.dependencies import login_required, stored_switch, templates
-from app.live import HEALTH, PORTS, health_trail_chart, stored_health
-from app.routes.live import dashboard_traffic, read_port_channels
+from app.live import HEALTH, health_trail_chart, stored_health
+from app.routes.live import (
+    STRIP_MODES,
+    dashboard_ports,
+    dashboard_traffic,
+    live_problem_message,
+    read_port_answer,
+    read_port_channels,
+    strip_mode,
+)
+from app.routes.ports import ports_link
 from app.switch import Dashboard, health_problems
 from app.switch_connection import set_switch_identity
 from app.switch_setup import ConnectionStatus, load_dashboard_status
@@ -27,7 +37,9 @@ router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-def dashboard(request: Request, username: str = Depends(login_required)) -> Response:
+def dashboard(
+    request: Request, username: str = Depends(login_required), color: str = "state"
+) -> Response:
     connection, target, error = stored_switch(request)
     status = ConnectionStatus(False, error) if error else None
     data: Dashboard | None = None
@@ -49,15 +61,25 @@ def dashboard(request: Request, username: str = Depends(login_required)) -> Resp
         trail, now=now, floor=request.app.state.settings.live_min_interval, stored=stored
     )
     cards = []
+    ports_face = None
+    ports_problem = ""
+    color = strip_mode(color)
     if connection is not None and target is not None and data is not None:
+        # Every port, through the cache the refresh uses: a reading another
+        # page took a moment ago is used as it is.
+        ports = read_port_answer(
+            request, connection.id, target, request.app.state.settings.live_min_interval
+        )
+        ports_problem = live_problem_message(ports)
         cards = dashboard_traffic(
             request,
             connection.id,
-            cache.trail(connection.id, PORTS),
-            cache.latest(connection.id, PORTS),
+            ports.trail,
+            ports.value,
             read_port_channels(request, connection.id, target),
             now,
         )
+        ports_face = dashboard_ports(request, connection.id, ports.value, color)
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -68,11 +90,15 @@ def dashboard(request: Request, username: str = Depends(login_required)) -> Resp
             "data": data,
             "problems": health_problems(data) if data else [],
             "live_page": HEALTH,
-            "live_url": "/live/dashboard",
+            "live_url": "/live/dashboard" + ("" if color == "state" else f"?color={color}"),
             "live_default": "live",
             "live_at": int(now),
-            "live_problem": "",
+            "live_problem": ports_problem,
             "trail_chart": trail_chart,
             "traffic_cards": cards,
+            "ports_face": ports_face,
+            "strip_color": color,
+            "strip_modes": STRIP_MODES,
+            "ports_link": ports_link,
         },
     )
