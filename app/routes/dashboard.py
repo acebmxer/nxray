@@ -30,7 +30,6 @@ from app.dashboard_attention import (
     undismiss,
 )
 from app.dashboard_tiles import HealthTile, health_tiles
-from app.dashboard_traffic import SCALES, traffic_scale
 from app.db import open_db
 from app.dependencies import (
     current_account,
@@ -65,7 +64,6 @@ def dashboard(
     request: Request,
     username: str = Depends(login_required),
     color: str = "state",
-    scale: str = "",
 ) -> Response:
     connection, target, error = stored_switch(request)
     status = ConnectionStatus(False, error) if error else None
@@ -94,7 +92,6 @@ def dashboard(
     ports_face = None
     ports_problem = ""
     color = strip_mode(color)
-    scale = traffic_scale(scale)
     if connection is not None and target is not None and data is not None:
         # Every port, through the cache the refresh uses: a reading another
         # page took a moment ago is used as it is.
@@ -109,7 +106,6 @@ def dashboard(
             ports.value,
             read_port_channels(request, connection.id, target),
             now,
-            scale,
         )
         ports_face = dashboard_ports(request, connection.id, ports.value, color)
         with open_db(request.app.state.settings.db_path) as conn:
@@ -146,10 +142,10 @@ def dashboard(
             "data": data,
             "attention": attention,
             "attention_dismissed": dismissed,
-            "dashboard_back": "/" + dashboard_query(color, scale),
+            "dashboard_back": "/" + dashboard_query(color),
             "history_on": request.app.state.settings.history_interval > 0,
             "live_page": HEALTH,
-            "live_url": "/live/dashboard" + dashboard_query(color, scale),
+            "live_url": "/live/dashboard" + dashboard_query(color),
             "live_default": "live",
             "live_at": int(now),
             "live_problem": ports_problem,
@@ -159,8 +155,6 @@ def dashboard(
             "ports_face": ports_face,
             "strip_color": color,
             "strip_modes": STRIP_MODES,
-            "traffic_scale": scale,
-            "traffic_scales": SCALES,
             "dashboard_query": dashboard_query,
             "ports_link": ports_link,
         },

@@ -33,10 +33,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   or the port's page. A reload, a software install or upgrade, or the power being switched off and
   on count as a normal restart. History now also stores each port's link resets, one count a
   minute, for this. With history off, no port is listed.
-- **Dashboard traffic cards can be compared (#150).** Buttons above the cards pick the scale:
-  **Share of link speed** (the default; every card on one scale in %, with the link's speed and
-  the share now beside In and Out), **Same scale for all** (one scale in bits per second), or
-  **Each card's own scale** (as before). Every card is the same size, three to a row, busiest
+- **Dashboard traffic cards all the same size (#150).** Each card keeps its own scale and shows
+  the link's speed beside In and Out. Every card is the same size, three to a row, busiest
   first, and the cards of a last row that is not full share it, so the grid has no gaps; each
   chart keeps a calm height with its text at the page's size on any screen width, where it used
   to grow with the card and fill a wide screen (#154). The whole Dashboard is now about half its

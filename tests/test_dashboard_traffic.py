@@ -16,7 +16,6 @@ from app.dashboard_traffic import (
     card_items,
     card_places,
     minute_average,
-    share_text,
     traffic_cards,
     window_average,
 )
@@ -260,7 +259,7 @@ def test_a_card_has_no_jump_where_the_stored_minutes_end(db: sqlite3.Connection)
     assert max(heights) == pytest.approx(min(heights), rel=0.1)
 
 
-# ---- the scales and the grid (#150) ---------------------------------------------------
+# ---- the scale and the grid (#150) -----------------------------------------------------
 
 
 def _two_ports(now: float) -> list[tuple[float, dict[str, PortFigures]]]:
@@ -277,47 +276,13 @@ def _top_label(card) -> str:
     return re.findall(r'text-anchor="start">([^<]+)<', str(card.svg))[-1]
 
 
-def test_cards_can_be_drawn_as_a_share_of_the_link_speed(db: sqlite3.Connection) -> None:
+def test_each_card_is_drawn_on_its_own_scale(db: sqlite3.Connection) -> None:
     now = time.time()
-    speeds = {"Ethernet1/1": 25_000_000_000, "Ethernet1/2": 1_000_000_000}
-    cards = traffic_cards(
-        db, 1, _two_ports(now), channels=[], notes={}, now=now, speeds=speeds, scale="link"
-    )
-    first, second = cards
-    assert (first.name, first.speed, first.share_in) == ("Ethernet1/1", "25 Gb/s", "8%")
-    assert (second.speed, second.share_in) == ("1 Gb/s", "50%")
-    assert first.now_in == "2 Gb/s"  # the rate itself is still written
-    # One axis in % for both: the quiet 1 Gb/s link is the fuller one.
-    assert _top_label(first) == _top_label(second) == "60%"
-    assert min(_ys(str(second.svg), "s0")) < min(_ys(str(first.svg), "s0"))
+    cards = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now)
+    assert (_top_label(cards[0]), _top_label(cards[1])) == ("2 Gb/s", "600 Mb/s")
 
 
-def test_cards_can_share_one_scale_or_keep_their_own(db: sqlite3.Connection) -> None:
-    now = time.time()
-    shared = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="shared")
-    assert _top_label(shared[0]) == _top_label(shared[1]) == "2 Gb/s"
-    own = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="own")
-    assert (_top_label(own[0]), _top_label(own[1])) == ("2 Gb/s", "600 Mb/s")
-    assert not own[0].share_in and not own[0].own_scale
-
-
-def test_a_link_of_unknown_speed_keeps_its_own_scale(db: sqlite3.Connection) -> None:
-    now = time.time()
-    cards = traffic_cards(
-        db,
-        1,
-        _two_ports(now),
-        channels=[],
-        notes={},
-        now=now,
-        speeds={"Ethernet1/1": 25_000_000_000},
-        scale="link",
-    )
-    assert [card.own_scale for card in cards] == [False, True]
-    assert _top_label(cards[1]) == "600 Mb/s" and cards[1].speed == ""
-
-
-def test_a_port_channel_is_a_share_of_its_members_that_are_up(db: sqlite3.Connection) -> None:
+def test_a_port_channel_s_speed_is_its_members_that_are_up(db: sqlite3.Connection) -> None:
     now = time.time()
     channel = PortChannel("port-channel41", ("Ethernet1/41", "Ethernet1/42"), "LACP", True)
     trail = [
@@ -331,10 +296,8 @@ def test_a_port_channel_is_a_share_of_its_members_that_are_up(db: sqlite3.Connec
         for seconds in (4, 2, 0)
     ]
     speeds = {"Ethernet1/41": 25_000_000_000, "Ethernet1/42": 25_000_000_000}
-    (card,) = traffic_cards(
-        db, 1, trail, channels=[channel], notes={}, now=now, speeds=speeds, scale="link"
-    )
-    assert (card.speed, card.share_in) == ("25 Gb/s", "20%")
+    (card,) = traffic_cards(db, 1, trail, channels=[channel], notes={}, now=now, speeds=speeds)
+    assert (card.speed, card.now_in) == ("25 Gb/s", "5 Gb/s")
 
 
 def test_every_card_is_the_same_size_and_the_grid_has_no_hole() -> None:
@@ -348,17 +311,6 @@ def test_every_card_is_the_same_size_and_the_grid_has_no_hole() -> None:
         assert len(set(places[full_rows:])) <= 1, (count, places)
         assert sum(widths[place] for place in places) % 6 == 0, (count, places)
     assert card_places(0) == []
-
-
-def test_shares_are_written_with_the_decimals_they_need() -> None:
-    assert [share_text(v) for v in (100, 25, 2.5, 0.042, 0.00012, 0)] == [
-        "100%",
-        "25%",
-        "2.5%",
-        "0.042%",
-        "0.00012%",
-        "0%",
-    ]
 
 
 # ---- the pages -----------------------------------------------------------------------
@@ -433,26 +385,22 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     assert asked.count("show port-channel summary") == 1
 
 
-def test_the_dashboard_offers_the_three_scales(logged_in: TestClient, switch: FakeSwitch) -> None:
+def test_the_dashboard_has_no_scale_buttons(logged_in: TestClient, switch: FakeSwitch) -> None:
     _store_minutes(logged_in, {"Ethernet1/43": 2e6, "Ethernet1/1": 5e3})
     page = logged_in.get("/").text
-    # Share of link speed first; the two cards share their row.
-    assert (
-        '<a class="seg-on" href="/?scale=link" aria-current="true">Share of link speed</a>' in page
-    )
-    assert 'href="/?scale=shared"' in page and 'href="/?scale=own"' in page
+    # No buttons to pick a scale; the two cards share their row.
+    assert "?scale=" not in page and "Share of link speed" not in page
+    assert "Same scale for all" not in page and "Each card&#39;s own scale" not in page
     assert page.count('data-place="half"') == 2 and 'data-place="lead"' not in page
-    # A scale picked stays with the refresh and with the strip's buttons, and the
-    # strip's colour stays with the scale buttons.
-    page = logged_in.get("/?scale=shared&color=traffic").text
-    assert 'data-live-url="/live/dashboard?color=traffic&amp;scale=shared"' in page
-    assert 'href="/?color=state&amp;scale=shared"' in page
-    assert 'href="/?color=traffic&amp;scale=own"' in page
-    answer = logged_in.get("/live/dashboard?color=traffic&scale=shared").text
-    assert '<a class="seg-on" href="/?color=traffic&amp;scale=shared"' in answer
-    assert "on one scale for every card" in answer
-    # Anything else is the first scale.
-    assert 'class="seg-on" href="/?scale=link"' in logged_in.get("/?scale=nonsense").text
+    assert "each card on its own scale" in page
+    # The strip's colour stays with the refresh and its buttons.
+    page = logged_in.get("/?color=traffic").text
+    assert 'data-live-url="/live/dashboard?color=traffic"' in page
+    assert 'href="/?color=state"' in page
+    answer = logged_in.get("/live/dashboard?color=traffic").text
+    assert '<a class="seg-on" href="/?color=traffic"' in answer
+    # An old link with a scale in it still opens the Dashboard.
+    assert logged_in.get("/?scale=link").status_code == 200
 
 
 def test_the_dashboard_without_traffic_says_the_cards_fill_in(

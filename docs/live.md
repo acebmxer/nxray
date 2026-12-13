@@ -170,11 +170,8 @@ of a last row that is not full share it equally. Each chart keeps the same heigh
 page's at any screen width, stretching only across. Each card has the name, the newest **In** and **Out**, whether
 the link is up and its speed, and the last 40 minutes with In as a filled area
 above the line and Out below it. A port-channel's card adds up its member ports,
-which then get no card of their own. The buttons above the cards pick the scale:
-**Share of link speed** (the Dashboard opens with it; every card on one scale in
-%, a port-channel counting the speed of its member ports that are up, and a card
-whose link speed the switch does not give keeps its own scale), **Same scale for
-all** (one scale in bits per second), or **Each card's own scale**. The newest
+which then get no card of their own; its speed is that of its member ports that
+are up. Each card is drawn on its own scale. The newest
 part is measured from the byte counters at each refresh (every 2 seconds on
 Live), each point being the average of the minute up to it: the switch renews
 its counters only about every 2 seconds, so a single 2-second reading swings

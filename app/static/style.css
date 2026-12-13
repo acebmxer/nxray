@@ -736,7 +736,6 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 }
 .traffic-now dt { color: var(--text-2); font-weight: 600; text-align: right; }
 .traffic-now dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-.traffic-share { color: var(--text-3); font-size: 11px; }
 .traffic-link { margin: 0; font-size: 11px; }
 .traffic-speed { color: var(--text-3); }
 .traffic-chart { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
@@ -753,7 +752,6 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .chart-dot-cap { fill: none; stroke: var(--series); stroke-width: 4; stroke-linecap: round; }
 .traffic-figures .traffic-legend { gap: 2px 10px; margin: 0; font-size: 11px; }
 .traffic-legend .swatch { width: 9px; height: 7px; margin-right: 4px; }
-.traffic-own { color: var(--text-3); }
 .chart-zero { stroke: var(--line); }
 
 /* The Dashboard's health tiles (app/dashboard_tiles.py): a figure, one line

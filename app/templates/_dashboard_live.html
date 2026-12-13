@@ -14,7 +14,7 @@
     {% if ports_face %}
     <nav class="seg" aria-label="Colour the ports by">
       {% for key, label in strip_modes.items() %}
-      <a class="{% if strip_color == key %}seg-on{% endif %}" href="/{{ dashboard_query(key, traffic_scale, keep='color') }}"{% if strip_color == key %} aria-current="true"{% endif %}>{{ label }}</a>
+      <a class="{% if strip_color == key %}seg-on{% endif %}" href="/{{ dashboard_query(key, keep=True) }}"{% if strip_color == key %} aria-current="true"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     {% endif %}

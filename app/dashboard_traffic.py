@@ -19,16 +19,15 @@ two of those renewals and swings between nothing and double the real rate.
 Averaged over a minute, the live part runs on from the stored part with no
 jump, and still moves at every refresh.
 
-The cards can be drawn on three scales (``SCALES``): as a share of each
-link's speed, on one scale shared by every card, or each on its own. Every
-card is the same size, three to a row (``card_places``).
+Each card is drawn on its own scale. Every card is the same size, three to a
+row (``card_places``).
 """
 
 from __future__ import annotations
 
 import bisect
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,14 +48,6 @@ STORED_BUCKET = 60
 # stored sample, so the two parts of a card match.
 AVERAGE_SECONDS = 60
 
-# How the cards are scaled, as the buttons above them name it; the first is
-# the one the Dashboard opens with.
-SCALES = {
-    "link": "Share of link speed",
-    "shared": "Same scale for all",
-    "own": "Each card's own scale",
-}
-
 # One stretch of time and the rate over it: (begins, ends, bits per second).
 Piece = tuple[float, float, float]
 
@@ -73,17 +64,10 @@ class TrafficCard:
     svg: Markup
     # The link's speed ("25 Gb/s"), "" when the switch did not give it.
     speed: str = ""
-    # In and Out now as a share of that speed ("0.06%"), shown only on the
-    # "link" scale; "" otherwise.
-    share_in: str = ""
-    share_out: str = ""
     # Where the card sits in the grid: "" for a third of a row, "half" for half
     # of the last row (two cards left over), "full" for the whole last row (one
     # card left over).
     place: str = ""
-    # True when the card is on its own scale although another was asked for
-    # (the "link" scale and a link of unknown speed).
-    own_scale: bool = False
 
     @property
     def is_channel(self) -> bool:
@@ -209,23 +193,6 @@ def window_average(points: Sequence[Point]) -> float:
     return area / span if span > 0 else points[-1][1]
 
 
-def share_text(value: float) -> str:
-    """A share of a link's speed: 25 -> "25%", 2.5 -> "2.5%", 0.042 -> "0.042%";
-    a busy port and a quiet one both get a figure that says something."""
-    if value >= 10:
-        return f"{value:.0f}%"
-    if value >= 1:
-        return f"{round(value, 1):g}%"
-    if value <= 0:
-        return "0%"
-    return f"{float(f'{value:.2g}'):.6f}".rstrip("0").rstrip(".") + "%"
-
-
-def traffic_scale(value: str | None) -> str:
-    """The scale asked for, or the first of ``SCALES`` for anything else."""
-    return value if value in SCALES else next(iter(SCALES))
-
-
 def card_places(count: int) -> list[str]:
     """Where each of ``count`` cards sits in the grid, busiest first.
 
@@ -275,7 +242,6 @@ def traffic_cards(
     notes: dict[str, str],
     now: float,
     speeds: dict[str, int] | None = None,
-    scale: str = "own",
 ) -> list[TrafficCard]:
     """A card for each of the busiest ports and port-channels over the last 40
     minutes, busiest first (In and Out added up, ``window_average``).
@@ -283,12 +249,11 @@ def traffic_cards(
     ``trail`` is the port reading's trail (``{port: PortFigures}`` per reading),
     ``channels`` the switch's port-channels (empty when unknown: each member
     port then has its own card), ``notes`` each port's label or description,
-    ``speeds`` each port's link speed in bits per second and ``scale`` one of
-    ``SCALES``. A port or port-channel with no point in the window (down all
+    ``speeds`` each port's link speed in bits per second. Each card is drawn on
+    its own scale. A port or port-channel with no point in the window (down all
     along) gets no card.
     """
     speeds = speeds or {}
-    scale = traffic_scale(scale)
     start = now - LIVE_SPAN
     stored_in = read_series(conn, switch_id, PORT_IN, start=start, end=now, bucket=STORED_BUCKET)
     stored_out = read_series(conn, switch_id, PORT_OUT, start=start, end=now, bucket=STORED_BUCKET)
@@ -311,71 +276,34 @@ def traffic_cards(
     drawn.sort(key=lambda d: (-d[0], channel_numbers.get(d[1], 1_000), port_sort_key(d[1])))
     chosen = drawn[:MAX_CARDS]
 
-    # Each card's series as drawn: bits per second, or a share of its link's
-    # speed on the "link" scale (where the speed is known).
-    shown: list[tuple[str, int, list[Point], list[Point], bool]] = []
-    for _average, name, ins, outs in chosen:
-        speed = _card_speed(items[name], speeds, newest)
-        if scale == "link" and speed > 0:
-            ins = [(moment, value * 100 / speed) for moment, value in ins]
-            outs = [(moment, value * 100 / speed) for moment, value in outs]
-            shown.append((name, speed, ins, outs, True))
-        else:
-            shown.append((name, speed, ins, outs, False))
-    # One scale for every card that is on it: the highest In and Out of them all.
-    common: dict[bool, tuple[float, float]] = {}
-    if scale != "own":
-        for as_share in (True, False):
-            group = [entry for entry in shown if entry[4] == as_share]
-            if group:
-                common[as_share] = (
-                    max((v for entry in group for _, v in entry[2]), default=0.0),
-                    max((v for entry in group for _, v in entry[3]), default=0.0),
-                )
-        if scale == "link":
-            common.pop(False, None)  # a link of unknown speed keeps its own scale
-
     cards = []
-    for place, (name, speed, ins, outs, as_share) in zip(
-        card_places(len(shown)), shown, strict=True
-    ):
+    for place, (_average, name, ins, outs) in zip(card_places(len(chosen)), chosen, strict=True):
         members = items[name]
+        speed = _card_speed(members, speeds, newest)
         note = (
             ", ".join(_short(port) for port in members)
             if name in channel_numbers
             else notes.get(name, "")
         )
-        rate_in = ins[-1][1] * speed / 100 if as_share and ins else (ins[-1][1] if ins else None)
-        rate_out = (
-            outs[-1][1] * speed / 100 if as_share and outs else (outs[-1][1] if outs else None)
-        )
-        fmt: Callable[[float], str] = share_text if as_share else rate_text
         cards.append(
             TrafficCard(
                 name=name,
                 note=note,
                 up=_link_up(name, members, newest, channels),
-                now_in=rate_text(rate_in) if rate_in is not None else "unknown",
-                now_out=rate_text(rate_out) if rate_out is not None else "unknown",
+                now_in=rate_text(ins[-1][1]) if ins else "unknown",
+                now_out=rate_text(outs[-1][1]) if outs else "unknown",
                 svg=in_out_chart(
                     ins,
                     outs,
                     start=start,
                     end=now,
                     bucket=STORED_BUCKET,
-                    fmt=fmt,
-                    label=(
-                        f"{name}: In above the line, Out below, over the last 40 minutes"
-                        + (", as a share of the link's speed" if as_share else "")
-                    ),
-                    scale=common.get(as_share),
+                    fmt=rate_text,
+                    label=f"{name}: In above the line, Out below, over the last 40 minutes",
                     ticks=4,
                 ),
                 speed=rate_text(speed) if speed > 0 else "",
-                share_in=share_text(ins[-1][1]) if as_share and ins else "",
-                share_out=share_text(outs[-1][1]) if as_share and outs else "",
                 place=place,
-                own_scale=scale == "link" and not as_share,
             )
         )
     return cards
