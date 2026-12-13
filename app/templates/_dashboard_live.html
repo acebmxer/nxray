@@ -2,7 +2,7 @@
 {% from "_chart.html" import chart %}
 {% from "_ports_live.html" import face_legend %}
 {% from "_headroom.html" import headroom %}
-<div data-live-region="health" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
+<div data-live-region="health" class="dash" data-live-at="{{ live_at }}"{% if live_problem %} data-live-problem="1"{% endif %}>
 {% if live_problem %}
 <p class="alert alert-error" role="alert">{{ live_problem }}</p>
 {% endif %}
@@ -22,8 +22,10 @@
     <a class="btn btn-quiet" href="{{ ports_link('all', strip_color) }}">Every port in detail</a>
   </div>
   {% if ports_face %}
-  <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
-  {{ face_legend(ports_face, none) }}
+  <div class="dash-ports">
+    <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
+    {{ face_legend(ports_face, none) }}
+  </div>
   <p class="note">{% if strip_color == "traffic" %}Each port's busier direction, In or Out, as a share of the link's speed. {% endif %}Hover over a port for its name, label, state, speed and traffic; click it to open it on the Ports page.</p>
   {% else %}
   <dl class="facts">
@@ -80,7 +82,9 @@
 {% set env = data.environment %}
 
 
-<div class="grid">
+{#- The lower cards side by side, as many as the width takes (#154). -#}
+<div class="dash-lower">
+  <div class="dash-stack">
   <section class="card">
     <h2 class="card-title">Switch</h2>
     {#- The name, model and NX-OS version are in the top bar of every page. -#}
@@ -108,8 +112,9 @@
       <dt>Load (1 min)</dt><dd>{{ data.resources.load_1min or "unknown" }}</dd>
     </dl>
   </section>
+  </div>
 
-  <section class="card card-wide" id="power">
+  <section class="card" id="power">
     <h2 class="card-title">Power</h2>
     {% set bars = power_bars(env) %}
     {% if bars %}
@@ -145,7 +150,6 @@
     </details>
     {% endif %}
   </section>
-</div>
 
 <section class="card" id="temperatures">
   <h2 class="card-title">Temperatures</h2>
@@ -200,6 +204,7 @@
   </table>
 </section>
 {% if trail_chart %}{{ chart(trail_chart) }}{% endif %}
+</div>
 {% endif %}
 <p class="note">These figures refresh by themselves at the pace of the Refresh box in the top bar (Live unless you pick another interval). Pause there to hold them.</p>
 </div>

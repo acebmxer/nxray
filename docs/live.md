@@ -159,12 +159,13 @@ the switch can count on in its power mode (in a redundant mode, one supply's
 worth), with the watts to spare. Hover over a bar for its figures; **All
 figures** under each card opens the full table. The **Switch** card keeps the
 uptime and the last restart: the switch's name, model and NX-OS version are in
-the top bar of every page.
+the top bar of every page. These lower cards sit side by side, as many as the
+width of the screen takes, so the whole Dashboard fits on about one screen.
 
 Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in
-TrueNAS. The busiest is drawn large, over two columns and two rows, with the
-others around it. Each chart keeps the same height and its text the size of the
+TrueNAS, busiest first. Every card is the same size, three to a row; the cards
+of a last row that is not full share it equally. Each chart keeps the same height and its text the size of the
 page's at any screen width, stretching only across. Each card has the name, the newest **In** and **Out**, whether
 the link is up and its speed, and the last 40 minutes with In as a filled area
 above the line and Out below it. A port-channel's card adds up its member ports,

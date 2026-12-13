@@ -288,7 +288,7 @@ def test_cards_can_be_drawn_as_a_share_of_the_link_speed(db: sqlite3.Connection)
     assert (second.speed, second.share_in) == ("1 Gb/s", "50%")
     assert first.now_in == "2 Gb/s"  # the rate itself is still written
     # One axis in % for both: the quiet 1 Gb/s link is the fuller one.
-    assert _top_label(first) == _top_label(second) == "50%"
+    assert _top_label(first) == _top_label(second) == "60%"
     assert min(_ys(str(second.svg), "s0")) < min(_ys(str(first.svg), "s0"))
 
 
@@ -297,7 +297,7 @@ def test_cards_can_share_one_scale_or_keep_their_own(db: sqlite3.Connection) -> 
     shared = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="shared")
     assert _top_label(shared[0]) == _top_label(shared[1]) == "2 Gb/s"
     own = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="own")
-    assert (_top_label(own[0]), _top_label(own[1])) == ("2 Gb/s", "500 Mb/s")
+    assert (_top_label(own[0]), _top_label(own[1])) == ("2 Gb/s", "600 Mb/s")
     assert not own[0].share_in and not own[0].own_scale
 
 
@@ -314,7 +314,7 @@ def test_a_link_of_unknown_speed_keeps_its_own_scale(db: sqlite3.Connection) -> 
         scale="link",
     )
     assert [card.own_scale for card in cards] == [False, True]
-    assert _top_label(cards[1]) == "500 Mb/s" and cards[1].speed == ""
+    assert _top_label(cards[1]) == "600 Mb/s" and cards[1].speed == ""
 
 
 def test_a_port_channel_is_a_share_of_its_members_that_are_up(db: sqlite3.Connection) -> None:
@@ -337,15 +337,16 @@ def test_a_port_channel_is_a_share_of_its_members_that_are_up(db: sqlite3.Connec
     assert (card.speed, card.share_in) == ("25 Gb/s", "20%")
 
 
-def test_the_busiest_card_is_large_and_the_grid_has_no_hole() -> None:
-    widths = {"": 1, "lead": 2, "solo": 3, "tall": 1, "wide": 2, "full": 3}
-    heights = {"lead": 2, "tall": 2}
+def test_every_card_is_the_same_size_and_the_grid_has_no_hole() -> None:
+    # Sixths of a row: three cards to a row, the last row's cards sharing it.
+    widths = {"": 2, "half": 3, "full": 6}
     for count in range(1, MAX_CARDS + 1):
         places = card_places(count)
         assert len(places) == count
-        assert places[0] in ("lead", "solo")
-        cells = sum(widths[place] * heights.get(place, 1) for place in places)
-        assert cells % 3 == 0, (count, places)
+        full_rows = count - count % 3
+        assert places[:full_rows] == [""] * full_rows, (count, places)
+        assert len(set(places[full_rows:])) <= 1, (count, places)
+        assert sum(widths[place] for place in places) % 6 == 0, (count, places)
     assert card_places(0) == []
 
 
@@ -435,12 +436,12 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
 def test_the_dashboard_offers_the_three_scales(logged_in: TestClient, switch: FakeSwitch) -> None:
     _store_minutes(logged_in, {"Ethernet1/43": 2e6, "Ethernet1/1": 5e3})
     page = logged_in.get("/").text
-    # Share of link speed first; the busiest card drawn large.
+    # Share of link speed first; the two cards share their row.
     assert (
         '<a class="seg-on" href="/?scale=link" aria-current="true">Share of link speed</a>' in page
     )
     assert 'href="/?scale=shared"' in page and 'href="/?scale=own"' in page
-    assert 'data-place="lead"' in page
+    assert page.count('data-place="half"') == 2 and 'data-place="lead"' not in page
     # A scale picked stays with the refresh and with the strip's buttons, and the
     # strip's colour stays with the scale buttons.
     page = logged_in.get("/?scale=shared&color=traffic").text

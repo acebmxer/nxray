@@ -24,19 +24,19 @@
         <dt>Out:</dt><dd>{{ card.now_out }}{% if card.share_out %} <span class="traffic-share">{{ card.share_out }}</span>{% endif %}</dd>
       </dl>
       <p class="traffic-link">{% if card.up is not none %}<span class="badge {{ 'badge-ok' if card.up else 'badge-crit' }}">{{ "Link up" if card.up else "Link down" }}</span>{% endif %}{% if card.speed %} <span class="traffic-speed">{{ card.speed }}</span>{% endif %}</p>
-    </div>
-    <div class="traffic-chart">
       <ul class="legend traffic-legend">
         {% if card.own_scale %}<li class="traffic-own">Link speed unknown: own scale</li>{% endif %}
         <li><span class="swatch s0"></span>In</li>
         <li><span class="swatch s1"></span>Out</li>
       </ul>
+    </div>
+    <div class="traffic-chart">
       {{ card.svg }}
     </div>
   </section>
   {% endfor %}
 </div>
-<p class="note">The busiest {{ traffic_cards|length }} ports and port-channels, the busiest drawn large. In is drawn above the line and Out below it{% if traffic_scale == "link" %}, as a share of each link's speed, on one scale for every card{% elif traffic_scale == "shared" %}, on one scale for every card{% else %}, each card on its own scale{% endif %}. Each point is the average of the minute up to it, measured from the byte counters at each refresh; the part from before NXray had those readings is the stored samples, one a minute. A port-channel adds up its member ports. Times are {{ time_zone_name() }}.</p>
+<p class="note">The busiest {{ traffic_cards|length }} ports and port-channels, busiest first. In is drawn above the line and Out below it{% if traffic_scale == "link" %}, as a share of each link's speed, on one scale for every card{% elif traffic_scale == "shared" %}, on one scale for every card{% else %}, each card on its own scale{% endif %}. Each point is the average of the minute up to it, measured from the byte counters at each refresh; the part from before NXray had those readings is the stored samples, one a minute. A port-channel adds up its member ports. Times are {{ time_zone_name() }}.</p>
 {% else %}
 <p class="lead">No traffic to draw yet. The cards fill in from the readings of the ports while this page is open, and from the stored samples of the last 40 minutes.</p>
 {% endif %}

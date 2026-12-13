@@ -20,8 +20,8 @@ Averaged over a minute, the live part runs on from the stored part with no
 jump, and still moves at every refresh.
 
 The cards can be drawn on three scales (``SCALES``): as a share of each
-link's speed, on one scale shared by every card, or each on its own. The
-busiest card is drawn large, the others around it (``card_places``).
+link's speed, on one scale shared by every card, or each on its own. Every
+card is the same size, three to a row (``card_places``).
 """
 
 from __future__ import annotations
@@ -57,10 +57,6 @@ SCALES = {
     "own": "Each card's own scale",
 }
 
-# The places whose chart is tall (``.traffic-chart .chart`` sizes each place's
-# chart): their axis writes about twice as many values.
-_TALL_PLACES = frozenset({"lead", "solo", "tall"})
-
 # One stretch of time and the rate over it: (begins, ends, bits per second).
 Piece = tuple[float, float, float]
 
@@ -81,9 +77,9 @@ class TrafficCard:
     # "link" scale; "" otherwise.
     share_in: str = ""
     share_out: str = ""
-    # Where the card sits in the grid: "lead" (the busiest, two columns and two
-    # rows), "solo" (the only card), "tall" (beside the lead, both rows), "wide"
-    # or "full" (the last card stretched to fill its row), "" for one cell.
+    # Where the card sits in the grid: "" for a third of a row, "half" for half
+    # of the last row (two cards left over), "full" for the whole last row (one
+    # card left over).
     place: str = ""
     # True when the card is on its own scale although another was asked for
     # (the "link" scale and a link of unknown speed).
@@ -231,25 +227,18 @@ def traffic_scale(value: str | None) -> str:
 
 
 def card_places(count: int) -> list[str]:
-    """Where each of ``count`` cards sits in the three-column grid, busiest first.
+    """Where each of ``count`` cards sits in the grid, busiest first.
 
-    The busiest takes two columns and two rows, the next two sit beside it,
-    the rest three to a row; the last card stretches over what its row has
-    left, so the grid has no hole. One card alone takes the whole width.
+    Every card is the same size, three to a row. The cards of a last row that
+    is not full share it equally, so the grid has no hole: two take half of it
+    each, one takes all of it.
     """
-    if count <= 0:
-        return []
-    if count == 1:
-        return ["solo"]
-    places = ["lead"] + [""] * (count - 1)
-    if count == 2:
-        places[1] = "tall"
-        return places
-    left_over = (count - 3) % 3
+    places = [""] * max(count, 0)
+    left_over = len(places) % 3
     if left_over == 1:
         places[-1] = "full"
     elif left_over == 2:
-        places[-1] = "wide"
+        places[-2:] = ["half", "half"]
     return places
 
 
@@ -380,7 +369,7 @@ def traffic_cards(
                         + (", as a share of the link's speed" if as_share else "")
                     ),
                     scale=common.get(as_share),
-                    ticks=8 if place in _TALL_PLACES else 4,
+                    ticks=4,
                 ),
                 speed=rate_text(speed) if speed > 0 else "",
                 share_in=share_text(ins[-1][1]) if as_share and ins else "",
