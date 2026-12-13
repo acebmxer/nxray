@@ -11,7 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.charts import in_out_chart
-from app.dashboard_traffic import MAX_CARDS, card_items, traffic_cards, window_average
+from app.dashboard_traffic import (
+    MAX_CARDS,
+    card_items,
+    card_places,
+    minute_average,
+    share_text,
+    traffic_cards,
+    window_average,
+)
 from app.db import init_db, open_db
 from app.history import LIVE_SPAN, PORT_IN, PORT_OUT, rate_text, record
 from app.live import PortFigures
@@ -186,6 +194,156 @@ def test_only_the_last_forty_minutes_count(db: sqlite3.Connection) -> None:
     assert traffic_cards(db, 2, [], channels=[], notes={}, now=now) == []
 
 
+# ---- the live part matches the stored part (#150) -----------------------------------
+
+
+def _renewals(begin: float, end: float, rate: float) -> list[tuple[float, float, float]]:
+    """Readings every 2 s of a port the switch renews the counters of only
+    about every 2 s: each holds none or two renewals, so it reads 0 or double."""
+    moments = [begin + 2 * index for index in range(int((end - begin) / 2) + 1)]
+    return [
+        (earlier, later, 0.0 if index % 2 else 2 * rate)
+        for index, (earlier, later) in enumerate(zip(moments, moments[1:], strict=False))
+    ]
+
+
+def test_live_readings_are_averaged_over_a_minute() -> None:
+    live = _renewals(1000.0, 1300.0, 1e6)
+    points = minute_average([], live, start=0.0)
+    assert len(points) == len(live)
+    # After the first minute each point is the minute's real rate, not 0 or 2 Mb/s.
+    settled = [value for moment, value in points if moment >= 1060]
+    assert settled and all(value == pytest.approx(1e6, rel=0.05) for value in settled)
+
+
+def test_the_first_live_points_carry_on_from_the_stored_minutes() -> None:
+    stored = [(1000.0 - 60 * index, 1e6) for index in range(10, 0, -1)]
+    points = minute_average(stored, _renewals(970.0, 1100.0, 1e6), start=0.0)
+    # No jump where the stored part ends: every point is about the same rate.
+    assert all(value == pytest.approx(1e6, rel=0.05) for _, value in points)
+
+
+def test_a_card_has_no_jump_where_the_stored_minutes_end(db: sqlite3.Connection) -> None:
+    now = time.time()
+    for minutes in range(30, 4, -1):
+        record(
+            db,
+            1,
+            now - minutes * 60,
+            [(PORT_IN, "Ethernet1/5", 1e6), (PORT_OUT, "Ethernet1/5", 1e6)],
+        )
+    trail = [
+        (now - seconds, {"Ethernet1/5": _measured(0 if seconds % 4 else 2_000_000, 1_000_000)})
+        for seconds in range(240, -1, -2)
+    ]
+    (card,) = traffic_cards(db, 1, trail, channels=[], notes={}, now=now)
+    ys = _ys(str(card.svg), "s0")[1:-1]  # the edge of In, without the two corners on the line
+    zero = _zero_line(str(card.svg))
+    heights = [zero - y for y in ys]
+    # The stored part and the live part reach the same height (within 10%).
+    assert max(heights) == pytest.approx(min(heights), rel=0.1)
+
+
+# ---- the scales and the grid (#150) ---------------------------------------------------
+
+
+def _two_ports(now: float) -> list[tuple[float, dict[str, PortFigures]]]:
+    return [
+        (
+            now - seconds,
+            {"Ethernet1/1": _measured(2_000_000_000, 0), "Ethernet1/2": _measured(500_000_000, 0)},
+        )
+        for seconds in range(10, -1, -2)
+    ]
+
+
+def _top_label(card) -> str:
+    return re.findall(r'text-anchor="start">([^<]+)<', str(card.svg))[-1]
+
+
+def test_cards_can_be_drawn_as_a_share_of_the_link_speed(db: sqlite3.Connection) -> None:
+    now = time.time()
+    speeds = {"Ethernet1/1": 25_000_000_000, "Ethernet1/2": 1_000_000_000}
+    cards = traffic_cards(
+        db, 1, _two_ports(now), channels=[], notes={}, now=now, speeds=speeds, scale="link"
+    )
+    first, second = cards
+    assert (first.name, first.speed, first.share_in) == ("Ethernet1/1", "25 Gb/s", "8%")
+    assert (second.speed, second.share_in) == ("1 Gb/s", "50%")
+    assert first.now_in == "2 Gb/s"  # the rate itself is still written
+    # One axis in % for both: the quiet 1 Gb/s link is the fuller one.
+    assert _top_label(first) == _top_label(second) == "50%"
+    assert min(_ys(str(second.svg), "s0")) < min(_ys(str(first.svg), "s0"))
+
+
+def test_cards_can_share_one_scale_or_keep_their_own(db: sqlite3.Connection) -> None:
+    now = time.time()
+    shared = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="shared")
+    assert _top_label(shared[0]) == _top_label(shared[1]) == "2 Gb/s"
+    own = traffic_cards(db, 1, _two_ports(now), channels=[], notes={}, now=now, scale="own")
+    assert (_top_label(own[0]), _top_label(own[1])) == ("2 Gb/s", "500 Mb/s")
+    assert not own[0].share_in and not own[0].own_scale
+
+
+def test_a_link_of_unknown_speed_keeps_its_own_scale(db: sqlite3.Connection) -> None:
+    now = time.time()
+    cards = traffic_cards(
+        db,
+        1,
+        _two_ports(now),
+        channels=[],
+        notes={},
+        now=now,
+        speeds={"Ethernet1/1": 25_000_000_000},
+        scale="link",
+    )
+    assert [card.own_scale for card in cards] == [False, True]
+    assert _top_label(cards[1]) == "500 Mb/s" and cards[1].speed == ""
+
+
+def test_a_port_channel_is_a_share_of_its_members_that_are_up(db: sqlite3.Connection) -> None:
+    now = time.time()
+    channel = PortChannel("port-channel41", ("Ethernet1/41", "Ethernet1/42"), "LACP", True)
+    trail = [
+        (
+            now - seconds,
+            {
+                "Ethernet1/41": _measured(5_000_000_000, 0),
+                "Ethernet1/42": PortFigures(False, 0, 0),
+            },
+        )
+        for seconds in (4, 2, 0)
+    ]
+    speeds = {"Ethernet1/41": 25_000_000_000, "Ethernet1/42": 25_000_000_000}
+    (card,) = traffic_cards(
+        db, 1, trail, channels=[channel], notes={}, now=now, speeds=speeds, scale="link"
+    )
+    assert (card.speed, card.share_in) == ("25 Gb/s", "20%")
+
+
+def test_the_busiest_card_is_large_and_the_grid_has_no_hole() -> None:
+    widths = {"": 1, "lead": 2, "solo": 3, "tall": 1, "wide": 2, "full": 3}
+    heights = {"lead": 2, "tall": 2}
+    for count in range(1, MAX_CARDS + 1):
+        places = card_places(count)
+        assert len(places) == count
+        assert places[0] in ("lead", "solo")
+        cells = sum(widths[place] * heights.get(place, 1) for place in places)
+        assert cells % 3 == 0, (count, places)
+    assert card_places(0) == []
+
+
+def test_shares_are_written_with_the_decimals_they_need() -> None:
+    assert [share_text(v) for v in (100, 25, 2.5, 0.042, 0.00012, 0)] == [
+        "100%",
+        "25%",
+        "2.5%",
+        "0.042%",
+        "0.00012%",
+        "0%",
+    ]
+
+
 # ---- the pages -----------------------------------------------------------------------
 
 
@@ -253,6 +411,28 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     logged_in.get("/")
     asked = [cmd for request in switch.requests for cmd in request]
     assert asked.count("show port-channel summary") == 1
+
+
+def test_the_dashboard_offers_the_three_scales(logged_in: TestClient, switch: FakeSwitch) -> None:
+    _store_minutes(logged_in, {"Ethernet1/43": 2e6, "Ethernet1/1": 5e3})
+    page = logged_in.get("/").text
+    # Share of link speed first; the busiest card drawn large.
+    assert (
+        '<a class="seg-on" href="/?scale=link" aria-current="true">Share of link speed</a>' in page
+    )
+    assert 'href="/?scale=shared"' in page and 'href="/?scale=own"' in page
+    assert 'data-place="lead"' in page
+    # A scale picked stays with the refresh and with the strip's buttons, and the
+    # strip's colour stays with the scale buttons.
+    page = logged_in.get("/?scale=shared&color=traffic").text
+    assert 'data-live-url="/live/dashboard?color=traffic&amp;scale=shared"' in page
+    assert 'href="/?color=state&amp;scale=shared"' in page
+    assert 'href="/?color=traffic&amp;scale=own"' in page
+    answer = logged_in.get("/live/dashboard?color=traffic&scale=shared").text
+    assert '<a class="seg-on" href="/?color=traffic&amp;scale=shared"' in answer
+    assert "on one scale for every card" in answer
+    # Anything else is the first scale.
+    assert 'class="seg-on" href="/?scale=link"' in logged_in.get("/?scale=nonsense").text
 
 
 def test_the_dashboard_without_traffic_says_the_cards_fill_in(

@@ -136,13 +136,21 @@ any hot sensor, failed fan or power supply.
 
 Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in
-TrueNAS. Each card has the name, the newest **In** and **Out**, whether the link
-is up, and the last 40 minutes with In as a filled area above the line and Out
-below it, on one scale. A port-channel's card adds up its member ports, which
-then get no card of their own. The newest part is measured from the byte
-counters at each refresh (every 2 seconds on Live); the part before NXray had
-those readings is the stored samples, one a minute, so the cards are full as
-soon as the page opens. The Dashboard refreshes by itself: the Refresh box shows
+TrueNAS. The busiest is drawn large, over two columns and two rows, with the
+others around it. Each card has the name, the newest **In** and **Out**, whether
+the link is up and its speed, and the last 40 minutes with In as a filled area
+above the line and Out below it. A port-channel's card adds up its member ports,
+which then get no card of their own. The buttons above the cards pick the scale:
+**Share of link speed** (the Dashboard opens with it; every card on one scale in
+%, a port-channel counting the speed of its member ports that are up, and a card
+whose link speed the switch does not give keeps its own scale), **Same scale for
+all** (one scale in bits per second), or **Each card's own scale**. The newest
+part is measured from the byte counters at each refresh (every 2 seconds on
+Live), each point being the average of the minute up to it: the switch renews
+its counters only about every 2 seconds, so a single 2-second reading swings
+between nothing and double the real rate. The part before NXray had those
+readings is the stored samples, one a minute, so the cards are full as soon as
+the page opens and the two parts meet without a jump. The Dashboard refreshes by itself: the Refresh box shows
 **Live** there, even for a browser set to **Off**, and then the health figures
 (CPU, memory, temperatures, fans, power) are read at most every 10 seconds while
 the ports are read every 2. Pick another interval to slow it, or **Pause**.

@@ -282,9 +282,10 @@ def _filled_segments(
 
 
 # The Dashboard's traffic cards: In above the zero line and Out below it, as a
-# network interface is drawn in TrueNAS. Narrower than ``area_chart`` (a card
-# shows it about 360px wide, so its text stays readable) and a little taller,
-# for the two sides.
+# network interface is drawn in TrueNAS. A small card's chart is narrower than
+# ``area_chart`` (it is shown about 420px wide, so its text stays readable) and
+# a little taller, for the two sides; the busiest card's is larger
+# (``app/dashboard_traffic.py`` gives each place its size).
 IN_OUT_WIDTH = 420
 IN_OUT_HEIGHT = 170
 
@@ -298,22 +299,30 @@ def in_out_chart(
     bucket: float,
     fmt: Callable[[float], str],
     label: str = "",
+    scale: tuple[float, float] | None = None,
+    width: int = IN_OUT_WIDTH,
+    height: int = IN_OUT_HEIGHT,
 ) -> Markup:
     """The SVG of In as a filled area above the zero line and Out as one below it.
 
     One scale for both sides, so the larger reaches further; the value axis on
     the right writes both sides without a minus sign. In takes the first
     series colour and Out the second, the colours of the legend beside it.
-    Gaps break the areas as in ``area_chart``.
+    Gaps break the areas as in ``area_chart``. ``scale`` is the highest In and
+    Out the axis must reach (several charts drawn on one scale); without it
+    the axis reaches this chart's own highest. ``width`` and ``height`` are
+    the size of the drawing.
     """
     in_high = max((value for _, value in ins), default=0.0)
     out_high = max((value for _, value in outs), default=0.0)
+    if scale is not None:
+        in_high, out_high = max(in_high, scale[0]), max(out_high, scale[1])
     if in_high <= 0 and out_high <= 0:
         in_high = 1.0
-    ticks = nice_ticks(-out_high, in_high, target=4)
+    ticks = nice_ticks(-out_high, in_high, target=4 if height < 300 else 8)
     top_value, bottom_value = max(ticks[-1], 0.0), min(ticks[0], 0.0)
-    plot_width = IN_OUT_WIDTH - _AREA_LEFT - _AREA_RIGHT
-    plot_height = IN_OUT_HEIGHT - _AREA_TOP - _AREA_BOTTOM
+    plot_width = width - _AREA_LEFT - _AREA_RIGHT
+    plot_height = height - _AREA_TOP - _AREA_BOTTOM
 
     def x_of(moment: float) -> float:
         return _AREA_LEFT + (moment - start) / (end - start) * plot_width
@@ -325,7 +334,7 @@ def in_out_chart(
         return y_of(-value)
 
     parts = [
-        f'<svg class="chart chart-area-svg" viewBox="0 0 {IN_OUT_WIDTH} {IN_OUT_HEIGHT}" '
+        f'<svg class="chart chart-area-svg" viewBox="0 0 {width} {height}" '
         f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
     ]
     right_edge = _AREA_LEFT + plot_width
@@ -342,7 +351,7 @@ def in_out_chart(
     moments, step = time_ticks(start, end)
     for moment in moments:
         parts.append(
-            f'<text class="chart-text" x="{x_of(moment):.1f}" y="{IN_OUT_HEIGHT - 6}" '
+            f'<text class="chart-text" x="{x_of(moment):.1f}" y="{height - 6}" '
             f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
         )
     zero = y_of(0.0)

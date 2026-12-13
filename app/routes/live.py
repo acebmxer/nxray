@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.dashboard_tiles import health_tiles
-from app.dashboard_traffic import TrafficCard, traffic_cards
+from app.dashboard_traffic import SCALES, TrafficCard, traffic_cards, traffic_scale
 from app.db import open_db
 from app.dependencies import live_login_required, may_change, stored_switch, templates
 from app.face import MODES, Face, color_mode, draw_face, short_device_name, speed_class
@@ -117,11 +117,14 @@ def dashboard_traffic(
     reading: PortReading | None,
     channels: list[PortChannel],
     now: float,
+    scale: str,
 ) -> list[TrafficCard]:
     """The Dashboard's traffic cards from the port reading's ``trail`` and the
-    stored minutes; ``reading`` (the newest, None when there is none) gives each
-    port's description, which NXray's own label for the port replaces."""
+    stored minutes, on the scale named ``scale`` (see ``SCALES``); ``reading``
+    (the newest, None when there is none) gives each port's link speed and
+    description, which NXray's own label for the port replaces."""
     notes = {port.name: port.description for port in reading.ports} if reading else {}
+    speeds = {port.name: port.bandwidth_bits for port in reading.ports} if reading else {}
     with open_db(request.app.state.settings.db_path) as conn:
         notes.update(get_labels(conn, switch_id))
         return traffic_cards(
@@ -131,6 +134,8 @@ def dashboard_traffic(
             channels=channels,
             notes={name: text for name, text in notes.items() if text},
             now=now,
+            speeds=speeds,
+            scale=scale,
         )
 
 
@@ -141,6 +146,20 @@ STRIP_MODES = {key: MODES[key] for key in ("state", "traffic")}
 def strip_mode(value: str | None) -> str:
     """The Dashboard strip's colour mode asked for, or "state" for anything else."""
     return value if value in STRIP_MODES else "state"
+
+
+def dashboard_query(color: str, scale: str, *, keep: str = "") -> str:
+    """The Dashboard's choices as a query string ("" for the ones it opens with):
+    the strip's colour mode, then the traffic cards' scale. ``keep`` names a
+    choice ("color" or "scale") written even at its first value, for the
+    buttons that pick it."""
+    color, scale = strip_mode(color), traffic_scale(scale)
+    parts = []
+    if color != "state" or keep == "color":
+        parts.append(f"color={color}")
+    if scale != next(iter(SCALES)) or keep == "scale":
+        parts.append(f"scale={scale}")
+    return "?" + "&".join(parts) if parts else ""
 
 
 def dashboard_ports(
@@ -166,12 +185,16 @@ def dashboard_ports(
 
 @router.get("/live/dashboard", response_class=HTMLResponse)
 def live_dashboard(
-    request: Request, username: str = Depends(live_login_required), color: str = "state"
+    request: Request,
+    username: str = Depends(live_login_required),
+    color: str = "state",
+    scale: str = "",
 ) -> Response:
-    """The dashboard's figures and health tiles, its strip of ports (coloured by ``color``) and
-    its traffic cards. The Dashboard refreshes by itself even for a browser set
-    to Off, for its traffic cards; the slower dashboard reading is then taken
-    at most every ``HISTORY_HEALTH_SECONDS``."""
+    """The dashboard's figures and health tiles, its strip of ports (coloured by
+    ``color``) and its traffic cards (on the scale named ``scale``). The
+    Dashboard refreshes by itself even for a browser set to Off, for its
+    traffic cards; the slower dashboard reading is then taken at most every
+    ``HISTORY_HEALTH_SECONDS``."""
     connection, target, error = stored_switch(request)
     if connection is None or target is None:
         # Nothing to read; the page shows why when it is reloaded.
@@ -206,11 +229,14 @@ def live_dashboard(
                 ),
                 "health_tiles": tiles,
                 "traffic_cards": dashboard_traffic(
-                    request, connection.id, ports.trail, ports.value, channels, now
+                    request, connection.id, ports.trail, ports.value, channels, now, scale
                 ),
                 "ports_face": dashboard_ports(request, connection.id, ports.value, color),
                 "strip_color": strip_mode(color),
                 "strip_modes": STRIP_MODES,
+                "traffic_scale": traffic_scale(scale),
+                "traffic_scales": SCALES,
+                "dashboard_query": dashboard_query,
                 "ports_link": ports_link,
             },
         )

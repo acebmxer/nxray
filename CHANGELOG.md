@@ -11,6 +11,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Dashboard traffic cards can be compared (#150).** Buttons above the cards pick the scale:
+  **Share of link speed** (the default; every card on one scale in %, with the link's speed and
+  the share now beside In and Out), **Same scale for all** (one scale in bits per second), or
+  **Each card's own scale** (as before). The busiest port or port-channel is drawn as one large
+  chart over two columns and two rows, the others around it, filling the grid without gaps. The
+  live part of each chart is now the average of the minute up to each point: the switch renews
+  its byte counters only about every 2 seconds, so single 2-second readings swung between nothing
+  and double, which made a sharp jump where the stored one-a-minute samples ended.
 - **Health tiles at the top of the Dashboard (#149).** The green "all OK" line is replaced by a
   row of tiles: CPU, memory, power draw, temperature and ports up. Each shows the figure now and
   the last 10 minutes as a small trend line, drawn from the refresh's readings and, where there
