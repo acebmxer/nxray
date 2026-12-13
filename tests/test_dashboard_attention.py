@@ -279,3 +279,128 @@ def test_the_all_clear_line_names_the_ports_only_with_history_on(
     logged_in.app.state.settings = dataclasses.replace(settings, history_interval=60)  # type: ignore[attr-defined]
     page = logged_in.get("/").text
     assert "No port had new errors or went up and down in the last hour." in page
+
+
+# ---- dismissing a line (#156) ----------------------------------------------------------
+
+
+def _form_fields(page: str, label: str) -> dict[str, list[str]]:
+    """The hidden fields of the Needs attention form whose button reads ``label``."""
+    for form in page.split('<form method="post" action="/dashboard/attention"')[1:]:
+        form = form.split("</form>")[0]
+        if f">{label}</button>" in form:
+            fields: dict[str, list[str]] = {}
+            for name, value in re.findall(r'name="(\w+)" value="([^"]*)"', form):
+                fields.setdefault(name, []).append(value.replace("&#39;", "'"))
+            return fields
+    raise AssertionError(f"no {label} button")
+
+
+def _press(client: TestClient, page: str, label: str, index: int = 0):
+    forms = [
+        f
+        for f in page.split('<form method="post" action="/dashboard/attention"')[1:]
+        if f">{label}</button>" in f.split("</form>")[0]
+    ]
+    fields = _form_fields('<form method="post" action="/dashboard/attention"' + forms[index], label)
+    return client.post("/dashboard/attention", data=fields)
+
+
+def test_a_dismissed_restart_line_stays_hidden_until_another_restart(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.bodies["show system reset-reason"] = PANIC
+    page = logged_in.get("/?color=traffic").text
+    assert "Kernel Panic" in _box(page)
+    response = _press(logged_in, page, "Dismiss")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/?color=traffic"
+    page = logged_in.get("/").text
+    assert "Needs attention" not in page
+    assert "1 problem you dismissed is not over yet." in page
+    # The all-clear words would be false: the restart was not a normal one.
+    assert "The last restart was a normal one." not in page
+    assert "Needs attention" not in logged_in.get("/live/dashboard").text
+    # Another abnormal restart is a new problem.
+    panic = copy.deepcopy(PANIC)
+    rows = panic["TABLE_reason"]["ROW_reason"]["TABLE_rr"]["ROW_rr"]
+    rows[0]["time"] = "1) At 1 usecs after Mon Dec  7 09:00:00 2026\n"
+    switch.bodies["show system reset-reason"] = panic
+    assert "Kernel Panic on Mon Dec 7 09:00:00 2026" in _box(logged_in.get("/").text)
+
+
+def test_show_again_brings_back_what_was_dismissed(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.bodies["show system reset-reason"] = PANIC
+    _press(logged_in, logged_in.get("/").text, "Dismiss")
+    _press(logged_in, logged_in.get("/").text, "Show again")
+    assert "Kernel Panic" in _box(logged_in.get("/").text)
+
+
+def test_dismissing_one_port_leaves_the_others(logged_in: TestClient, switch: FakeSwitch) -> None:
+    switch_id = _switch_id(logged_in)
+    now = time.time()
+    with open_db(logged_in.app.state.settings.db_path) as conn:  # type: ignore[attr-defined]
+        record(conn, switch_id, now - 120, [(PORT_ERRORS, "Ethernet1/7", 12.0)])
+        record(conn, switch_id, now - 60, [(PORT_ERRORS, "Ethernet1/8", 3.0)])
+    page = logged_in.get("/").text
+    assert "Dismiss all" in page
+    _press(logged_in, page, "Dismiss", index=0)
+    page = logged_in.get("/").text
+    box = _box(page)
+    assert "Ethernet1/7" not in box and "Ethernet1/8: 3 new errors" in box
+    assert "1 more line dismissed." in page
+    # More errors on the dismissed port are the same problem: still hidden.
+    with open_db(logged_in.app.state.settings.db_path) as conn:  # type: ignore[attr-defined]
+        record(conn, switch_id, now - 30, [(PORT_ERRORS, "Ethernet1/7", 5.0)])
+        record(conn, switch_id, now - 20, [(PORT_ERRORS, "Ethernet1/9", 1.0)])
+    box = _box(logged_in.get("/").text)
+    assert "Ethernet1/7" not in box and "Ethernet1/9: 1 new error or discard" in box
+    _press(logged_in, logged_in.get("/").text, "Dismiss all")
+    assert "Needs attention" not in logged_in.get("/").text
+
+
+def test_a_dismissal_is_forgotten_once_the_problem_is_over(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.bodies["show system reset-reason"] = PANIC
+    _press(logged_in, logged_in.get("/").text, "Dismiss")
+    del switch.bodies["show system reset-reason"]
+    page = logged_in.get("/").text
+    assert "The last restart was a normal one." in page
+    with open_db(logged_in.app.state.settings.db_path) as conn:  # type: ignore[attr-defined]
+        assert conn.execute("SELECT COUNT(*) FROM attention_dismissed").fetchone()[0] == 0
+    # The same panic coming back shows again.
+    switch.bodies["show system reset-reason"] = PANIC
+    assert "Kernel Panic" in _box(logged_in.get("/").text)
+
+
+def test_a_temperature_alarm_stays_dismissed_while_its_reading_moves() -> None:
+    from app.dashboard_attention import environment_problem
+
+    minor = "Temperature Intake is 61°C, at or above its minor limit of 60°C."
+    assert environment_problem("temperature", minor) == environment_problem(
+        "temperature", minor.replace("61", "63")
+    )
+    assert environment_problem("temperature", minor) != environment_problem(
+        "temperature", "Temperature Intake is 71°C, at or above its major limit of 70°C."
+    )
+
+
+def test_dismissing_needs_the_form_token(logged_in: TestClient, switch: FakeSwitch) -> None:
+    switch.bodies["show system reset-reason"] = PANIC
+    page = logged_in.get("/").text
+    fields = _form_fields(page, "Dismiss")
+    fields["csrf"] = ["0" * 64]
+    assert logged_in.post("/dashboard/attention", data=fields).status_code == 403
+    assert "Kernel Panic" in _box(logged_in.get("/").text)
+
+
+def test_dismissing_only_goes_back_to_the_dashboard(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.bodies["show system reset-reason"] = PANIC
+    fields = _form_fields(logged_in.get("/").text, "Dismiss")
+    fields["back"] = ["https://example.com/"]
+    assert logged_in.post("/dashboard/attention", data=fields).headers["location"] == "/"

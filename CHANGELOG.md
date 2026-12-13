@@ -11,6 +11,12 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Dismiss a Needs attention line on the Dashboard (#156).** Each line has a **Dismiss** button,
+  and **Dismiss all** appears when there are several. A dismissed line stays hidden for that
+  NXray account while it is the same problem, and shows again when something new happens:
+  another restart, another port, or a sensor going from its minor to its major limit. A
+  dismissal is forgotten once its problem is over. **Show again** brings back every dismissed
+  line.
 - **Temperatures and power as headroom bars on the Dashboard (#152).** Each temperature sensor is
   a bar from 0°C with its minor and major limits drawn across it and how many degrees are left
   below the next limit. Each power supply is a bar of its output against its capacity, followed by

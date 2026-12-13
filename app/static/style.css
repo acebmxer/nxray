@@ -424,7 +424,12 @@ main.wrap:not(.wrap-alone) > .breadcrumb { margin-bottom: 4px; }
 .facts dt { color: var(--text-3); }
 .facts dd { margin: 0; }
 .facts-after { margin: 12px 0 0; }
-.problems { margin: 6px 0 0; padding-left: 18px; }
+.problems { margin: 6px 0 0; padding: 0; list-style: none; }
+/* The Dashboard's Needs attention box: a Dismiss button at the end of each line (#156). */
+.attention-form { display: inline; margin: 0; }
+.problems li { display: flex; align-items: baseline; gap: 12px; }
+.problems li + li { margin-top: 4px; }
+.attention-hidden { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; }
 
 /* ---- forms ---- */
 

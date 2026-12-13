@@ -15,10 +15,18 @@ The ports' part comes from what history stored (``app/history.py``: the
 increase of each port's error and link-reset counters between two samples),
 so opening the Dashboard costs the switch nothing more. With history off
 (``NXRAY_HISTORY_INTERVAL=0``) nothing is stored and no port is listed.
+
+Each NXray account can dismiss a line once it has read it (#156). What is
+dismissed is the problem, not its wording: a sensor's temperature moving, or a
+port's count rising, keeps it dismissed, while another restart, another port
+or a sensor going from its minor to its major limit is a new problem and
+shows. A dismissal is forgotten once its problem is gone, so the same port
+failing again later shows again.
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -59,11 +67,27 @@ _SWITCH_LOG = ("/switch-admin/log", "Switch log")
 
 @dataclass(frozen=True)
 class Attention:
-    """One line of the Needs attention box, and where to look into it."""
+    """One line of the Needs attention box, and where to look into it.
+
+    ``problem`` names what the line is about, the same from one reading to the
+    next while it is the same problem: what a dismissal is kept under.
+    """
 
     words: str
     href: str
     link_text: str
+    problem: str
+
+
+# A temperature in an alarm's words: the reading moves while the problem stays.
+_DEGREES = re.compile(r"-?\d+(?:\.\d+)?°C")
+
+
+def environment_problem(kind: str, words: str) -> str:
+    """What an alarm of the switch's is about: its words without the
+    temperatures in them, so a sensor whose reading moves stays the same
+    problem, and one that goes from its minor to its major limit does not."""
+    return f"{kind}:{_DEGREES.sub('°C', words)}"
 
 
 def normal_restart(reason: str) -> bool:
@@ -83,6 +107,7 @@ def restart_attention(system: SystemInfo) -> Attention | None:
     return Attention(
         f"The switch last restarted because of {reason}{when}, not a normal reload.",
         *_SWITCH_LOG,
+        problem=f"restart:{reason}:{system.last_reset_time}",
     )
 
 
@@ -130,6 +155,7 @@ def port_attention(
                     f"{f' (the last {last} ago)' if last else ''}.",
                     port_page(name),
                     name,
+                    f"flapping:{name}",
                 )
             )
         if name in erring:
@@ -139,7 +165,12 @@ def port_attention(
             count = _count(errors[name], "new error or discard", "new errors and discards")
             cleared = f". Counted since the counters were last cleared: {kinds}" if kinds else ""
             lines.append(
-                Attention(f"{named}: {count} in the last hour{cleared}.", port_page(name), name)
+                Attention(
+                    f"{named}: {count} in the last hour{cleared}.",
+                    port_page(name),
+                    name,
+                    f"errors:{name}",
+                )
             )
     return lines
 
@@ -157,7 +188,8 @@ def needs_attention(
     switch's own alarms, then an abnormal last restart, then the ports.
     Empty when all is well."""
     lines = [
-        Attention(words, *_ENVIRONMENT_LINKS[kind]) for kind, words in health_problem_items(data)
+        Attention(words, *_ENVIRONMENT_LINKS[kind], environment_problem(kind, words))
+        for kind, words in health_problem_items(data)
     ]
     restart = restart_attention(data.system)
     if restart is not None:
@@ -166,3 +198,58 @@ def needs_attention(
     errors = recent_totals(conn, switch_id, PORT_ERRORS, since=since, now=now)
     resets = recent_totals(conn, switch_id, PORT_RESETS, since=since, now=now)
     return lines + port_attention(errors, resets, ports, labels)
+
+
+def dismissed_problems(conn: sqlite3.Connection, user_id: int, switch_id: int) -> set[str]:
+    """The problems an account dismissed on a switch's Dashboard."""
+    rows = conn.execute(
+        "SELECT problem FROM attention_dismissed WHERE user_id = ? AND switch_id = ?",
+        (user_id, switch_id),
+    ).fetchall()
+    return {row["problem"] for row in rows}
+
+
+def dismiss(
+    conn: sqlite3.Connection, user_id: int, switch_id: int, problems: Sequence[str], *, now: float
+) -> None:
+    """Hide these problems from an account's Needs attention box on a switch."""
+    conn.executemany(
+        "INSERT OR REPLACE INTO attention_dismissed (user_id, switch_id, problem, dismissed_at)"
+        " VALUES (?, ?, ?, ?)",
+        [(user_id, switch_id, problem, now) for problem in problems if problem],
+    )
+    conn.commit()
+
+
+def undismiss(conn: sqlite3.Connection, user_id: int, switch_id: int) -> None:
+    """Show every problem an account dismissed on a switch again."""
+    conn.execute(
+        "DELETE FROM attention_dismissed WHERE user_id = ? AND switch_id = ?",
+        (user_id, switch_id),
+    )
+    conn.commit()
+
+
+def shown_attention(
+    conn: sqlite3.Connection, user_id: int | None, switch_id: int, lines: Sequence[Attention]
+) -> tuple[list[Attention], int]:
+    """The lines of the box an account has not dismissed, and how many it has.
+
+    ``lines`` must be a whole reading (``needs_attention``): a dismissed
+    problem missing from it is over, so its dismissal is forgotten here and
+    the problem shows again if it comes back. Without an account (signed in
+    as one that has since been removed) every line shows.
+    """
+    if user_id is None:
+        return list(lines), 0
+    dismissed = dismissed_problems(conn, user_id, switch_id)
+    current = {line.problem for line in lines}
+    over = dismissed - current
+    if over:
+        conn.executemany(
+            "DELETE FROM attention_dismissed WHERE user_id = ? AND switch_id = ? AND problem = ?",
+            [(user_id, switch_id, problem) for problem in over],
+        )
+        conn.commit()
+    shown = [line for line in lines if line.problem not in dismissed]
+    return shown, len(lines) - len(shown)

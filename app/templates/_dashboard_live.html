@@ -46,13 +46,31 @@
   {% endfor %}
 </div>
 {% endif %}
+{#- Dismissing a line hides it for this account until the problem is over (#156). -#}
+{% macro attention_form(action, label, problems=[]) %}
+<form method="post" action="/dashboard/attention" class="attention-form">
+  <input type="hidden" name="csrf" value="{{ form_token(request) }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="back" value="{{ dashboard_back }}">
+  {% for problem in problems %}<input type="hidden" name="problem" value="{{ problem }}">{% endfor %}
+  <button type="submit" class="btn btn-quiet">{{ label }}</button>
+</form>
+{% endmacro %}
 {% if attention %}
 <div class="alert alert-error" role="alert">
   <strong>Needs attention</strong>
   <ul class="problems">
-    {% for line in attention %}<li>{{ line.words }} <a href="{{ line.href }}">{{ line.link_text }}</a></li>{% endfor %}
+    {% for line in attention %}<li><span>{{ line.words }} <a href="{{ line.href }}">{{ line.link_text }}</a></span>{{ attention_form("dismiss", "Dismiss", [line.problem]) }}</li>{% endfor %}
   </ul>
+  {% if attention|length > 1 or attention_dismissed %}
+  <div class="attention-hidden">
+    {% if attention_dismissed %}{{ attention_dismissed }} more {{ "line" if attention_dismissed == 1 else "lines" }} dismissed. {{ attention_form("show", "Show again") }}{% endif %}
+    {% if attention|length > 1 %}{{ attention_form("dismiss", "Dismiss all", attention|map(attribute="problem")|list) }}{% endif %}
+  </div>
+  {% endif %}
 </div>
+{% elif attention_dismissed %}
+<div class="note health-status attention-hidden">{{ status.message }} {{ attention_dismissed }} {{ "problem" if attention_dismissed == 1 else "problems" }} you dismissed {{ "is" if attention_dismissed == 1 else "are" }} not over yet. {{ attention_form("show", "Show again") }}</div>
 {% else %}
 <p class="note health-status">{{ status.message }} Temperatures, fans and power supplies are all OK. The last restart was a normal one.{% if history_on %} No port had new errors or went up and down in the last hour.{% endif %}</p>
 {% endif %}

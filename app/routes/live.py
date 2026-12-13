@@ -13,7 +13,7 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
-from app.dashboard_attention import needs_attention
+from app.dashboard_attention import needs_attention, shown_attention
 from app.dashboard_tiles import health_tiles
 from app.dashboard_traffic import SCALES, TrafficCard, traffic_cards, traffic_scale
 from app.db import open_db
@@ -53,6 +53,7 @@ from app.switch_choice import selected_switch_id
 from app.switch_connection import SwitchConnection
 from app.switch_setup import load_dashboard_status, read_switch
 from app.traffic import busiest_devices, device_traffic, port_device
+from app.users import get_user
 
 router = APIRouter()
 
@@ -214,17 +215,23 @@ def live_dashboard(
             if data is not None
             else []
         )
-        attention = (
-            needs_attention(
+        account = get_user(conn, username)
+        attention, dismissed = (
+            shown_attention(
                 conn,
+                account.id if account else None,
                 connection.id,
-                data,
-                ports.value.ports if ports.value else [],
-                get_labels(conn, connection.id),
-                now=now,
+                needs_attention(
+                    conn,
+                    connection.id,
+                    data,
+                    ports.value.ports if ports.value else [],
+                    get_labels(conn, connection.id),
+                    now=now,
+                ),
             )
             if data is not None
-            else []
+            else ([], 0)
         )
     return no_cache(
         templates.TemplateResponse(
@@ -234,6 +241,8 @@ def live_dashboard(
                 "status": status,
                 "data": data,
                 "attention": attention,
+                "attention_dismissed": dismissed,
+                "dashboard_back": "/" + dashboard_query(color, scale),
                 "history_on": request.app.state.settings.history_interval > 0,
                 "live_at": int(max(answer.read_at, ports.read_at)),
                 "live_problem": live_problem_message(answer) or live_problem_message(ports),

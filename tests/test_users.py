@@ -215,6 +215,8 @@ ANY_ROLE_POSTS = {
     "/account/2fa/off",
     "/switches/select",
     "/preferences",
+    # Hides a Needs attention line for the account itself (#156).
+    "/dashboard/attention",
 }
 ADMIN_ONLY_POSTS_EXCEPT = {
     "/switch/save",

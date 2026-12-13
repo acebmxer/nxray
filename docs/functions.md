@@ -399,7 +399,7 @@ none reads or changes "the" switch by default.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `delete_connection` | `(conn, switch_id) -> bool` | Forgets a switch: its login, history, port labels, config backups and open problems; the switch account stays | `routes/switch_page.switch_forget` | v0.1.0 |
+| `delete_connection` | `(conn, switch_id) -> bool` | Forgets a switch: its login, history, port labels, config backups, open problems, account links, sFlow traffic and dismissed Dashboard problems; the switch account stays | `routes/switch_page.switch_forget` | v0.1.0 |
 | `find_by_address` | `(conn, host, port) -> int \| None` | The id of the switch stored at that address and NX-API port (host in any case) | `save_connection`, `routes/switch_page` (setup, address, repair) | v0.1.0 |
 | `get_connection` | `(conn, switch_id) -> SwitchConnection \| None` | One stored switch without its password; None for no such switch (or `None`) | Switch page, dashboard | v0.1.0 |
 | `list_connections` | `(conn) -> list[SwitchConnection]` | Every stored switch, in the order they were added | `history.Sampler`, the switch picker, Switch page | v0.1.0 |
@@ -657,6 +657,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `account_2fa_setup` | `(request, username, csrf) -> Response` | `POST /account/2fa/setup`: a new key and its QR code; nothing changes until confirmed | router | v0.1.0 |
 | `account_password` | `(request, username, csrf, current_password, new_password, confirm_password) -> Response` | `POST /account/password`: needs the current password (throttled like sign-in), signs out your other sessions | router | v0.1.0 |
 | `dashboard` | `(request, username, color="state") -> Response` | `GET /?color=state\|traffic`, the switch's health read live, with the strip of ports coloured by `color` | router | v0.1.0 |
+| `dashboard_attention` | `(request, username, csrf, action, problem, back) -> Response` | `POST /dashboard/attention`: dismisses Needs attention lines (`action=dismiss`, one `problem` per line) or shows every dismissed one again (`action=show`) for the signed-in account and switch, then goes back to the Dashboard; any role | router | v0.4.3 |
 | `change_refused` | `(exc, target) -> str` | The message for a port, VLAN or settings change the switch did not make; a port the role does not name points to Update the port list | `port_change`, `ports_bulk_change`, `port_vlans_change`, `port_settings_change`, `port_breakout`, `port_discovery_change`, `routes/vlans`, `routes/features`, `routes/neighbors` | v0.1.0 |
 | `feature_set` | `(request, username, csrf, name, state, confirm) -> Response` | `POST /features/set`: asks to confirm, then turns one feature on or off; admin only; refuses what `Feature.refusal` names | router | v0.1.0 |
 | `features_page` | `(request, username) -> Response` | `GET /features`: every switch feature by group with its state, read live; every role looks, admins change | router | v0.1.0 |
@@ -2267,13 +2268,18 @@ and keeps the committed copy when the IEEE cannot be reached.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
+| `dismiss` | `(conn, user_id, switch_id, problems, *, now) -> None` | Hides these problems from an account's box on a switch (`attention_dismissed`) | `routes/dashboard.dashboard_attention` | v0.4.3 |
+| `dismissed_problems` | `(conn, user_id, switch_id) -> set[str]` | The problems an account dismissed on a switch | `shown_attention` | v0.4.3 |
+| `environment_problem` | `(kind, words) -> str` | What an alarm is about: its words without the temperatures, so a moving reading stays the same problem and minor to major does not | `needs_attention` | v0.4.3 |
 | `needs_attention` | `(conn, switch_id, data, ports, labels, *, now) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
 | `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
 | `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
 | `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
+| `shown_attention` | `(conn, user_id, switch_id, lines) -> tuple[list[Attention], int]` | The lines an account has not dismissed and how many it has; forgets a dismissal whose problem is no longer in `lines`, so it shows again if it comes back | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `undismiss` | `(conn, user_id, switch_id) -> None` | Shows every problem an account dismissed on a switch again | `routes/dashboard.dashboard_attention` | v0.4.3 |
 
-`Attention` (class) is one line: `words`, `href` (where to look into it), `link_text`.
+`Attention` (class) is one line: `words`, `href` (where to look into it), `link_text`, `problem` (what it is about, the same while it is the same problem: `restart:<reason>:<time>`, `flapping:<port>`, `errors:<port>`, or the alarm's kind and words; what a dismissal is kept under).
 
 ## `app/dashboard_traffic.py` — the Dashboard's traffic cards
 

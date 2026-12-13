@@ -142,7 +142,14 @@ ports whose errors or discards rose in the last hour; and ports whose link was
 reset three times or more in the last hour, that is going up and down (each
 linked to the port's page). The ports' part comes from the stored samples
 (`NXRAY_HISTORY_INTERVAL`), so with history off no port is listed. When nothing
-needs a look, the box is replaced by one grey line saying so.
+needs a look, the box is replaced by one grey line saying so. Each line has a
+**Dismiss** button (and **Dismiss all** when there are several) that hides it
+for your NXray account once you have read it. It stays hidden while it is the
+same problem (a sensor's reading moving, or more errors on the same port) and
+shows again when it is a new one: another restart, another port, or a sensor
+going from its minor to its major limit. Once a dismissed problem is over, it
+is forgotten, so it shows again if it comes back. **Show again** brings back
+everything you dismissed.
 
 Further down, the **Temperatures** card draws each sensor as a bar from 0°C
 with its minor limit (amber line) and major limit (red line) across it, and

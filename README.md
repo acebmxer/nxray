@@ -239,7 +239,7 @@ along the way that no stage below covers is added to the stage it fits best.
 3. **Dashboard**: health tiles under the port strip (CPU, memory, power draw, temperature,
    ports up) with 10-minute trend lines that turn amber or red when a figure
    needs a look; one Needs attention box for alarms, an abnormal last restart,
-   ports with new errors and links going up and down; uptime and last restart,
+   ports with new errors and links going up and down, each line dismissable; uptime and last restart,
    each temperature as a bar against its limits, each power supply and the
    total as a bar against capacity (every figure kept under "All figures"),
    fans, CPU and memory, a strip of every port on the front panel
