@@ -11,6 +11,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Health tiles at the top of the Dashboard (#149).** The green "all OK" line is replaced by a
+  row of tiles: CPU, memory, power draw, temperature and ports up. Each shows the figure now and
+  the last 10 minutes as a small trend line, drawn from the refresh's readings and, where there
+  was none, the stored samples; hovering shows the lowest and highest of those minutes. A tile
+  turns amber or red when its figure needs a look: CPU or memory at 70% or 90%, a power supply
+  that is not OK, a sensor at or above its minor or major limit (that sensor is then the one
+  shown, otherwise the hottest), or fewer ports up than earlier in the 10 minutes. The tiles
+  refresh with the rest of the Dashboard.
 - **The Dashboard draws every port (#148).** The Ports card used to give four counts (Ethernet
   ports, Up, Down, No transceiver). It is now a small front panel with every port in its place,
   coloured by **State** (link and speed) or **Traffic** (share of the link's speed in use,

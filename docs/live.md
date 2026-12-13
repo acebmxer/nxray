@@ -121,7 +121,20 @@ average.
 
 ## The Live window of Traffic and History
 
-The **Dashboard** opens with **Traffic, last 40 minutes**: a card for each of the
+The **Dashboard** opens with a row of health tiles: **CPU**, **Memory**, **Power
+draw**, **Temperature** and **Ports up**. Each shows the figure now, one line
+under it and the last 10 minutes as a small trend line; hover over a tile for
+the lowest and highest of those minutes. The trend lines are drawn from the
+readings of the refresh and, where there was none, from the stored samples, one
+a minute, so they run through the whole 10 minutes. A tile turns amber or red
+when its figure needs a look: CPU or memory at 70% or 90% (the marks of the
+meters in the CPU and memory card), a power supply that is not OK, a sensor at
+or above its minor or major limit, or fewer ports up than earlier in the 10
+minutes. The temperature tile shows the hottest sensor, or a sensor at or above
+its limit when there is one. Under the tiles, the **Needs attention** box lists
+any hot sensor, failed fan or power supply.
+
+Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in
 TrueNAS. Each card has the name, the newest **In** and **Out**, whether the link
 is up, and the last 40 minutes with In as a filled area above the line and Out
@@ -168,7 +181,8 @@ database, as before, and refreshes the whole page.
 ## The last few minutes, drawn
 
 While a refresh is on, a port's page has a **Last 10 minutes** chart of its In
-and Out, and the dashboard a **CPU and memory, last 10 minutes** chart. They
+and Out, and the dashboard a **CPU and memory, last 10 minutes** chart and the
+trend lines of its health tiles. They
 fill in at each reading and move with the figures. On **Live** the port chart
 draws the rates measured from the byte counters, otherwise the switch's
 averages.

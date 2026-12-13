@@ -350,3 +350,56 @@ def in_out_chart(
     parts.extend(_filled_segments(outs, bucket, x_of, y_below, zero, "s1"))
     parts.append("</svg>")
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape
+
+
+# The Dashboard's health tiles: a trend line with no axes or labels, small
+# enough for a tile about 200px wide.
+SPARK_WIDTH = 160
+SPARK_HEIGHT = 36
+_SPARK_PAD = 3
+
+
+def sparkline(
+    points: Sequence[Point],
+    *,
+    start: float,
+    end: float,
+    bucket: float,
+    min_span: float,
+    colour: str = "s0",
+    label: str = "",
+) -> Markup | None:
+    """The SVG of one series as a small filled line over start..end, or None
+    for no points.
+
+    The value scale runs from the lowest point to the highest, widened to at
+    least ``min_span`` around their middle (never below zero), so a figure
+    that hardly moves draws a nearly flat line instead of magnifying its
+    noise. Gaps break the line as in ``area_chart``. ``colour`` is the CSS
+    class that gives the line its colour (``--series``).
+    """
+    if not points:
+        return None
+    values = [value for _, value in points]
+    low, high = min(values), max(values)
+    if high - low < min_span:
+        middle = (low + high) / 2
+        low = max(0.0, middle - min_span / 2)
+        high = low + min_span
+    plot_width = SPARK_WIDTH - 2 * _SPARK_PAD
+    plot_height = SPARK_HEIGHT - 2 * _SPARK_PAD
+    base = SPARK_HEIGHT - _SPARK_PAD
+
+    def x_of(moment: float) -> float:
+        return _SPARK_PAD + (moment - start) / (end - start) * plot_width
+
+    def y_of(value: float) -> float:
+        return _SPARK_PAD + (high - value) / (high - low) * plot_height
+
+    parts = [
+        f'<svg class="spark" viewBox="0 0 {SPARK_WIDTH} {SPARK_HEIGHT}" '
+        f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
+    ]
+    parts.extend(_filled_segments(points, bucket, x_of, y_of, base, html.escape(colour)))
+    parts.append("</svg>")
+    return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape

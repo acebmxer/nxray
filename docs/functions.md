@@ -124,7 +124,7 @@ prose columns; those are a reviewer's job.
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
 | List the switch's features, or turn one on or off | `app/features.py`, `load_features` and `Feature.refusal`; the command from `NxapiClient.set_feature` |
 | Read or set a port's label (NXray only, never the switch) | `app/port_labels.py` |
-| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below) |
+| Record or draw history | `app/history.py` (`Sampler`, `system_charts`, `port_charts`, `vlan_charts`); the Live window's charts `app/live_history.py`; the Dashboard's traffic cards `app/dashboard_traffic.py`; the Dashboard's health tiles `app/dashboard_tiles.py`, `health_tiles`; the SVG itself is `app/charts.py`, `line_chart` (`in_out_chart` for In above the line and Out below, `sparkline` for a tile's trend line) |
 | Estimate a device's or a VLAN's traffic from the ports' | `app/traffic.py` (`device_traffic`, `port_device`, `vlan_traffic`); each VLAN's over time is stored by `history.build_rows` |
 | Check for a newer image, or replace this container with it; on the switch, check GitHub's releases and have the install tool replace the package | `app/update.py`, `check_for_updates` / `apply_update`, `apply_switch_update` |
 | Rank NXray versions, or pick between the `:beta` and `:latest` tags | `app/update.py`, `parse_version` / `pick_target` |
@@ -1292,6 +1292,7 @@ seconds up to it, as `RecentVlans(since, series)`.
 | `in_out_chart` | `(ins, outs, *, start, end, bucket, fmt, label="") -> Markup` | In as a filled area above the zero line and Out below it on one scale, the value axis on the right without minus signs, breaking at gaps (TrueNAS's network interface graphs) | `dashboard_traffic.traffic_cards` | v0.4.0 |
 | `line_chart` | `(lines, *, start, end, bucket, fmt, zero_based=True, y_max=None, label="") -> Markup` | Draws lines over a time range as inline SVG, breaking a line where samples are missing | `history._chart` | v0.1.0 |
 | `nice_ticks` | `(low, high, target=5) -> list[float]` | Round axis values covering a range | `line_chart` | v0.1.0 |
+| `sparkline` | `(points, *, start, end, bucket, min_span, colour="s0", label="") -> Markup \| None` | One series as a small filled trend line with no axes, its scale widened to at least `min_span` so a steady figure draws flat, breaking at gaps; None for no points | `dashboard_tiles.health_tiles` | v0.4.3 |
 | `time_label` | `(moment, step) -> str` | An axis label in the shown time zone: the clock time, or the date for a midnight or labels a day apart | `line_chart` | v0.1.0 |
 | `time_ticks` | `(start, end) -> (list[float], int)` | Round times on the shown zone's clock to label an axis (at most seven) and the step between them | `line_chart` | v0.1.0 |
 
@@ -2234,6 +2235,17 @@ and keeps the committed copy when the IEEE cannot be reached.
 | --- | --- | --- | --- | --- |
 | `live_system_charts` | `(conn, switch_id, health, ports, now) -> list[ChartView]` | Temperatures, CPU and memory, power, fans and traffic through all ports for the last 40 minutes: the live trails for the newest part, the stored samples before them | `routes/live.history_live_view` | v0.4.0 |
 | `live_vlan_charts` | `(conn, switch_id, ports, now) -> list[ChartView]` | The two Traffic per VLAN charts for the last 40 minutes, each VLAN's access ports added up from the ports trail (measured rates), the stored samples before it | `routes/live.history_live_view` | v0.4.0 |
+| `health_points`, `temperature_points` | `(trail, pick) -> list[Point]`, `(trail) -> dict[str, list[Point]]` | One figure, or each temperature sensor, from the health trail's readings | `live_system_charts`, `dashboard_tiles.health_tiles` | v0.4.0 |
+
+## `app/dashboard_tiles.py` — the Dashboard's health tiles
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `health_tiles` | `(conn, switch_id, data, health, ports, *, now, floor) -> list[HealthTile]` | The CPU, memory, power draw, temperature and ports up tiles for a dashboard reading, each with the last 10 minutes as a trend line (`charts.sparkline`) from the health and ports trails, the stored samples filling the time with no reading; amber or red when a figure needs a look | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `percent_level` | `(value) -> str` | ok, warn (from `PERCENT_WARN`, 70) or crit (from `PERCENT_CRIT`, 90) for a CPU or memory figure; unknown for None | `health_tiles` | v0.4.3 |
+| `shown_sensor` | `(sensors) -> TempSensor \| None` | The sensor the temperature tile shows: one at or above a limit (major first), otherwise the hottest | `health_tiles` | v0.4.3 |
+
+`HealthTile` (class) is one tile: `key`, `label`, `value`, `detail`, `level` (ok, warn, crit, unknown), `svg`, `summary` (the window's lowest and highest, on hover).
 
 ## `app/dashboard_traffic.py` — the Dashboard's traffic cards
 

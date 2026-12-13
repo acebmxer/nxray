@@ -1,12 +1,14 @@
 """The landing page after logging in: the switch's health at a glance.
 
 The figures come from one NX-API request made with NXray's own read-only
-account each time the page opens. Every port is read through the live cache
-for the strip of ports (a reading the refresh took a moment ago is used as it
-is); the traffic cards are drawn from that reading's trail and the stored
-minutes, and the list of port-channels is asked for at most once a minute, so
-a port-channel's card is there from the start. The page then refreshes by itself
-(``/live/dashboard``), even for a browser set to Off, so the cards move.
+account each time the page opens; a row of tiles at the top shows the main ones
+with the last 10 minutes as trend lines (``app/dashboard_tiles.py``). Every
+port is read through the live cache for the strip of ports (a reading the
+refresh took a moment ago is used as it is); the traffic cards are drawn from
+that reading's trail and the stored minutes, and the list of port-channels is
+asked for at most once a minute, so a port-channel's card is there from the
+start. The page then refreshes by itself (``/live/dashboard``), even for a
+browser set to Off, so the cards move.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.dashboard_tiles import HealthTile, health_tiles
 from app.db import open_db
 from app.dependencies import login_required, stored_switch, templates
 from app.live import HEALTH, health_trail_chart, stored_health
@@ -61,6 +64,7 @@ def dashboard(
         trail, now=now, floor=request.app.state.settings.live_min_interval, stored=stored
     )
     cards = []
+    tiles: list[HealthTile] = []
     ports_face = None
     ports_problem = ""
     color = strip_mode(color)
@@ -80,6 +84,16 @@ def dashboard(
             now,
         )
         ports_face = dashboard_ports(request, connection.id, ports.value, color)
+        with open_db(request.app.state.settings.db_path) as conn:
+            tiles = health_tiles(
+                conn,
+                connection.id,
+                data,
+                trail,
+                ports.trail,
+                now=now,
+                floor=request.app.state.settings.live_min_interval,
+            )
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -95,6 +109,7 @@ def dashboard(
             "live_at": int(now),
             "live_problem": ports_problem,
             "trail_chart": trail_chart,
+            "health_tiles": tiles,
             "traffic_cards": cards,
             "ports_face": ports_face,
             "strip_color": color,

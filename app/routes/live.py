@@ -13,6 +13,7 @@ import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.dashboard_tiles import health_tiles
 from app.dashboard_traffic import TrafficCard, traffic_cards
 from app.db import open_db
 from app.dependencies import live_login_required, may_change, stored_switch, templates
@@ -167,7 +168,7 @@ def dashboard_ports(
 def live_dashboard(
     request: Request, username: str = Depends(live_login_required), color: str = "state"
 ) -> Response:
-    """The dashboard's figures, its strip of ports (coloured by ``color``) and
+    """The dashboard's figures and health tiles, its strip of ports (coloured by ``color``) and
     its traffic cards. The Dashboard refreshes by itself even for a browser set
     to Off, for its traffic cards; the slower dashboard reading is then taken
     at most every ``HISTORY_HEALTH_SECONDS``."""
@@ -185,6 +186,11 @@ def live_dashboard(
     now = time.time()
     with open_db(request.app.state.settings.db_path) as conn:
         stored = stored_health(conn, connection.id, now)
+        tiles = (
+            health_tiles(conn, connection.id, data, answer.trail, ports.trail, now=now, floor=floor)
+            if data is not None
+            else []
+        )
     return no_cache(
         templates.TemplateResponse(
             request,
@@ -198,6 +204,7 @@ def live_dashboard(
                 "trail_chart": health_trail_chart(
                     answer.trail, now=now, floor=floor, stored=stored
                 ),
+                "health_tiles": tiles,
                 "traffic_cards": dashboard_traffic(
                     request, connection.id, ports.trail, ports.value, channels, now
                 ),
