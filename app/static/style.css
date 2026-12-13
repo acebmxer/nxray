@@ -739,7 +739,20 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .traffic-card[data-place="lead"] .traffic-now,
 .traffic-card[data-place="solo"] .traffic-now { font-size: 18px; }
 .traffic-chart { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
-.traffic-chart .chart { max-width: none; margin-top: auto; }
+/* The chart fills the box given here at any width, its text at 11px
+   (app/charts.py, in_out_chart): a fixed height for a card of one row; the
+   cards over two rows stretch their chart to the rows' height. */
+.traffic-chart .chart { max-width: none; height: 150px; margin-top: auto; }
+.traffic-card[data-place="lead"] .traffic-chart .chart,
+.traffic-card[data-place="tall"] .traffic-chart .chart { flex: 1 1 0; height: auto; min-height: 300px; }
+.traffic-card[data-place="solo"] .traffic-chart .chart { height: 300px; }
+/* Its two layers: the plot in the room the axis text leaves (_IN_OUT_* in
+   app/charts.py) and the axis text over the whole box. */
+.chart-in-out { position: relative; }
+.chart-plot { position: absolute; top: 8px; right: 70px; bottom: 22px; left: 8px; width: calc(100% - 78px); height: calc(100% - 30px); overflow: visible; }
+.chart-axes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.chart-plot .chart-grid, .chart-plot .chart-line, .chart-plot .chart-dot-cap { vector-effect: non-scaling-stroke; }
+.chart-dot-cap { fill: none; stroke: var(--series); stroke-width: 4; stroke-linecap: round; }
 .traffic-legend { justify-content: flex-end; margin: 0 0 2px; }
 .traffic-own { color: var(--text-3); }
 .chart-zero { stroke: var(--line); }
@@ -747,6 +760,8 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 /* The Dashboard's health tiles (app/dashboard_tiles.py): a figure, one line
    under it and its last 10 minutes as a trend line (app/charts.py, sparkline).
    Calm while all is well; amber or red when the figure needs a look. */
+/* Below the Ports strip at the top of the Dashboard (#155). */
+.card + .health-tiles { margin-top: 14px; }
 .health-tiles {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

@@ -121,7 +121,8 @@ average.
 
 ## The Live window of Traffic and History
 
-The **Dashboard** opens with a row of health tiles: **CPU**, **Memory**, **Power
+The **Dashboard** opens with its **Ports** card (below), then a row of health
+tiles: **CPU**, **Memory**, **Power
 draw**, **Temperature** and **Ports up**. Each shows the figure now, one line
 under it and the last 10 minutes as a small trend line; hover over a tile for
 the lowest and highest of those minutes. The trend lines are drawn from the
@@ -156,7 +157,8 @@ the top bar of every page.
 Below the tiles comes **Traffic, last 40 minutes**: a card for each of the
 eight busiest ports and port-channels, drawn like a network interface in
 TrueNAS. The busiest is drawn large, over two columns and two rows, with the
-others around it. Each card has the name, the newest **In** and **Out**, whether
+others around it. Each chart keeps the same height and its text the size of the
+page's at any screen width, stretching only across. Each card has the name, the newest **In** and **Out**, whether
 the link is up and its speed, and the last 40 minutes with In as a filled area
 above the line and Out below it. A port-channel's card adds up its member ports,
 which then get no card of their own. The buttons above the cards pick the scale:
@@ -174,7 +176,7 @@ the page opens and the two parts meet without a jump. The Dashboard refreshes by
 (CPU, memory, temperatures, fans, power) are read at most every 10 seconds while
 the ports are read every 2. Pick another interval to slow it, or **Pause**.
 
-Below the cards, the Dashboard's **Ports** card draws every port in its place on
+At the top of the page, the Dashboard's **Ports** card draws every port in its place on
 a small front panel: **State** colours each port by its link (up and at which
 speed, down with something plugged in, empty, turned off), **Traffic** by the
 share of the link's speed its busier direction uses, measured from the byte

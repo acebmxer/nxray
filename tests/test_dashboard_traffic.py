@@ -65,6 +65,22 @@ def test_an_idle_or_empty_chart_still_has_an_axis() -> None:
     assert 'class="chart-area s0"' in idle
 
 
+def test_the_chart_fills_its_box_with_its_text_at_the_page_size() -> None:
+    # #154: a drawing of a fixed size scaled up with its card, text and all.
+    # Now the axis text has no viewBox to be scaled by, and only the plot
+    # under it stretches, its lines kept thin.
+    ins = [(float(i), 1e6) for i in range(60)]
+    chart = str(in_out_chart(ins, [(60.0, 5e5)], start=0, end=60, bucket=1, fmt=rate_text))
+    assert chart.startswith('<div class="chart chart-in-out" role="img"')
+    axes = re.search(r'<svg class="chart-axes"[^>]*>', chart)
+    assert axes and "viewBox" not in axes.group(0)
+    plot = re.search(r'<svg class="chart-plot"[^>]*>', chart)
+    assert plot and 'preserveAspectRatio="none"' in plot.group(0)
+    assert chart.count("<text") == len(re.findall(r'<text[^>]*dx="', chart))
+    # A lone sample in a stretched plot is a round line cap, not an oval.
+    assert 'class="chart-dot chart-dot-cap s1"' in chart and "<circle" not in chart
+
+
 def test_a_gap_breaks_the_areas() -> None:
     ins = [(0.0, 1.0), (1.0, 1.0), (50.0, 1.0), (51.0, 1.0)]
     svg = str(in_out_chart(ins, [], start=0, end=60, bucket=1, fmt=rate_text))
@@ -395,7 +411,10 @@ def test_the_dashboard_opens_on_live_with_its_traffic_cards(
     # Ethernet1/43-44 are port-channel43: one card for both, from the first view.
     assert ">port-channel43</a>" in page and "Eth1/43, Eth1/44" in page
     assert ">Ethernet1/43</a>" not in page and ">Ethernet1/1</a>" in page
-    assert page.index("port-channel43") < page.index("Ethernet1/1")
+    # The cards in order of business (searched from the traffic heading: the
+    # Ports strip above it names every port, #155).
+    cards = page[page.index("traffic-heading") :]
+    assert cards.index("port-channel43") < cards.index("Ethernet1/1")
     assert page.count('class="card traffic-card"') == 2
     # Opening the page asks for the dashboard figures, every port (for the strip of
     # ports, #148) and the port-channels.

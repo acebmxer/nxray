@@ -57,17 +57,9 @@ SCALES = {
     "own": "Each card's own scale",
 }
 
-# Each place in the grid (``card_places``) and its chart's size: about the
-# width it is shown at, so the text on every chart comes out the same size,
-# and a height that keeps a row's cards level with each other.
-_CHART_SIZES = {
-    "": (420, 170),
-    "lead": (880, 450),
-    "solo": (1340, 340),
-    "tall": (420, 420),
-    "wide": (880, 170),
-    "full": (1340, 170),
-}
+# The places whose chart is tall (``.traffic-chart .chart`` sizes each place's
+# chart): their axis writes about twice as many values.
+_TALL_PLACES = frozenset({"lead", "solo", "tall"})
 
 # One stretch of time and the rate over it: (begins, ends, bits per second).
 Piece = tuple[float, float, float]
@@ -368,7 +360,6 @@ def traffic_cards(
         rate_out = (
             outs[-1][1] * speed / 100 if as_share and outs else (outs[-1][1] if outs else None)
         )
-        width, height = _CHART_SIZES[place]
         fmt: Callable[[float], str] = share_text if as_share else rate_text
         cards.append(
             TrafficCard(
@@ -389,8 +380,7 @@ def traffic_cards(
                         + (", as a share of the link's speed" if as_share else "")
                     ),
                     scale=common.get(as_share),
-                    width=width,
-                    height=height,
+                    ticks=8 if place in _TALL_PLACES else 4,
                 ),
                 speed=rate_text(speed) if speed > 0 else "",
                 share_in=share_text(ins[-1][1]) if as_share and ins else "",

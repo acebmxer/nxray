@@ -238,6 +238,13 @@ def _tiles(page: str) -> str:
     return re.split(r'<p class="note health-status">|<div class="alert', row)[0]
 
 
+def test_the_ports_strip_comes_first(logged_in: TestClient, switch: FakeSwitch) -> None:
+    # #155: every port's state is the first thing on the Dashboard.
+    page = logged_in.get("/").text
+    assert page.index("faceplate-strip") < page.index("health-tiles")
+    assert page.index("health-tiles") < page.index("traffic-heading")
+
+
 def test_the_tiles_replace_the_green_line(logged_in: TestClient, switch: FakeSwitch) -> None:
     page = logged_in.get("/").text
     assert "alert-ok" not in page

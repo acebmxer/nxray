@@ -31,11 +31,13 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   **Share of link speed** (the default; every card on one scale in %, with the link's speed and
   the share now beside In and Out), **Same scale for all** (one scale in bits per second), or
   **Each card's own scale** (as before). The busiest port or port-channel is drawn as one large
-  chart over two columns and two rows, the others around it, filling the grid without gaps. The
-  live part of each chart is now the average of the minute up to each point: the switch renews
-  its byte counters only about every 2 seconds, so single 2-second readings swung between nothing
-  and double, which made a sharp jump where the stored one-a-minute samples ended.
-- **Health tiles at the top of the Dashboard (#149).** The green "all OK" line is replaced by a
+  chart over two columns and two rows, the others around it, filling the grid without gaps; each
+  chart keeps a calm height with its text at the page's size on any screen width, where it used
+  to grow with the card and fill a wide screen (#154). The live part of each chart is now the
+  average of the minute up to each point: the switch renews its byte counters only about every 2
+  seconds, so single 2-second readings swung between nothing and double, which made a sharp jump
+  where the stored one-a-minute samples ended.
+- **Health tiles on the Dashboard, under the Ports card (#149).** The green "all OK" line is replaced by a
   row of tiles: CPU, memory, power draw, temperature and ports up. Each shows the figure now and
   the last 10 minutes as a small trend line, drawn from the refresh's readings and, where there
   was none, the stored samples; hovering shows the lowest and highest of those minutes. A tile
@@ -48,8 +50,9 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   coloured by **State** (link and speed) or **Traffic** (share of the link's speed in use,
   measured from the byte counters), with a count per colour. Hovering over a port shows its
   name, label, state, speed and In and Out; clicking it opens it on the Ports page with its side
-  panel. It refreshes with the rest of the Dashboard. Opening the Dashboard now also reads every
-  port, through the same shared reading as the refresh and the Ports page.
+  panel. It refreshes with the rest of the Dashboard and sits at the top of it, above the health
+  tiles (#155). Opening the Dashboard now also reads every port, through the same shared reading
+  as the refresh and the Ports page.
 
 ## [0.4.2] - 2026-12-06
 

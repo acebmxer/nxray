@@ -236,14 +236,14 @@ along the way that no stage below covers is added to the stage it fits best.
 2. **Switch setup**: a setup page that connects to the switch and creates
    NXray's own read-only account on it; clear messages when the switch can't
    be reached or refuses the login; a "Test connection" button. *(built)*
-3. **Dashboard**: health tiles at the top (CPU, memory, power draw, temperature,
+3. **Dashboard**: health tiles under the port strip (CPU, memory, power draw, temperature,
    ports up) with 10-minute trend lines that turn amber or red when a figure
    needs a look; one Needs attention box for alarms, an abnormal last restart,
    ports with new errors and links going up and down; uptime and last restart,
    each temperature as a bar against its limits, each power supply and the
    total as a bar against capacity (every figure kept under "All figures"),
    fans, CPU and memory, a strip of every port on the front panel
-   coloured by link state or load, and live In and Out cards for the busiest
+   coloured by link state or load (at the top), and live In and Out cards for the busiest
    ports and port-channels over the last 40 minutes. *(built)*
 4. **Ports page**: every port's state, speed, VLAN, description, transceiver,
    traffic and error counters. Read-only. *(built)*
