@@ -124,7 +124,8 @@ average.
 The **Dashboard** opens with its **Ports** card (below), then a row of health
 tiles: **CPU**, **Memory**, **Power
 draw**, **Temperature** and **Ports up**. Each shows the figure now, one line
-under it and the last 10 minutes as a small trend line; hover over a tile for
+under it and the last 10 minutes as a small chart, with its scale on the right
+starting from zero (0 to 100% for CPU and memory) and the times under it; hover over a tile for
 the lowest and highest of those minutes. The trend lines are drawn from the
 readings of the refresh and, where there was none, from the stored samples, one
 a minute, so they run through the whole 10 minutes. A tile turns amber or red

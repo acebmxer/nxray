@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.charts import sparkline
 from app.dashboard_tiles import HealthTile, health_tiles, percent_level, shown_sensor
 from app.db import init_db, open_db
-from app.history import CPU, PORT_IN, POWER, TEMPERATURE, TRAFFIC_IN, record
+from app.history import CPU, PORT_IN, POWER, TEMPERATURE, TRAFFIC_IN, percent_text, record
 from app.live import TRAIL_CHART_SECONDS, HealthFigures, PortFigures
 from app.switch import (
     Dashboard,
@@ -37,29 +37,41 @@ def _ys(svg: str) -> list[float]:
     return [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", path.group(1))]
 
 
+def _labels(svg: str) -> list[str]:
+    return re.findall(r'class="chart-text"[^>]*>([^<]+)<', svg)
+
+
 def test_a_trend_line_needs_a_point() -> None:
-    assert sparkline([], start=0, end=60, bucket=1, min_span=1) is None
-    lone = str(sparkline([(30.0, 5.0)], start=0, end=60, bucket=1, min_span=1))
+    assert sparkline([], start=0, end=60, bucket=1, fmt=percent_text) is None
+    lone = str(sparkline([(30.0, 5.0)], start=0, end=60, bucket=1, fmt=percent_text))
     assert 'class="chart-dot s0"' in lone
 
 
-def test_a_trend_line_spans_its_points_and_never_magnifies_noise() -> None:
+def test_a_trend_line_has_a_scale_from_zero_and_its_times() -> None:
+    # A percentage on 0 to 100%: 10% near the bottom, 90% near the top.
     points = [(0.0, 10.0), (30.0, 50.0), (60.0, 90.0)]
-    moving = str(sparkline(points, start=0, end=60, bucket=30, min_span=10))
+    moving = str(sparkline(points, start=0, end=60, bucket=30, fmt=percent_text, top=100))
     ys = _ys(moving)
-    assert ys[0] == pytest.approx(33.0) and ys[-1] == pytest.approx(3.0)  # bottom to top
-    # 40.0 and 40.4 differ by far less than the least span: nearly flat, mid-height.
-    calm = _ys(str(sparkline([(0.0, 40.0), (60.0, 40.4)], start=0, end=60, bucket=60, min_span=10)))
-    assert abs(calm[0] - calm[1]) < 2 and 14 < calm[0] < 22
-    # The widened scale never goes below zero.
-    low = _ys(str(sparkline([(0.0, 0.0), (60.0, 1.0)], start=0, end=60, bucket=60, min_span=10)))
-    assert low[0] == pytest.approx(33.0)
+    assert ys[0] == pytest.approx(81.6) and ys[-1] == pytest.approx(14.4)
+    assert _labels(moving)[:3] == ["0%", "50%", "100%"]
+    # Without a fixed top the scale reaches a round value above the highest
+    # point, still from zero: 40.0 and 40.4 draw a nearly flat line, high up,
+    # instead of magnifying the difference.
+    calm = str(sparkline([(0.0, 40.0), (60.0, 40.4)], start=0, end=60, bucket=60, fmt=str))
+    assert _labels(calm)[:3] == ["0.0", "25.0", "50.0"]
+    assert abs(_ys(calm)[0] - _ys(calm)[1]) < 1 and _ys(calm)[0] < 48  # the top half
+    # The times of the last 10 minutes are written under the line.
+    end = 1_700_000_400.0
+    timed = str(
+        sparkline([(end - 300, 1.0), (end, 2.0)], start=end - 600, end=end, bucket=300, fmt=str)
+    )
+    assert sum(":" in label for label in _labels(timed)) >= 2
 
 
 def test_a_trend_line_breaks_at_a_gap_and_escapes_its_label() -> None:
     points = [(0.0, 1.0), (1.0, 2.0), (50.0, 1.0), (51.0, 2.0)]
     svg = str(
-        sparkline(points, start=0, end=60, bucket=1, min_span=1, colour="spark-warn", label="a <b>")
+        sparkline(points, start=0, end=60, bucket=1, fmt=str, colour="spark-warn", label="a <b>")
     )
     assert svg.count('class="chart-line spark-warn"') == 2
     assert 'aria-label="a &lt;b&gt;"' in svg

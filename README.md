@@ -237,7 +237,7 @@ along the way that no stage below covers is added to the stage it fits best.
    NXray's own read-only account on it; clear messages when the switch can't
    be reached or refuses the login; a "Test connection" button. *(built)*
 3. **Dashboard**: health tiles under the port strip (CPU, memory, power draw, temperature,
-   ports up) with 10-minute trend lines that turn amber or red when a figure
+   ports up) with 10-minute charts on a scale from zero that turn amber or red when a figure
    needs a look; one Needs attention box for alarms, an abnormal last restart,
    ports with new errors and links going up and down, each line dismissable; uptime and last restart,
    each temperature as a bar against its limits, each power supply and the

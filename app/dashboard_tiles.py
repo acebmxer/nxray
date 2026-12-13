@@ -45,9 +45,9 @@ Trail = Sequence[tuple[float, Any]]
 # same marks as the meters in the CPU and memory card.
 PERCENT_WARN = 70
 PERCENT_CRIT = 90
-# The least each trend line's scale spans (see ``charts.sparkline``), so a
-# figure that hardly moves draws a nearly flat line.
-_MIN_SPAN = {"cpu": 10.0, "memory": 10.0, "power": 20.0, "temperature": 5.0, "ports": 4.0}
+# The top of the scale of a trend line whose figure has a fixed range
+# (``charts.sparkline``); the others reach a round value above their highest.
+_SCALE_TOP = {"cpu": 100.0, "memory": 100.0}
 # Worst first: the sensor a tile shows is the first in this order, then the hottest.
 _LEVEL_ORDER = {"crit": 0, "warn": 1, "ok": 2, "unknown": 3}
 WINDOW_MINUTES = TRAIL_CHART_SECONDS // 60
@@ -154,7 +154,8 @@ def health_tiles(
             start=start,
             end=now,
             bucket=bucket,
-            min_span=_MIN_SPAN[key],
+            fmt=fmt,
+            top=_SCALE_TOP.get(key),
             colour=f"spark-{level}",
             label=f"{label}, last {WINDOW_MINUTES} minutes",
         )

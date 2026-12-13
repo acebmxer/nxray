@@ -22,10 +22,8 @@
     <a class="btn btn-quiet" href="{{ ports_link('all', strip_color) }}">Every port in detail</a>
   </div>
   {% if ports_face %}
-  <div class="dash-ports">
-    <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
-    {{ face_legend(ports_face, none) }}
-  </div>
+  <div class="faceplate faceplate-strip">{{ ports_face.svg }}</div>
+  {{ face_legend(ports_face, none) }}
   <p class="note">{% if strip_color == "traffic" %}Each port's busier direction, In or Out, as a share of the link's speed. {% endif %}Hover over a port for its name, label, state, speed and traffic; click it to open it on the Ports page.</p>
   {% else %}
   <dl class="facts">
@@ -40,9 +38,11 @@
 <div class="health-tiles">
   {% for tile in health_tiles %}
   <section class="tile tile-{{ tile.level }}"{% if tile.summary %} title="{{ tile.summary }}"{% endif %}>
-    <h2 class="tile-label">{{ tile.label }}</h2>
-    <p class="tile-value">{{ tile.value }}</p>
-    <p class="tile-detail">{{ tile.detail }}</p>
+    <div class="tile-text">
+      <h2 class="tile-label">{{ tile.label }}</h2>
+      <p class="tile-value">{{ tile.value }}</p>
+      <p class="tile-detail">{{ tile.detail }}</p>
+    </div>
     <div class="tile-spark">{% if tile.svg %}{{ tile.svg }}{% endif %}</div>
   </section>
   {% endfor %}

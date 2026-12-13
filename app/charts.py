@@ -398,11 +398,17 @@ def in_out_chart(
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape
 
 
-# The Dashboard's health tiles: a trend line with no axes or labels, small
-# enough for a tile about 200px wide.
-SPARK_WIDTH = 160
-SPARK_HEIGHT = 36
-_SPARK_PAD = 3
+# The Dashboard's health tiles: a small chart of the last 10 minutes with a
+# value scale from zero on the right and the times under it, like the traffic
+# cards, drawn at its own size in pixels (``.spark``) so its text stays 10px.
+SPARK_WIDTH = 210
+SPARK_HEIGHT = 104
+_SPARK_LEFT = 2
+_SPARK_RIGHT = 38  # room for the value labels
+_SPARK_TOP = 6
+_SPARK_BOTTOM = 14  # room for the time labels
+_SPARK_TIME_GAP = 56  # the least room between two time labels ("12:56 PM" fits)
+_SPARK_TIME_EDGE = 24  # half a time label: none is cut off at either end
 
 
 def sparkline(
@@ -411,41 +417,60 @@ def sparkline(
     start: float,
     end: float,
     bucket: float,
-    min_span: float,
+    fmt: Callable[[float], str],
+    top: float | None = None,
     colour: str = "s0",
     label: str = "",
 ) -> Markup | None:
-    """The SVG of one series as a small filled line over start..end, or None
-    for no points.
+    """The SVG of one series as a small filled chart over start..end, with its
+    value scale and times, or None for no points.
 
-    The value scale runs from the lowest point to the highest, widened to at
-    least ``min_span`` around their middle (never below zero), so a figure
-    that hardly moves draws a nearly flat line instead of magnifying its
-    noise. Gaps break the line as in ``area_chart``. ``colour`` is the CSS
-    class that gives the line its colour (``--series``).
+    The scale runs from zero to ``top`` (a figure with a fixed range, such as
+    a percentage) or, without it, to a round value above the highest point,
+    so the height of the line is the size of the figure, as on the other
+    charts. ``fmt`` writes the scale's values. Gaps break the line as in
+    ``area_chart``. ``colour`` is the CSS class that gives the line its
+    colour (``--series``).
     """
     if not points:
         return None
-    values = [value for _, value in points]
-    low, high = min(values), max(values)
-    if high - low < min_span:
-        middle = (low + high) / 2
-        low = max(0.0, middle - min_span / 2)
-        high = low + min_span
-    plot_width = SPARK_WIDTH - 2 * _SPARK_PAD
-    plot_height = SPARK_HEIGHT - 2 * _SPARK_PAD
-    base = SPARK_HEIGHT - _SPARK_PAD
+    high = top if top is not None else max(value for _, value in points)
+    ticks = nice_ticks(0.0, high if high > 0 else 1.0, target=2)
+    scale_top = ticks[-1]
+    right = SPARK_WIDTH - _SPARK_RIGHT
+    base = SPARK_HEIGHT - _SPARK_BOTTOM
+    plot_width = right - _SPARK_LEFT
+    plot_height = base - _SPARK_TOP
 
     def x_of(moment: float) -> float:
-        return _SPARK_PAD + (moment - start) / (end - start) * plot_width
+        return _SPARK_LEFT + (moment - start) / (end - start) * plot_width
 
     def y_of(value: float) -> float:
-        return _SPARK_PAD + (high - value) / (high - low) * plot_height
+        return base - min(max(value, 0.0), scale_top) / scale_top * plot_height
 
     parts = [
         f'<svg class="spark" viewBox="0 0 {SPARK_WIDTH} {SPARK_HEIGHT}" '
+        f'width="{SPARK_WIDTH}" height="{SPARK_HEIGHT}" '
         f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
     ]
+    for tick in ticks:
+        y = y_of(tick)
+        parts.append(
+            f'<line class="chart-grid" x1="{_SPARK_LEFT}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}"/>'
+            f'<text class="chart-text" x="{right + 4}" y="{y + 3.5:.1f}">'
+            f"{html.escape(fmt(tick))}</text>"
+        )
     parts.extend(_filled_segments(points, bucket, x_of, y_of, base, html.escape(colour)))
+    moments, step = time_ticks(start, end)
+    last_x = -math.inf
+    for moment in moments:
+        x = x_of(moment)
+        if x - last_x < _SPARK_TIME_GAP or not _SPARK_TIME_EDGE <= x <= right - _SPARK_TIME_EDGE:
+            continue
+        last_x = x
+        parts.append(
+            f'<text class="chart-text" x="{x:.1f}" y="{SPARK_HEIGHT - 2}" '
+            f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
+        )
     parts.append("</svg>")
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape
