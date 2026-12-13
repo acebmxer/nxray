@@ -9,6 +9,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-13
+
 ### Added
 
 - **Dismiss a Needs attention line on the Dashboard (#156).** Each line has a **Dismiss** button,
@@ -61,6 +63,11 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   panel. It refreshes with the rest of the Dashboard and sits at the top of it, above the health
   tiles (#155). Opening the Dashboard now also reads every port, through the same shared reading
   as the refresh and the Ports page.
+
+### Changed
+
+- **The switch package carries newer libraries (#147):** fastapi 0.168.0 (was 0.165.2), uvicorn
+  0.56.0 (was 0.55.0), uvloop 0.24.0 (was 0.23.0) and idna 3.22 (was 3.21).
 
 ## [0.4.2] - 2026-12-06
 
