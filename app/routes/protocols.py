@@ -52,7 +52,7 @@ from app.switch_connection import (
     set_unsaved_changes,
     stored_admin_login,
 )
-from app.switch_setup import read_switch, scrub_secrets
+from app.switch_setup import read_switch, redact_secrets
 
 router = APIRouter()
 log = logging.getLogger("nxray.protocols")
@@ -436,7 +436,7 @@ def site_change(
             )
     except NxapiError as exc:
         refused = change_refused(exc, target)
-        refused = scrub_secrets(refused, *_secrets(proto, change.scope, change.setting, values))
+        refused = redact_secrets(refused, *_secrets(proto, change.scope, change.setting, values))
         log.warning("%s change refused: %s", proto.name, refused)
         return refuse(refused)
     if not_kept:

@@ -114,7 +114,7 @@ def account_names(user_account_body: dict) -> set[str]:
     }
 
 
-def scrub_secrets(text: str, *secrets_to_hide: str) -> str:
+def redact_secrets(text: str, *secrets_to_hide: str) -> str:
     """``text`` with every secret given replaced by ***, for a page or a log."""
     for value in secrets_to_hide:
         if value:
@@ -170,7 +170,7 @@ def run_setup(
             version, users = client.show("show version", "show user-account")
         except NxapiError as exc:
             raise SetupError(
-                scrub_secrets(describe_error(exc, host, port, "admin"), admin_password)
+                redact_secrets(describe_error(exc, host, port, "admin"), admin_password)
             ) from exc
 
         if account_name.lower() in account_names(users):
@@ -185,7 +185,7 @@ def run_setup(
         try:
             client.create_user(account_name, password, ACCOUNT_ROLE)
         except NxapiError as exc:
-            message = scrub_secrets(str(exc), password, admin_password)
+            message = redact_secrets(str(exc), password, admin_password)
             raise SetupError(f"The switch did not create the account: {message}") from exc
         log.info("created switch account %s on %s (%s)", account_name, host, hostname)
 
@@ -203,13 +203,13 @@ def run_setup(
                 if removed
                 else _still_there_message(account_name)
             )
-            raise SetupError(scrub_secrets(detail + outcome, password, admin_password)) from exc
+            raise SetupError(redact_secrets(detail + outcome, password, admin_password)) from exc
 
         try:
             client.save_config()
         except NxapiError as exc:
             log.warning("switch config not saved after creating %s: %s", account_name, exc)
-            return SetupResult(hostname, False, scrub_secrets(str(exc), password, admin_password))
+            return SetupResult(hostname, False, redact_secrets(str(exc), password, admin_password))
 
     log.info("saved the switch configuration on %s", host)
     return SetupResult(hostname, True, None)
@@ -275,7 +275,7 @@ def connection_error(exc: NxapiError, target: SwitchTarget) -> str:
             "Press Run setup again on the Switch page to set it up again: it gives the "
             "account a new password, or makes it again if it was removed."
         )
-    return scrub_secrets(message, target.password)
+    return redact_secrets(message, target.password)
 
 
 def check_connection(

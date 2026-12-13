@@ -50,7 +50,7 @@ from app.nxapi import (
 )
 from app.oui import is_group_mac, normalize_mac
 from app.switch import text
-from app.switch_setup import scrub_secrets
+from app.switch_setup import redact_secrets
 
 # ---- fields --------------------------------------------------------------------
 
@@ -1179,7 +1179,7 @@ def build_change(
             if setting.no_line
             else "no " + render(setting.line, {**borrowed, **checked})
         )
-    label = scrub_secrets(line, *(checked.get(name, "") for name in setting.secret_fields))
+    label = redact_secrets(line, *(checked.get(name, "") for name in setting.secret_fields))
     shown = [
         "***" if f.kind == "secret" else checked[f.name]
         for f in setting.fields

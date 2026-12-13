@@ -52,7 +52,7 @@ from app.switch_files import (
     upload_work,
 )
 from app.switch_jobs import JobBusy
-from app.switch_setup import read_switch, scrub_secrets
+from app.switch_setup import read_switch, redact_secrets
 from app.switch_ssh import Session, SshError, open_paramiko_session
 
 router = APIRouter()
@@ -242,7 +242,7 @@ def files_delete(
         with NxapiClient(sender, transport=request.app.state.nxapi_transport) as client:
             client.delete_file(name)
     except NxapiError as exc:
-        refused = scrub_secrets(change_refused(exc, target), login[1])
+        refused = redact_secrets(change_refused(exc, target), login[1])
         return render_files_page(request, username, error=f"Not deleted: {refused}")
     note_activity(request, username, "Files", f"Deleted {name} from bootflash", connection.host)
     return render_files_page(request, username, notice=f"Done: {name} is deleted from bootflash.")

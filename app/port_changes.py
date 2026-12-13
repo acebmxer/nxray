@@ -96,7 +96,7 @@ from app.nxapi import (
 )
 from app.switch import rows, to_int
 from app.switch_connection import ROLE_BROAD, ROLE_LIMITED, ROLE_MODES, ROLE_STORED, SWITCH_TIMEOUT
-from app.switch_setup import SetupError, account_names, describe_error, scrub_secrets
+from app.switch_setup import SetupError, account_names, describe_error, redact_secrets
 from app.switch_ssh import (
     ShellOpener,
     SshAuthError,
@@ -940,7 +940,7 @@ def _saved_over_ssh(
     try:
         (output,) = run_commands(lines=(SAVE_COMMAND,), **ssh)
     except SshError as exc:
-        output = scrub_secrets(str(exc), admin_password)
+        output = redact_secrets(str(exc), admin_password)
     if "Copy complete" not in output:
         log.warning("switch config not saved after adding %s: %s", ROLE_NAME, output)
         return EnableResult(wait, port_count, False, output or "no answer", had_role, vlans, nve)
@@ -990,7 +990,7 @@ def enable_port_changes(
             )
         except NxapiError as exc:
             raise SetupError(
-                scrub_secrets(describe_error(exc, host, nxapi_port, "admin"), admin_password)
+                redact_secrets(describe_error(exc, host, nxapi_port, "admin"), admin_password)
             ) from exc
         if account_name.lower() not in account_names(users):
             raise SetupError(
@@ -1031,13 +1031,13 @@ def enable_port_changes(
             raise SetupError("The switch refused the admin username or password over SSH.") from exc
         except SshCommandError as exc:
             raise SetupError(
-                scrub_secrets(
+                redact_secrets(
                     f"The switch refused a line while creating the role: {exc}", admin_password
                 )
             ) from exc
         except SshError as exc:
             raise SetupError(
-                scrub_secrets(
+                redact_secrets(
                     f"NXray could not reach the switch over SSH at {host}, port {ssh_port}. "
                     "Check that SSH is on and that this machine can reach it. "
                     f"Details: {exc}",
@@ -1070,7 +1070,7 @@ def enable_port_changes(
             (users,) = client.show("show user-account")
         except NxapiError as exc:
             raise SetupError(
-                scrub_secrets(describe_error(exc, host, nxapi_port, "admin"), admin_password)
+                redact_secrets(describe_error(exc, host, nxapi_port, "admin"), admin_password)
             ) from exc
         if ROLE_NAME not in account_roles(users, account_name):
             raise SetupError(
@@ -1086,7 +1086,7 @@ def enable_port_changes(
                 wait,
                 len(ports),
                 False,
-                scrub_secrets(str(exc), admin_password),
+                redact_secrets(str(exc), admin_password),
                 had_role,
                 vlans,
                 nve,

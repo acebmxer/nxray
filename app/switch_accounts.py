@@ -64,7 +64,7 @@ from app.switch_setup import (
     describe_error,
     generate_password,
     password_strong_enough,
-    scrub_secrets,
+    redact_secrets,
 )
 from app.users import User
 
@@ -356,15 +356,15 @@ def run_as_admin(
             try:
                 change(client)
             except ValueError as exc:
-                raise SwitchAccountError(scrub_secrets(str(exc), *hide)) from None
+                raise SwitchAccountError(redact_secrets(str(exc), *hide)) from None
             try:
                 client.save_config()
             except NxapiError as exc:
                 log.warning("switch config not saved on %s after an account change", target.host)
-                return AccountChange(False, scrub_secrets(str(exc), *hide))
+                return AccountChange(False, redact_secrets(str(exc), *hide))
     except NxapiError as exc:
         message = describe_error(exc, target.host, target.port, "admin")
-        raise SwitchAccountError(scrub_secrets(message, *hide)) from None
+        raise SwitchAccountError(redact_secrets(message, *hide)) from None
     return AccountChange(True)
 
 

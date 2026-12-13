@@ -57,7 +57,7 @@ from app.switch_connection import (
     stored_admin_login,
 )
 from app.switch_local import check_admin_login, is_this_switch
-from app.switch_setup import connection_error, read_switch, scrub_secrets
+from app.switch_setup import connection_error, read_switch, redact_secrets
 from app.switch_ssh import SshAuthError, SshCommandError, SshError, reload_switch
 
 router = APIRouter()
@@ -446,7 +446,7 @@ def config_rollback(
         with NxapiClient(admin, transport=transport) as client:
             client.rollback_to_checkpoint(backup.checkpoint)
     except NxapiError as exc:
-        refused = scrub_secrets(connection_error(exc, admin), admin_password)
+        refused = redact_secrets(connection_error(exc, admin), admin_password)
         log.warning("rollback to %s refused: %s", backup.checkpoint, refused)
         return render_config_page(
             request,
@@ -635,11 +635,11 @@ def config_reload(
         except SshAuthError:
             return again("Not restarted: the switch refused that admin username or password.")
         except SshCommandError as exc:
-            message = scrub_secrets(str(exc), admin_password)
+            message = redact_secrets(str(exc), admin_password)
             log.warning("reload refused: %s", message)
             return again(f"Not restarted: the switch refused it: {message}")
         except SshError as exc:
-            message = scrub_secrets(str(exc), admin_password)
+            message = redact_secrets(str(exc), admin_password)
             return again(f"Not restarted: {message}")
     log.info("restarted %s by %s", connection.host, username)
     note_activity(

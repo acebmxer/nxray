@@ -40,7 +40,7 @@ from app.routes.protocols import (
 from app.security import csrf_token
 from app.switch_choice import selected_switch_id
 from app.switch_connection import ROLE_STORED, set_unsaved_changes
-from app.switch_setup import read_switch, scrub_secrets
+from app.switch_setup import read_switch, redact_secrets
 from app.switch_ssh import SshAuthError, SshError, authenticate_ca
 
 router = APIRouter()
@@ -194,7 +194,7 @@ def pki_authenticate(
     except SshAuthError:
         return refuse("Not changed: the switch refused the SSH login.")
     except SshError as exc:
-        message = scrub_secrets(str(exc), password)
+        message = redact_secrets(str(exc), password)
         log.warning("CA certificate refused: %s", message)
         return refuse(f"Not changed: the switch refused it: {message}")
     with open_db(request.app.state.settings.db_path) as conn:
