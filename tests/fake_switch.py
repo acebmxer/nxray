@@ -1809,6 +1809,12 @@ class FakeSwitch:
         (r"max-ports \d+", "max-ports"),
         (r"state enabled", None),
         (r"lacp max-bundle \d+", "lacp max-bundle"),
+        # VLAN interfaces (#165).
+        (r"autostate", None),
+        (r"carrier-delay(?: msec)? \d+", "carrier-delay"),
+        (r"ip drop-glean", None),
+        (r"ip arp refresh-adj-on-mac-delete \d+", "ip arp refresh-adj-on-mac-delete"),
+        (r"ipv6 nd local-proxy \S+ no-hw-flooding", None),
     )
     # What mgmt0 does not take: the switch's answer is "Invalid command".
     _IFACE_NOT_MGMT = (

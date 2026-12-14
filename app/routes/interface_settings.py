@@ -2,7 +2,8 @@
 Switch-wide settings page.
 
 ``GET /interface-settings`` shows it; ``?scope=<key>&id_<name>=<value>`` draws the forms of one
-port, port-channel, sub-interface or port profile. Every change goes through ``POST
+port, port-channel, sub-interface, port profile, VLAN interface, loopback, tunnel or NVE
+interface. Every change goes through ``POST
 /interface-settings/change`` with the same form fields as a protocol page (scope, setting,
 action, ``id_<name>``, ``v_<name>``) and a confirm page first.
 """
@@ -38,17 +39,18 @@ INTERFACE_SETTINGS_CHANGES_OFF = (
 
 ADMIN_LOGIN_ONLY = (
     "Not changed: NXray's broad role names only Ethernet ports, port-channels, VLAN interfaces, "
-    "nve1 and loopbacks in its port list, so the switch refuses mgmt0 and sub-interfaces. An "
-    "NXray admin picks Limited role, and stores the switch admin login, on the Switch page."
+    "nve1 and loopbacks in its port list, so the switch refuses mgmt0, sub-interfaces and "
+    "tunnels. An NXray admin picks Limited role, and stores the switch admin login, on the "
+    "Switch page."
 )
 
 # The places of this page that NXray's role does not name in its port list.
-ADMIN_LOGIN_SCOPES = frozenset({"mgmt", "subinterface"})
+ADMIN_LOGIN_SCOPES = frozenset({"mgmt", "subinterface", "tunnel"})
 
 
 def interface_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
-    """Why a line cannot be sent: mgmt0 and sub-interfaces are not in the broad role's port list,
-    so they need the stored admin login ("" when the change may go ahead)."""
+    """Why a line cannot be sent: mgmt0, sub-interfaces and tunnels are not in the broad role's
+    port list, so they need the stored admin login ("" when the change may go ahead)."""
     if connection.role_mode != ROLE_STORED and scope in ADMIN_LOGIN_SCOPES:
         return ADMIN_LOGIN_ONLY
     return ""

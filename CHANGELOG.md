@@ -11,6 +11,36 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **VLAN, MLD snooping, IPv6 first-hop security policy and multicast VLAN registration lines on
+  the Switch-wide settings page (#166).** New places on the page: **VLAN** (`mac
+  packet-classify`, `remote-span`, `permit vlan`; the page warns that entering a VLAN number the
+  switch does not have makes that VLAN), **VLAN configuration** (per-VLAN MLD snooping on and off
+  with its querier, timers, fast leave, report suppression and flooding, router ports, report and
+  group filters, static groups, group timeout, proxy queries and optimised flood; `layer-2
+  multicast lookup mac`; attaching an IPv6 snooping, DHCPv6 guard or RA guard policy; `untagged
+  cos`), the lines inside an **IPv6 snooping policy** (trusted port, address tracking and
+  lifetimes, device role, address limit, security level), a **DHCPv6 guard policy** (trusted
+  port, device role, preference limits) and an **RA guard policy** (trusted port, device role,
+  hop limits, managed and other configuration flags, router preference), each made and deleted
+  from the page, and the **multicast VLAN registration** block (`mvr-vlan`, `mvr-group`,
+  `mvr-suppress-query vlan`). A VLAN access map entry on the ACLs page can now also drop with a
+  log (`action drop log`) or redirect to a port (`action redirect`). None of the lines was tried
+  on a switch: they are built from the switch's own command list.
+- **VLAN interfaces, loopbacks, tunnels and the NVE interface on the Interface settings page
+  (#165).** Four new places next to the ports: pick a VLAN interface, a loopback, a tunnel or
+  `nve1` to see and change its lines. The lines the page already had for routed ports (IPv4 ARP
+  and proxy ARP, redirects and unreachables, reverse path check, IGMP, IPv6, MLD and neighbor
+  discovery, site of origin, inherited port profile, shutdown force) are offered on each of
+  them where the switch lists them, and the lines only these interfaces have are new: `autostate`,
+  `carrier-delay` (seconds or milliseconds), `ip drop-glean`, `ip arp delete-adj-on-mac-delete`,
+  `ip arp refresh-adj-on-mac-delete`, `ip arp unnum-svi-dup-ip-detection`, `ipv6 forward`, `ipv6
+  nd delete-adj-on-mac-delete` and `ipv6 nd local-proxy` for a VLAN interface (also in a port
+  profile of type interface-vlan), and `qos-mode pipe` for the NVE interface. The interface must
+  exist: it is made on the Routing, Loopbacks, Tunnels or VXLAN page. A tunnel is not in the
+  broad role's port list, so its changes need the stored admin login, as for mgmt0 and
+  sub-interfaces. None of the lines was tried on a switch: they are built from the switch's own
+  command list.
+
 - **Interface settings page: every interface line the switch lists that no other page sends
   (#164).** New page **Interface settings** (Configure), for Ethernet ports, port-channels,
   sub-interfaces, mgmt0 and port profiles. The page has well over a hundred settings, so it draws

@@ -1,15 +1,19 @@
 """Interface settings: every interface line the switch lists that no other NXray page sends, for
-Ethernet ports, port-channels, sub-interfaces, mgmt0 and port profiles (#164).
+Ethernet ports, port-channels, sub-interfaces, mgmt0 and port profiles (#164), and for VLAN
+interfaces, loopbacks, tunnels and the NVE interface (#165).
 
 The lines are in ``app/interface_settings_link.py`` (link, media, power saving, logging, LLDP),
 ``app/interface_settings_layer2.py`` (switchport, VLAN mapping, layer 2 tunnelling, spanning tree,
 first-hop security, multicast VLAN registration, port-channel and LACP) and
-``app/interface_settings_ip.py`` (IPv4, IGMP, IPv6, MLD, neighbor discovery). Each is described
-once, as data, in the parts the Switch-wide settings page is built from (``app/protocols.py``).
+``app/interface_settings_ip.py`` (IPv4, IGMP, IPv6, MLD, neighbor discovery). The lines the
+virtual interfaces add, and which of the lines above they take too, are in
+``app/interface_settings_virtual.py``. Each is described once, as data, in the parts the
+Switch-wide settings page is built from (``app/protocols.py``).
 
 The page reads ``show running-config`` (text) for the lines set and ``show interface brief`` for
 the ports. It has well over a hundred settings, so a scope is drawn for one place at a time: the
-page offers a form to pick the port, port-channel, sub-interface or port profile, lists the places
+page offers a form to pick the port, port-channel, sub-interface, port profile, VLAN interface,
+loopback, tunnel or NVE interface, lists the places
 that already have a setting of this page, and shows the forms of the picked one only
 (``Scope.pick``). A change goes through ``POST /interface-settings/change`` with a confirm page
 first; ``NxapiClient.configure_interface_settings`` sends it.
@@ -30,13 +34,19 @@ from app.interface_settings_ip import ROWS as IP_ROWS
 from app.interface_settings_kit import (
     CHANNEL,
     ETHERNET,
+    LOOPBACK,
     MGMT,
+    NVE,
     PROFILE,
     SUB,
+    TUNNEL,
+    VLAN,
     Row,
 )
 from app.interface_settings_layer2 import ROWS as LAYER2_ROWS
 from app.interface_settings_link import ROWS as LINK_ROWS
+from app.interface_settings_virtual import ROWS as VIRTUAL_ROWS
+from app.interface_settings_virtual import WIDEN
 from app.nxapi import NxapiClient, NxapiCommandError
 from app.protocols import (
     Field,
@@ -62,10 +72,26 @@ from app.track import track_interfaces
 CONFIG_COMMAND = "show running-config"
 PAGE_COMMANDS = ("show interface brief",)
 
-ROWS: tuple[Row, ...] = (*LINK_ROWS, *LAYER2_ROWS, *IP_ROWS)
+# The rows of the port modules also go on the interfaces that are not ports where the switch
+# lists them there (``WIDEN``); the rows of ``interface_settings_virtual`` are for those only.
+ROWS: tuple[Row, ...] = (
+    *(
+        (kinds + WIDEN.get(setting.key, ""), setting)
+        for kinds, setting in (
+            *LINK_ROWS,
+            *LAYER2_ROWS,
+            *IP_ROWS,
+        )
+    ),
+    *VIRTUAL_ROWS,
+)
 
 _ETHERNET_NAME = re.compile(r"Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?")
 _CHANNEL_NAME = re.compile(r"port-channel[0-9]+")
+_VLAN_NAME = re.compile(r"[Vv]lan([0-9]+)")
+_LOOPBACK_NAME = re.compile(r"[Ll]oopback([0-9]+)")
+_TUNNEL_NAME = re.compile(r"[Tt]unnel([0-9]+)")
+_NVE_NAME = re.compile(r"[Nn]ve([0-9]+)")
 _SUB_NAME = re.compile(r"((?:Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?)|(?:port-channel[0-9]+))\.([0-9]+)")
 
 
@@ -167,7 +193,60 @@ _PROFILE_SCOPE = Scope(
     "refuses a line the profile's type cannot take.",
 )
 
-SCOPES = (_ETHERNET_SCOPE, _CHANNEL_SCOPE, _SUB_SCOPE, _MGMT_SCOPE, _PROFILE_SCOPE)
+_VLAN_SCOPE = Scope(
+    key="vlan_interface",
+    label="VLAN interface",
+    ident=(Field("vlan", "VLAN", "vlan", hint="A VLAN interface made on the Routing page"),),
+    enter=("interface Vlan{vlan}",),
+    settings=_settings(VLAN),
+    pick=True,
+    help="Pick a VLAN interface to see and change its lines. The interface must exist: make it "
+    "on the Routing page first (the interface-vlan feature must be on).",
+)
+
+_LOOPBACK_SCOPE = Scope(
+    key="loopback",
+    label="Loopback",
+    ident=(num("loopback", "Loopback number", 0, 1023, "A loopback made on the Loopbacks page"),),
+    enter=("interface loopback{loopback}",),
+    settings=_settings(LOOPBACK),
+    pick=True,
+    help="Pick a loopback to see and change its lines. Make it on the Loopbacks page first.",
+)
+
+_TUNNEL_SCOPE = Scope(
+    key="tunnel",
+    label="Tunnel",
+    ident=(num("tunnel", "Tunnel number", 0, 65535, "A tunnel made on the Tunnels page"),),
+    enter=("interface tunnel{tunnel}",),
+    settings=_settings(TUNNEL),
+    pick=True,
+    help="Pick a tunnel to see and change its lines. Make it on the Tunnels page first (the "
+    "tunnel feature must be on).",
+)
+
+_NVE_SCOPE = Scope(
+    key="nve",
+    label="NVE interface",
+    ident=(num("nve", "NVE interface number", 1, 1, "The switch has one: nve1"),),
+    enter=("interface nve{nve}",),
+    settings=_settings(NVE),
+    pick=True,
+    help="Pick the NVE interface to see and change its lines. Make it on the VXLAN page first "
+    "(the nv overlay feature must be on).",
+)
+
+SCOPES = (
+    _ETHERNET_SCOPE,
+    _CHANNEL_SCOPE,
+    _SUB_SCOPE,
+    _MGMT_SCOPE,
+    _PROFILE_SCOPE,
+    _VLAN_SCOPE,
+    _LOOPBACK_SCOPE,
+    _TUNNEL_SCOPE,
+    _NVE_SCOPE,
+)
 _SCOPE_BY_KEY = {scope.key: scope for scope in SCOPES}
 
 INTERFACE_SETTINGS = Protocol(
@@ -175,16 +254,18 @@ INTERFACE_SETTINGS = Protocol(
     name="Interface settings",
     summary="The interface lines the other port pages do not have: link and media, switchport, "
     "VLAN mapping, layer 2 tunnelling, LACP, IPv4, IPv6, IGMP and MLD, for ports, "
-    "port-channels, sub-interfaces, mgmt0 and port profiles",
+    "port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels "
+    "and the NVE interface",
     features=(),
     commands=(),
     parse=lambda bodies: parse_interface_settings(None),
     scopes=SCOPES,
     about=(
-        "Pick a port, port-channel, sub-interface or port profile, then open a group to see "
-        "its settings. Each shows its current value when the interface has it set; a setting "
-        "at its default is not stored in the configuration. A line the interface cannot take "
-        "is refused by the switch, and the switch's reason is shown."
+        "Pick a port, port-channel, sub-interface, port profile, VLAN interface, loopback, "
+        "tunnel or the NVE interface, then open a group to see its settings. Each shows its "
+        "current value when the interface has it set; a setting at its default is not stored in "
+        "the configuration. A line the interface cannot take is refused by the switch, and the "
+        "switch's reason is shown."
     ),
 )
 
@@ -225,6 +306,14 @@ def _place(header: str) -> tuple[Scope, dict[str, str]] | None:
         return _SUB_SCOPE, {"parent": match.group(1), "number": match.group(2)}
     if name == "mgmt0":
         return _MGMT_SCOPE, {}
+    for scope, pattern, field in (
+        (_VLAN_SCOPE, _VLAN_NAME, "vlan"),
+        (_LOOPBACK_SCOPE, _LOOPBACK_NAME, "loopback"),
+        (_TUNNEL_SCOPE, _TUNNEL_NAME, "tunnel"),
+        (_NVE_SCOPE, _NVE_NAME, "nve"),
+    ):
+        if match := pattern.fullmatch(name):
+            return scope, {field: str(int(match.group(1)))}
     return None
 
 
@@ -235,6 +324,14 @@ def _title(scope: Scope, ident: dict[str, str]) -> str:
         return f"{ident['parent']}.{ident['number']}"
     if scope is _PROFILE_SCOPE:
         return f"Port profile {ident['name']}"
+    if scope is _VLAN_SCOPE:
+        return f"Vlan{ident['vlan']}"
+    if scope is _LOOPBACK_SCOPE:
+        return f"loopback{ident['loopback']}"
+    if scope is _TUNNEL_SCOPE:
+        return f"Tunnel{ident['tunnel']}"
+    if scope is _NVE_SCOPE:
+        return f"nve{ident['nve']}"
     return ident.get("port") or ident.get("channel", "")
 
 
@@ -395,6 +492,27 @@ def check_interface_settings_place(page: InterfaceSettingsPage, ident: dict[str,
     parent = ident.get("parent", "").strip()
     if parent and parent not in page.ports:
         raise ValueError(f"the switch has no {parent}")
+    for field, name, advice in (
+        ("vlan", "Vlan", "make it on the Routing page first"),
+        ("loopback", "loopback", "make it on the Loopbacks page first"),
+        ("tunnel", "Tunnel", "make it on the Tunnels page first"),
+        ("nve", "nve", "make it on the VXLAN page first"),
+    ):
+        number = ident.get(field, "").strip()
+        if number and f"{name}{int(number)}".lower() not in _known_interfaces(page):
+            raise ValueError(f"the switch has no {name}{int(number)}; {advice}")
+
+
+def _known_interfaces(page: InterfaceSettingsPage) -> frozenset[str]:
+    """The interfaces the switch has that are not ports, lower-cased: the VLAN interfaces and
+    loopbacks of ``show interface brief``, and every ``interface ...`` of the configuration (a
+    tunnel or the NVE interface is not in the brief list)."""
+    names = {name.lower() for name in page.interfaces}
+    for header, _kids in config_sections(page.config or ""):
+        words = header.split()
+        if len(words) == 2 and words[0] == "interface":
+            names.add(words[1].lower())
+    return frozenset(names)
 
 
 def build_interface_settings_change(

@@ -4,7 +4,9 @@ set on, and ``row``, which pairs a setting with those kinds.
 An interface setting is one line typed inside ``interface <name>`` (or inside a port profile).
 The kinds, written as letters, say where the switch's own ``show cli list recurse`` lists it
 (cisco-25gb, NX-OS 9.3(16), read 2026-12-13): ``E`` an Ethernet port, ``P`` a port-channel,
-``S`` a sub-interface (``Ethernet1/5.100``), ``M`` mgmt0, ``R`` a port profile.
+``S`` a sub-interface (``Ethernet1/5.100``), ``M`` mgmt0, ``R`` a port profile. #165 adds the
+interfaces that are not ports: ``V`` a VLAN interface, ``L`` a loopback, ``T`` a tunnel and ``N``
+the NVE interface (the switch's modes if-vlan, if-loopback, if-tunnel-gre and if-nve).
 """
 
 from __future__ import annotations
@@ -18,7 +20,13 @@ CHANNEL = "P"
 SUB = "S"
 MGMT = "M"
 PROFILE = "R"
+VLAN = "V"
+LOOPBACK = "L"
+TUNNEL = "T"
+NVE = "N"
+# The kinds of #164: what the rows of the port modules mean by "everywhere".
 EVERYWHERE = ETHERNET + CHANNEL + SUB + MGMT + PROFILE
+ALL_KINDS = EVERYWHERE + VLAN + LOOPBACK + TUNNEL + NVE
 
 Row = tuple[str, Setting]
 
@@ -39,7 +47,7 @@ def row(
 ) -> Row:
     """One setting with the kinds of interface it belongs on. ``no`` is its ``no`` line when
     that is not simply ``no`` and the line (a line with a value whose ``no`` form takes none)."""
-    if set(kinds) - set(EVERYWHERE):
+    if set(kinds) - set(ALL_KINDS):
         raise ValueError(f"setting {key}: unknown interface kind in {kinds!r}")
     setting = Setting(
         key,

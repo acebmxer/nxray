@@ -3,7 +3,8 @@ server limits, the ACL log level, the power mode and fan lines, and every other 
 command the switch lists that no other NXray page sends (``app/system_settings_more.py``), and
 the management access and sign-in security lines (``app/system_settings_access.py``), and the
 logging, NTP, SNMP, sFlow, diagnostic, ICAM, archive, VRF and port profile lines
-(``app/system_settings_monitor.py``).
+(``app/system_settings_monitor.py``), and the VLAN, MLD snooping, IPv6 first-hop security policy
+and multicast VLAN registration lines (``app/system_settings_vlan.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
@@ -77,6 +78,7 @@ from app.system_settings_access import (
 )
 from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
+from app.system_settings_vlan import VLAN_SCOPES, vlan_instances
 from app.track import track_interfaces
 
 CONFIG_COMMAND = "show running-config"
@@ -499,7 +501,7 @@ _TIME_RANGE = Scope(
     ),
 )
 
-SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES, *MONITOR_SCOPES)
+SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES, *MONITOR_SCOPES, *VLAN_SCOPES)
 
 # (setting key, the line as show running-config prints it, the field names in order)
 _LINES = (
@@ -673,6 +675,7 @@ def parse_system_settings(config: str | None) -> ProtocolView:
             *access_instances(config),
             *fabric_instances(config),
             *monitor_instances(config),
+            *vlan_instances(config),
         ),
         tables,
         notes,

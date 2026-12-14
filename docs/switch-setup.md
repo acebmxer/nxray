@@ -1485,11 +1485,14 @@ mapping|voice vlan|autostate exclude`, `l2protocol tunnel ...`, `spanning-tree b
 tap-aggregation`, `lacp ...`, `port-channel bfd|port ...`, `ip arp|proxy-arp|local-proxy-arp|
 directed-broadcast|forward|igmp|load-sharing|redirects|unreachables|unnumbered|verify unicast
 ...`, `ipv6 mld ...` and `ipv6 nd ...`, each with its `no` form. A line the interface cannot
-take is refused by the switch and its reason is shown. mgmt0 and sub-interfaces are not in the
-broad role's port list (`permit interface` names Ethernet ports, port-channels, VLAN
+take is refused by the switch and its reason is shown. mgmt0, sub-interfaces and tunnels are not
+in the broad role's port list (`permit interface` names Ethernet ports, port-channels, VLAN
 interfaces, `nve1` and loopbacks), so their changes go only with the stored admin login, and
-the page says so before sending. Left out: the lines the switch lists for VLAN, NVE and
-loopback interfaces only, and `delay` and `threshold`, which belong to tracked objects. None of
+the page says so before sending. The same page also takes VLAN interfaces, loopbacks, tunnels
+and `nve1` (#165): the lines of the port modules that the switch lists for them, and `autostate`,
+`carrier-delay`, `ip drop-glean`, `ip arp delete-adj-on-mac-delete|refresh-adj-on-mac-delete|
+unnum-svi-dup-ip-detection`, `ipv6 forward`, `ipv6 nd delete-adj-on-mac-delete|local-proxy` and
+`qos-mode pipe`. Left out: `delay` and `threshold`, which belong to tracked objects. None of
 these lines was tried on a switch.
 
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of

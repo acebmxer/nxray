@@ -416,7 +416,9 @@ default: *(built)*.
     community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates,
     event-history sizes), the management access and sign-in security lines (SSH and Telnet,
     NX-API, password rules, sign-in logs, AAA and RADIUS lines, the terminal lines, RADIUS
-    dynamic authorization, role policies, the fabric database servers) and the monitoring lines
+    dynamic authorization, role policies, the fabric database servers), the VLAN lines (`vlan` and
+    `vlan configuration`: MLD snooping per VLAN, first-hop security attachments), the IPv6
+    first-hop security policies and the multicast VLAN registration block, and the monitoring lines
     (logging levels and options, NTP peers, keys and access groups, SNMP users, traps and
     sources, sFlow limits, diagnostics, ICAM, the configuration archive, the lines of a VRF,
     port profiles, the packet-drop profile), with a table of the lines set. *(built; needs the
@@ -425,15 +427,16 @@ default: *(built)*.
     the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)*
     **Interface settings**: the interface lines no other page has, for Ethernet ports,
-    port-channels, sub-interfaces, mgmt0 and port profiles: link and media (debounce,
+    port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels and
+    the NVE interface: link and media (debounce,
     loopback, speed limits, media type, energy-efficient Ethernet, time stamps), logging and
     SNMP traps, LLDP, switchport (blocking, VLAN mapping, voice VLAN, host and isolated
     ports), layer 2 protocol tunnelling, spanning tree per bridge domain, IPv6 first-hop
     security, multicast VLAN registration, LACP and port-channel lines, IPv4 (ARP, proxy ARP,
     redirects, reverse path check, IGMP), IPv6 and MLD, and IPv6 neighbor discovery. Pick the
-    place, then open a group. *(built; needs the broad role or a stored admin login, and mgmt0
-    and sub-interfaces the stored admin login; none of the lines tried on a switch, built
-    from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
+    place, then open a group. *(built; needs the broad role or a stored admin login, and mgmt0,
+    sub-interfaces and tunnels the stored admin login; none of the lines tried on a switch,
+    built from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
     broad role or a stored admin login; the lines tried on a switch)* **RMON**: events and
     alarms, made and deleted. *(built; needs the broad role or a stored admin login; tried on
     a switch with throwaway events and alarms)* **Flow analytics**: the exporters, records,

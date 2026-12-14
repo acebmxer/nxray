@@ -431,9 +431,18 @@ ACCESS_MAP = Scope(
             "action",
             "Then",
             "action {action}",
-            (Field("action", "Action", "choice", choices=("forward", "drop")),),
+            (Field("action", "Action", "choice", choices=("forward", "drop", "drop log")),),
             removable=False,
-            help="What happens to the packets that match",
+            help="What happens to the packets that match. Drop log also records them in the log",
+            group="Action",
+        ),
+        Setting(
+            "action_redirect",
+            "Then redirect to a port",
+            "action redirect {interface}",
+            (Field("interface", "Port", "port", hint="A front port or port-channel"),),
+            removable=False,
+            help="Send the packets that match out of this port instead of their own",
             group="Action",
         ),
         Setting(
@@ -628,8 +637,8 @@ def parse_acl_config(config: str) -> AclConfig:
                     key = _MATCH_LINES.get(parts[1])
                     if key:
                         entry.matches.append((key, parts[3]))
-                elif len(parts) == 2 and parts[0] == "action":
-                    entry.action = parts[1]
+                elif len(parts) in (2, 3) and parts[0] == "action":
+                    entry.action = " ".join(parts[1:])
                 elif line == "statistics per-entry":
                     entry.statistics = True
         elif len(words) == 5 and words[:2] == ["vlan", "filter"] and words[3] == "vlan-list":
@@ -743,7 +752,9 @@ def _more_instances(config: AclConfig) -> tuple[list[Instance], list[tuple[str, 
         if entry.statistics:
             facts.append(("Counts matches", "yes"))
         values: dict[str, dict[str, str]] = {key: {"acl": acl} for key, acl in entry.matches}
-        if entry.action:
+        if entry.action.startswith("redirect "):
+            values["action_redirect"] = {"interface": entry.action.split()[1]}
+        elif entry.action:
             values["action"] = {"action": entry.action}
         if entry.statistics:
             values["statistics"] = {"on": "yes"}
