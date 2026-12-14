@@ -1,10 +1,14 @@
 """Switch-wide settings: the logging source, the TCP, DNS and HTTP client settings, the XML
-server limits, the ACL log level, and the power mode and fan lines.
+server limits, the ACL log level, the power mode and fan lines, and every other switch-wide
+command the switch lists that no other NXray page sends (``app/system_settings_more.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
 same parts as the Monitor sessions page (``app/protocols.py``), sent by
-``NxapiClient.configure_system_settings``.
+``NxapiClient.configure_system_settings``. It also reads ``show interface brief`` and ``show
+vrf`` for the lists of interfaces, ports and VRFs its forms offer. The settings below read
+back with patterns of their own (``_LINES``); the rest are found from their templates
+(``protocols.find_setting_lines``). A table lists every line of the page the switch has.
 
 Tried on cisco-25gb (N9K-C92160YC-X, NX-OS 9.3(16), 2026-11-13), every line put back and
 nothing saved:
@@ -46,6 +50,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.monitor import all_port_names
 from app.nxapi import NxapiClient, NxapiCommandError
 from app.protocols import (
     Field,
@@ -55,10 +60,17 @@ from app.protocols import (
     ProtocolView,
     Scope,
     Setting,
+    Table,
     build_change,
+    find_setting_lines,
 )
+from app.switch_admin import vrf_choices
+from app.system_settings_more import SETTINGS as MORE_SETTINGS
+from app.track import track_interfaces
 
 CONFIG_COMMAND = "show running-config"
+# The interfaces, ports and VRFs the forms offer.
+PAGE_COMMANDS = ("show interface brief", "show vrf")
 
 _SOURCE = Field("interface", "Interface", "ifname", hint="Its address is the one used")
 
@@ -304,7 +316,7 @@ _SYSTEM = Scope(
                     "mode",
                     "Mode",
                     "choice",
-                    choices=("store-forward", "fast-to-slow-speed-cut-through"),
+                    choices=("store-forward", "fast-to-slow-speed-cut-through", "fabric-speed 40g"),
                 ),
             ),
             no_line="no switching-mode {mode}",
@@ -427,6 +439,7 @@ _SYSTEM = Scope(
             warning="The switch must be restarted to enter FIPS mode, and some algorithms "
             "stop working.",
         ),
+        *MORE_SETTINGS,
     ),
 )
 
@@ -510,7 +523,11 @@ _LINES = (
     ("router_guard4", r"router-guard ip multicast switchports", ()),
     ("router_guard6", r"router-guard ipv6 multicast switchports", ()),
     ("l2pt_cos", r"l2protocol tunnel cos (\d+)", ("cos",)),
-    ("switching_mode", r"switching-mode (\S+)", ("mode",)),
+    (
+        "switching_mode",
+        r"switching-mode (store-forward|fast-to-slow-speed-cut-through|fabric-speed 40g)",
+        ("mode",),
+    ),
     ("afd_profile", r"hardware qos afd profile (\S+)", ("profile",)),
     (
         "buffer_poll",
@@ -535,18 +552,46 @@ _LINES = (
 )
 
 
-def parse_system_config(config: str) -> dict[str, dict[str, str]]:
-    """The settings of this page that ``show running-config`` shows, as setting values."""
-    values: dict[str, dict[str, str]] = {}
+# The settings read back from their templates: every one without a pattern above.
+_OWN_PATTERN = frozenset(key for key, _pattern, _names in _LINES)
+_FROM_TEMPLATE = tuple(s for s in _SYSTEM.settings if s.key not in _OWN_PATTERN)
+_SETTINGS = {s.key: s for s in _SYSTEM.settings}
+_GROUP_ORDER = {group: n for n, (group, _settings) in enumerate(_SYSTEM.groups)}
+
+
+def _own_lines(config: str) -> list[tuple[str, str, dict[str, str]]]:
+    """(setting key, line, values) for each line one of ``_LINES`` matches."""
+    found: list[tuple[str, str, dict[str, str]]] = []
     for raw in config.splitlines():
         if raw[:1].isspace():
             continue
         line = raw.strip()
         for key, pattern, names in _LINES:
             if match := re.fullmatch(pattern, line):
-                found = zip(names, match.groups(), strict=True)
-                values[key] = {name: value for name, value in found if value}
+                pairs = zip(names, match.groups(), strict=True)
+                found.append((key, line, {name: value for name, value in pairs if value}))
+    return found
+
+
+def parse_system_config(config: str) -> dict[str, dict[str, str]]:
+    """The settings of this page that ``show running-config`` shows, as setting values (the
+    last line of a setting that the switch can hold several of)."""
+    values: dict[str, dict[str, str]] = {}
+    for key, _line, found in _own_lines(config):
+        values[key] = found
+    for line in find_setting_lines(_FROM_TEMPLATE, config):
+        if not line.off:
+            values[line.setting.key] = line.values
     return values
+
+
+def set_lines(config: str) -> tuple[tuple[str, str, str], ...]:
+    """(group, setting, line) for every line of the configuration this page sets, sorted by
+    the page's groups; a ``no`` line is a setting on by default that was turned off."""
+    rows = [(_SETTINGS[key], line) for key, line, _values in _own_lines(config)]
+    rows += [(found.setting, found.line) for found in find_setting_lines(_FROM_TEMPLATE, config)]
+    rows.sort(key=lambda row: _GROUP_ORDER[row[0].group])
+    return tuple((setting.group, setting.label, line) for setting, line in rows)
 
 
 def parse_time_ranges(config: str) -> list[tuple[str, list[str], dict[str, str]]]:
@@ -585,6 +630,19 @@ def parse_system_settings(config: str | None) -> ProtocolView:
             "are not shown.",
         )
     instance = Instance("system", {}, "Switch-wide settings", (), values)
+    tables = ()
+    if config is not None:
+        tables = (
+            Table(
+                "Set on the switch",
+                ("Group", "Setting", "Line"),
+                set_lines(config),
+                empty="None of this page's settings is set: each is at the switch's default.",
+                note="Every line of the configuration that a setting below makes. A line "
+                "starting with no is a setting that is on by default and was turned off.",
+                wrap_column=2,
+            ),
+        )
     ranges = tuple(
         Instance(
             "time_range",
@@ -595,21 +653,23 @@ def parse_system_settings(config: str | None) -> ProtocolView:
         )
         for name, entries, periodic in parse_time_ranges(config or "")
     )
-    return ProtocolView((instance, *ranges), (), notes)
+    return ProtocolView((instance, *ranges), tables, notes)
 
 
 SYSTEM_SETTINGS = Protocol(
     key="system-settings",
     name="Switch-wide settings",
-    summary="Logging source, TCP, DNS, HTTP and XML server settings, ACL log level, power and fans",
+    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging and the "
+    "other settings for the whole switch",
     features=(),
     commands=(),
     parse=lambda bodies: parse_system_settings(None),
     scopes=SCOPES,
     about=(
-        "Single settings for the whole switch that belong to no feature. Each shows its "
-        "current value when the switch has one set; a setting at its default is not stored "
-        "in the configuration."
+        "Single settings for the whole switch that belong to no feature and to no other page, "
+        "in groups: open a group to see its settings. Each shows its current value when the "
+        "switch has one set; a setting at its default is not stored in the configuration. "
+        "Boot lines need the stored admin login."
     ),
 )
 
@@ -620,17 +680,27 @@ class SystemSettingsPage:
 
     protocol: Protocol
     view: ProtocolView
+    interfaces: tuple[str, ...] = ()  # mgmt0, the ports, port-channels, VLAN interfaces, loopbacks
+    ports: tuple[str, ...] = ()  # the front ports and port-channels
+    vrfs: tuple[str, ...] = ()  # default, management, then the others
     problem: str = ""
     missing: tuple[str, ...] = ()
 
 
 def load_system_settings_page(client: NxapiClient) -> SystemSettingsPage:
-    """``show running-config`` as text."""
+    """One request for the interfaces and VRFs, then ``show running-config`` as text."""
+    brief, vrf_body = client.show(*PAGE_COMMANDS)
     try:
         config: str | None = client.show_text(CONFIG_COMMAND)
     except NxapiCommandError:
         config = None
-    return SystemSettingsPage(SYSTEM_SETTINGS, parse_system_settings(config))
+    return SystemSettingsPage(
+        SYSTEM_SETTINGS,
+        parse_system_settings(config),
+        interfaces=tuple(dict.fromkeys(("mgmt0", *track_interfaces(brief)))),
+        ports=all_port_names(brief or {}),
+        vrfs=vrf_choices(vrf_body or {}),
+    )
 
 
 def check_system_settings_place(page: SystemSettingsPage, ident: dict[str, str]) -> None:

@@ -360,8 +360,8 @@ default: *(built)*.
     **QoS**: class-maps, policy-maps (classification, network-qos, queuing),
     where they are applied and the queue counters. *(built; needs the broad
     role or a stored admin login)*
-    **Priority flow control**: each port's PFC mode and watchdog, with the pause
-    counters. *(built; needs the broad role or a stored admin login)*
+    **Priority flow control**: each port's PFC mode and watchdog, the watchdog's timers,
+    with the pause counters. *(built; needs the broad role or a stored admin login)*
     **Control-plane policing**: the CoPP policy on the control plane, its
     classes and rate limits, with what each class passed and dropped. *(built;
     look only)*
@@ -407,8 +407,14 @@ default: *(built)*.
     Nexus 9200 needs a restart to carve its TCAM)*
     **Switch-wide settings**: the logging source interface, DNS and HTTP source interfaces,
     TCP settings, XML server limits, the ACL log level, CPU rate limit, time ranges, the
-    power redundancy mode and fan lines, and the hardware, queue and routing-mode settings. *(built; needs the broad role or a stored admin
-    login; the safe lines tried on a switch, the ones that change forwarding or need a restart
+    power redundancy mode and fan lines, the hardware, queue and routing-mode settings, and
+    every other switch-wide command the switch lists that no other page sends (LLDP and CDP
+    timers, port-channel hashing, host names, boot lines, hardware profiles and checks, ARP,
+    IPv6 neighbour discovery and first-hop security, multicast, the MAC address table,
+    community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates,
+    event-history sizes), with a table of the lines set. *(built; needs the broad role or a
+    stored admin login, boot lines the stored admin login; the safe lines tried on a switch,
+    the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
     broad role or a stored admin login; the lines tried on a switch)* **RMON**: events and
     alarms, made and deleted. *(built; needs the broad role or a stored admin login; tried on

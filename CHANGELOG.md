@@ -11,6 +11,23 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Every switch-wide command on the Switch-wide settings page (#161).** The page now covers
+  each switch-wide configuration command the switch lists that no other NXray page sends,
+  about 290 settings in new groups: LLDP and CDP timers and what LLDP sends, port-channel
+  hashing and the LACP system MAC, host names and the domain search list, the FTP, TFTP, SSH,
+  Telnet, ping, traceroute and RADIUS source interfaces, boot lines, the command line's
+  aliases and clock format, sign-in blocking and password recovery, configuration sync and
+  profiles, CoPP profiles and rate limits, QoS, the hardware's TCAM and forwarding profiles,
+  packet checks and queues, ARP and IPv6 neighbour discovery, IPv6 first-hop security
+  policies and bindings, IGMP and MLD, multicast routing and service reflection, the MAC
+  address table, BGP community lists, MPLS label stripping, VXLAN and EVPN, spanning-tree
+  domains, routing templates, switch and module behaviour, and the event-history sizes. A
+  family of on/off lines (the packet checks, the hardware profile switches) is one setting
+  with a list to pick from. Settings that need a restart or can cut traffic say so on the
+  confirm page; boot lines need the stored admin login. A new **Set on the switch** table
+  lists every line of the page the switch has, several host names or list entries included.
+  The Priority flow control page gets the watchdog's interval, shutdown and restore
+  multipliers and its forced mode. None of these lines was tried on a switch.
 - **Power mode on the Dashboard and the Switch-wide settings page (#160).** When the switch is
   set to combined power mode, a supply left without power on purpose no longer turns the
   Dashboard's Power draw tile red: the tile reads "1 of 2 supplies in use, combined mode" and
@@ -21,6 +38,13 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   figures** shows the mode the switch is set to next to the mode it runs in. The Switch-wide
   settings page has a new **Power and fans** section to set the power redundancy mode (with what
   each choice means), add extra fan speed, and set the fan SPROM and module power-off lines.
+
+### Fixed
+
+- **Switch-wide settings: the Interface lists were empty (#177).** The Logging, DNS and HTTP
+  source interface forms offered no interface to pick, so none of the three could be set. The
+  page now reads the switch's interfaces and VRFs and offers mgmt0, the ports, port-channels,
+  VLAN interfaces and loopbacks.
 
 ## [0.4.3] - 2026-12-13
 

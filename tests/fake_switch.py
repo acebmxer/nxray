@@ -1736,6 +1736,16 @@ class FakeSwitch:
             False,
         ),
         (r"fips mode enable", "fips mode enable", False),
+        # A few of the other switch-wide lines (#161), each the way the page sends it: one
+        # value kept, several kept (host names), and a boot line.
+        (r"lldp timer \d+", "lldp timer", True),
+        (
+            r"port-channel load-balance \S+ \S+(?: rotate \d+)?(?: symmetric)?",
+            "port-channel load-balance",
+            False,
+        ),
+        (r"ip host \S+ \S+", None, False),
+        (r"boot nxos bootflash:\S+", "boot nxos", False),
     )
 
     def _time_range(

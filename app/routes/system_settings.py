@@ -17,12 +17,14 @@ from app.dependencies import login_required, operator_required
 from app.nxapi import NxapiClient
 from app.protocols import ProtocolChange
 from app.routes.protocols import ProtocolSite, form_fields, render_site_page, site_change
+from app.switch_connection import ROLE_STORED, SwitchConnection
 from app.system_settings import (
     SYSTEM_SETTINGS,
     build_system_settings_change,
     check_system_settings_place,
     load_system_settings_page,
 )
+from app.system_settings_more import BOOT_KEYS
 
 router = APIRouter()
 
@@ -31,6 +33,21 @@ SYSTEM_SETTINGS_CHANGES_OFF = (
     "page first, with the broad role or a stored admin login: the limited role has no rules "
     "for them."
 )
+
+
+BOOT_NEEDS_STORED_LOGIN = (
+    "Not changed: boot lines need the stored admin login. NXray's broad role refuses every "
+    "boot line, so that no change made through NXray can make the switch start another "
+    "image. An NXray admin picks Limited role, and stores the switch admin login, on the "
+    "Switch page."
+)
+
+
+def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
+    """Why a boot line cannot be sent: it needs the stored admin login ("" when it may)."""
+    if setting in BOOT_KEYS and connection.role_mode != ROLE_STORED:
+        return BOOT_NEEDS_STORED_LOGIN
+    return ""
 
 
 def _send(
@@ -53,6 +70,7 @@ SITE = ProtocolSite(
     build=build_system_settings_change,
     send=_send,
     stored_login=True,
+    needs=system_settings_needs,
 )
 
 

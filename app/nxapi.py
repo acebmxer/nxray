@@ -2231,7 +2231,8 @@ class NxapiClient:
         values: dict[str, str],
     ) -> None:
         """One change on the Switch-wide settings page: a logging, TCP, DNS, HTTP, XML server,
-        ACL log, power or fan line, set or removed.
+        ACL log, power, fan, LLDP, CDP, port-channel, boot, hardware or other switch-wide line,
+        set or removed.
 
         The lines are built from the page's description and the checked values
         (``system_settings.build_system_settings_change``), as for the Monitor sessions page.

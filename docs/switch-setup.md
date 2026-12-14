@@ -1040,8 +1040,12 @@ it works with the broad role and with a stored admin login, and is off with the 
 role (it has no rule numbers left). It reads `show interface priority-flow-control detail`
 and `show interface brief`, and types `priority-flow-control mode on|off|auto` and
 `priority-flow-control watch-dog-interval on|off` on a port, and, for the whole switch,
-`priority-flow-control watch-dog-interval on|off` and `priority-flow-control
-override-interface mode off`, each with its `no` form. Which classes are paused is set on the
+`priority-flow-control watch-dog-interval on|off`, `priority-flow-control
+override-interface mode off`, `priority-flow-control watch-dog interval <100-1000>`,
+`priority-flow-control watch-dog shutdown-multiplier <1-10>`, `priority-flow-control
+auto-restore|fixed-restore multiplier <n>`, `priority-flow-control watch-dog
+internal-interface-multiplier <n>` and `priority-flow-control watch-dog forced on|off`, each
+with its `no` form. Which classes are paused is set on the
 QoS page (`pause pfc-cos` in a network-qos policy). The show output was read on cisco-25gb
 (NX-OS 9.3(16)); the configuration lines are written from Cisco's NX-OS 9.3 guide and were
 not tried on a switch.
@@ -1409,12 +1413,19 @@ installed, and OpenFlow's switch lines are refused until the TCAM has an OpenFlo
 restart), so NXray only shows OpenFlow.
 
 **Switch-wide settings.** This page needs no rule of its own, so it works with the broad role
-and with a stored admin login, and is off with the limited role. It reads `show running-config`
-as text and types `logging source-interface`, `ip dns source-interface`, `ip http
-source-interface`, `ip tcp path-mtu-discovery|mss|synwait-time`, `xml server
-max-session|validate all`, `acllog match-log-level`, `rate-limit cpu`, `time-range`, `system
-default|routing|urpf|vlan`, `switching-mode`, `hardware ...`, `ip load-sharing` and other
-switch-wide lines, each with its `no` form.
+and with a stored admin login, and is off with the limited role. It reads `show interface
+brief`, `show vrf` and `show running-config` as text, and types `logging source-interface`, `ip
+dns source-interface`, `ip http source-interface`, `ip tcp path-mtu-discovery|mss|synwait-time`,
+`xml server max-session|validate all`, `acllog match-log-level`, `rate-limit cpu`, `time-range`,
+`system default|routing|urpf|vlan`, `switching-mode`, `hardware ...`, `ip load-sharing` and
+every other switch-wide line the switch lists that no other page sends (`lldp ...`, `cdp ...`,
+`port-channel load-balance ...`, `ip host`, `ip <service> source-interface`, `boot ...`, `cli
+alias`, `system login block-for`, `cfs ...`, `copp profile`, `hardware profile|qos|ip
+verify|rate-limiter ...`, `ip arp ...`, `ipv6 nd ...`, `ip igmp ...`, `ipv6 mld snooping ...`,
+`mac address-table limit|notification ...`, `ip community-list`, `mpls strip ...`, `system nve
+...`, `spanning-tree domain`, `system routing template-...`, `... event-history ... size` and
+others), each with its `no` form. Boot lines go only with the stored admin login: the broad
+role denies `boot`, and the page says so before sending.
 
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
