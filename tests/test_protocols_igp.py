@@ -14,6 +14,7 @@ import pytest
 from app.protocols import Protocol, build_change
 from app.protocols_igp import EIGRP, ISIS, PROTOCOLS, RIP, parse_eigrp, parse_isis, parse_rip
 from tests.conftest import load_fixture
+from tests.stage6a_cases import IGP_CASES
 
 # ---- reading -----------------------------------------------------------------
 
@@ -590,7 +591,17 @@ CASES = [
     *[(EIGRP, *case) for case in _EIGRP_CASES],
     *[(RIP, *case) for case in _RIP_CASES],
     *[(ISIS, *case) for case in _ISIS_CASES],
+    *[({"EIGRP": EIGRP, "RIP": RIP, "ISIS": ISIS}[p], *case) for p, *case in IGP_CASES],
 ]
+
+# Settings whose "remove" line is not "no " + the set line.
+NO_LINES = {
+    ("isis", "process", "event_history"): "no isis event-history lsp-gen",
+    ("isis", "vrf", "event_history"): "no isis event-history lsp-gen",
+    ("eigrp", "process", "stub_words"): "no stub",
+    ("eigrp", "vrf", "stub_words"): "no stub",
+    ("eigrp", "af", "stub_words"): "no stub",
+}
 
 
 def test_every_setting_has_a_case() -> None:
@@ -617,7 +628,7 @@ def test_setting_builds_its_line_and_its_no_form(
     change = build_change(protocol, scope, setting, "set", IDENT[scope], values)
     assert change.lines == (*enter, line)
     removed = build_change(protocol, scope, setting, "remove", IDENT[scope], values)
-    assert removed.lines == (*enter, "no " + line)
+    assert removed.lines == (*enter, NO_LINES.get((protocol.key, scope, setting), "no " + line))
 
 
 @pytest.mark.parametrize("protocol", PROTOCOLS, ids=[p.key for p in PROTOCOLS])

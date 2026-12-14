@@ -11,6 +11,23 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Settings of routing features this switch has switched off (#172).** Every command the
+  switch lists for BGP, OSPF, OSPFv3, EIGRP, IS-IS and RIP once they are on (277 different
+  commands) now has a place on the protocol pages. **BGP** has new places for the other address
+  families (IPv4 and IPv6 labeled-unicast, multicast, MDT, MVPN, VPLS, link-state), SRv6, **peer
+  session, peer and peer-policy templates**, **neighbors by prefix** (dynamic neighbors) and
+  **BMP servers**, and new lines on the process, VRF, address-family and neighbor places (event
+  history, `isolate`, graceful shutdown, BFD multihop, path-attribute rules, `peer-type`,
+  `inherit`, the maximum paths kinds, next-hop delays and more). A setting **Back to the
+  default** sends the `default ...` form of a line. **OSPF and OSPFv3** gain `isolate`,
+  `discard-route`, event history, MPLS traffic engineering, `redistribute lisp`, `redistribute
+  srv6`, IPsec authentication, and the authentication and demand-circuit lines of virtual and
+  sham links. **EIGRP** gains `isolate`, `suppress-fib-pending` and a stub setting that takes
+  the routes in any order (the switch lists them as `direct`, `static`, `summary`,
+  `redistributed`). **IS-IS** gains `isolate`, event history, `distribute link-state`,
+  `metric-style transition`, `queue-limit retransmit`, `advertise interface` and
+  `multi-topology`. **RIP** gains `isolate`. Nothing was tried on a switch except reading its
+  command list with each feature turned on and off again, so the lines follow that list.
 - **Lines for Nexus hardware this switch does not have (#171).** Every one of the 235 commands
   the issue names has a place on a page, except two. **Switch-wide settings** has new places:
   **Virtual device context (VDC)** (resource limits, ports and FCoE VLANs given to it, what it does

@@ -561,6 +561,165 @@ _EIGRP_ROUTER = (
     ),
 )
 
+# ---- settings added for the features this switch lacked (#172) ---------------------------
+
+
+def _isolate() -> Setting:
+    return _simple(
+        "isolate",
+        "Isolate this switch",
+        "isolate",
+        help="Take this switch out of the traffic path: it stops attracting traffic while "
+        "its neighbors stay up (for maintenance).",
+        group="Maintenance",
+        warning="Traffic that crosses this switch moves to other paths.",
+    )
+
+
+_STUB_WORDS = ("direct", "static", "summary", "redistributed")
+
+
+def _check_stub_words(values: dict[str, str]) -> None:
+    words = values.get("stub_words", "").split()
+    if not words:
+        raise ValueError("Advertise needs at least one of: " + ", ".join(_STUB_WORDS))
+    if len(set(words)) != len(words) or any(w not in _STUB_WORDS for w in words):
+        raise ValueError(
+            "Advertise is some of " + ", ".join(_STUB_WORDS) + ", each once, with spaces between"
+        )
+
+
+_EIGRP_MORE = (
+    _isolate(),
+    _simple(
+        "suppress_fib_pending",
+        "Advertise only routes already in hardware",
+        "suppress-fib-pending",
+        help="Wait until a route is programmed in the forwarding table before telling "
+        "neighbors about it.",
+        group="Resilience",
+    ),
+    Setting(
+        "stub_words",
+        "Stub router, which routes",
+        "stub {stub_words} [leak-map {leak_map}]",
+        (
+            Field(
+                "stub_words",
+                "Advertise",
+                "text",
+                hint="Some of direct, static, summary, redistributed; each once, in any order",
+                placeholder="direct static summary",
+            ),
+            _route_map(optional=True, name="leak_map"),
+        ),
+        no_line="no stub",
+        check=_check_stub_words,
+        help="The same as Stub router, with any mix of routes in any order.",
+        group="Stub",
+    ),
+)
+
+_ISIS_HISTORY = (
+    "adjacency",
+    "cli",
+    "csnp",
+    "df",
+    "dis",
+    "events",
+    "graceful",
+    "ha",
+    "iih",
+    "lsp-flood",
+    "lsp-gen",
+    "mtr",
+    "perf",
+    "psnp",
+    "redist",
+    "spf-leaf",
+    "spf-tree",
+    "tlv",
+    "urib",
+)
+
+_ISIS_MORE = (
+    _isolate(),
+    Setting(
+        "event_history",
+        "Event history",
+        "isis event-history {kind} size {size}",
+        (
+            _choice("kind", "Events", _ISIS_HISTORY),
+            _choice("size", "Size", ("small", "medium", "large", "disabled")),
+        ),
+        no_line="no isis event-history {kind}",
+        help="Keep a log of one kind of event inside the switch, to read with show commands "
+        "when something goes wrong.",
+        group="Event history",
+    ),
+    Setting(
+        "distribute_link_state",
+        "Send the link-state map to a controller",
+        "distribute link-state [instance-id {instance}] [level {level}] [throttle {throttle}]",
+        (
+            _number("instance", "Instance ID", 1, 4294967295, optional=True),
+            _level(optional=True),
+            _number("throttle", "Throttle (s)", 1, 50, optional=True),
+        ),
+        help="Share this process's link-state database (BGP link-state or a controller reads it).",
+        group="Advanced",
+    ),
+    _simple(
+        "metric_style_transition",
+        "Both metric styles",
+        "metric-style transition",
+        help="Send and accept both narrow and wide metrics while a network moves from one to "
+        "the other.",
+        group="Metric",
+    ),
+    Setting(
+        "queue_limit_retransmit",
+        "Retransmit queue size",
+        "queue-limit retransmit {packets}",
+        (_number("packets", "Packets", 200, 65535),),
+        help="How many packets wait to be sent again to a neighbor that did not answer.",
+        group="Advanced",
+    ),
+    _simple(
+        "queue_limit_retransmit_unlimited",
+        "Retransmit queue without limit",
+        "queue-limit retransmit unlimited",
+        group="Advanced",
+    ),
+)
+
+_ISIS_AF_MORE = (
+    Setting(
+        "advertise_interface",
+        "Advertise an interface's address",
+        "advertise interface {source} [{level}]",
+        (
+            Field("source", "Interface", "source", hint="Its address is advertised, as a route"),
+            _level(optional=True),
+        ),
+        help="Put an interface's address in the routing table of the other routers even "
+        "though IS-IS does not run on it.",
+        group="Routes",
+    ),
+)
+
+_ISIS_AF6_MORE = (
+    Setting(
+        "multi_topology",
+        "Separate IPv6 topology",
+        "multi-topology [{transition}]",
+        (Field("transition", "Also the old way", "flag", choices=("transition",)),),
+        help="Calculate IPv6 routes on their own map, apart from IPv4 (the IPv6 family only).",
+        group="Advanced",
+    ),
+)
+
+
 _EIGRP_TAG = _tag()
 
 _EIGRP_INTERFACE = (
@@ -683,9 +842,9 @@ _EIGRP_INTERFACE = (
 _EIGRP_PROCESS, _EIGRP_VRF, _EIGRP_AF = _router_scopes(
     "eigrp",
     "EIGRP",
-    _EIGRP_ROUTER,
-    _EIGRP_ROUTER,
-    _EIGRP_ROUTER,
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
     "Removes the process and every setting in it. Interfaces keep their own "
     "EIGRP lines until they are removed too.",
 )
@@ -1063,7 +1222,7 @@ _RIP_INTERFACE = (
 _RIP_PROCESS_SCOPE, _RIP_VRF, _RIP_AF_SCOPE = _router_scopes(
     "rip",
     "RIP",
-    _RIP_PROCESS,
+    (*_RIP_PROCESS, _isolate()),
     (_RIP_SHUTDOWN,),
     _RIP_AF,
     "Removes the process and every setting in it. Interfaces keep their own "
@@ -1684,9 +1843,9 @@ _ISIS_INTERFACE = (
 _ISIS_PROCESS, _ISIS_VRF, _ISIS_AF_SCOPE = _router_scopes(
     "isis",
     "IS-IS",
-    _ISIS_ROUTER,
-    _ISIS_ROUTER,
-    _ISIS_AF,
+    (*_ISIS_ROUTER, *_ISIS_MORE),
+    (*_ISIS_ROUTER, *_ISIS_MORE),
+    (*_ISIS_AF, *_ISIS_AF_MORE, *_ISIS_AF6_MORE),
     "Removes the process and every setting in it. Interfaces keep their own "
     "IS-IS lines until they are removed too.",
 )
