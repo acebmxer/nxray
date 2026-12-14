@@ -38,28 +38,29 @@ def _ys(svg: str) -> list[float]:
 
 
 def _labels(svg: str) -> list[str]:
-    return re.findall(r'class="chart-text"[^>]*>([^<]+)<', svg)
+    return re.findall(r'class="chart-text[^"]*"[^>]*>([^<]+)<', svg)
 
 
 def test_a_trend_line_needs_a_point() -> None:
     assert sparkline([], start=0, end=60, bucket=1, fmt=percent_text) is None
     lone = str(sparkline([(30.0, 5.0)], start=0, end=60, bucket=1, fmt=percent_text))
-    assert 'class="chart-dot s0"' in lone
+    assert 'class="chart-dot chart-dot-cap s0"' in lone
 
 
 def test_a_trend_line_has_a_scale_from_zero_and_its_times() -> None:
-    # A percentage on 0 to 100%: 10% near the bottom, 90% near the top.
+    # A percentage on 0 to 100%: 10% near the bottom, 90% near the top (the plot is
+    # drawn 200 high and stretched to the chart's box).
     points = [(0.0, 10.0), (30.0, 50.0), (60.0, 90.0)]
     moving = str(sparkline(points, start=0, end=60, bucket=30, fmt=percent_text, top=100))
     ys = _ys(moving)
-    assert ys[0] == pytest.approx(81.6) and ys[-1] == pytest.approx(14.4)
+    assert ys[0] == pytest.approx(180.0) and ys[-1] == pytest.approx(20.0)
     assert _labels(moving)[:3] == ["0%", "50%", "100%"]
     # Without a fixed top the scale reaches a round value above the highest
     # point, still from zero: 40.0 and 40.4 draw a nearly flat line, high up,
     # instead of magnifying the difference.
     calm = str(sparkline([(0.0, 40.0), (60.0, 40.4)], start=0, end=60, bucket=60, fmt=str))
     assert _labels(calm)[:3] == ["0.0", "25.0", "50.0"]
-    assert abs(_ys(calm)[0] - _ys(calm)[1]) < 1 and _ys(calm)[0] < 48  # the top half
+    assert abs(_ys(calm)[0] - _ys(calm)[1]) < 2 and _ys(calm)[0] < 100  # the top half
     # The times of the last 10 minutes are written under the line.
     end = 1_700_000_400.0
     timed = str(
@@ -175,7 +176,7 @@ def test_a_failed_supply_or_hot_sensor_turns_its_tile_red(db: sqlite3.Connection
     assert found["temperature"].level == "crit"
     assert found["temperature"].value == "101°C"
     assert found["temperature"].detail == "CPU, at or above its major limit of 100°C"
-    assert 'class="chart-dot spark-crit"' in str(found["temperature"].svg)
+    assert 'class="chart-dot chart-dot-cap spark-crit"' in str(found["temperature"].svg)
 
 
 def _one_supply_unplugged(mode: str, output: str = "  97.00 W") -> Dashboard:
@@ -307,7 +308,7 @@ def test_the_tiles_replace_the_green_line(logged_in: TestClient, switch: FakeSwi
     for label in ("CPU", "Memory", "Power draw", "Temperature", "Ports up"):
         assert f'<h2 class="tile-label">{label}</h2>' in tiles
     assert '<p class="tile-value">126 W</p>' in tiles
-    assert '<svg class="spark"' in tiles
+    assert '<div class="spark"' in tiles
     # The tiles come first, above the traffic cards.
     assert page.index("health-tiles") < page.index("traffic-heading")
     # The refresh draws them too, so they move with the rest of the page.

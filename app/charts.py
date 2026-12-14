@@ -400,13 +400,19 @@ def in_out_chart(
 
 # The Dashboard's health tiles: a small chart of the last 10 minutes with a
 # value scale from zero on the right and the times under it, like the traffic
-# cards, drawn at its own size in pixels (``.spark``) so its text stays 10px.
-SPARK_WIDTH = 210
-SPARK_HEIGHT = 104
+# cards. It fills the width its tile gives it (a box with a stretched plot and
+# the text over it, as ``in_out_chart`` does), at a fixed height in pixels
+# (``.spark``), so its text stays 10px at any width.
 _SPARK_LEFT = 2
 _SPARK_RIGHT = 38  # room for the value labels
 _SPARK_TOP = 6
 _SPARK_BOTTOM = 14  # room for the time labels
+# The times written come in two sets: the few that fit the narrowest plot in
+# pixels (``.tile-spark`` min-width less the margins) and the more that fit a
+# wide one; the stylesheet shows the second set when the chart is wide
+# (``@container`` in style.css, over ``_SPARK_WIDE`` pixels).
+_SPARK_NARROW_PLOT = 130
+_SPARK_WIDE_PLOT = 200
 _SPARK_TIME_GAP = 56  # the least room between two time labels ("12:56 PM" fits)
 _SPARK_TIME_EDGE = 24  # half a time label: none is cut off at either end
 
@@ -430,47 +436,71 @@ def sparkline(
     so the height of the line is the size of the figure, as on the other
     charts. ``fmt`` writes the scale's values. Gaps break the line as in
     ``area_chart``. ``colour`` is the CSS class that gives the line its
-    colour (``--series``).
+    colour (``--series``). Two sets of times are written, one for a narrow
+    chart and one for a wide one, so none overlaps at any width.
     """
     if not points:
         return None
     high = top if top is not None else max(value for _, value in points)
     ticks = nice_ticks(0.0, high if high > 0 else 1.0, target=2)
     scale_top = ticks[-1]
-    right = SPARK_WIDTH - _SPARK_RIGHT
-    base = SPARK_HEIGHT - _SPARK_BOTTOM
-    plot_width = right - _SPARK_LEFT
-    plot_height = base - _SPARK_TOP
+    across = _SPARK_LEFT + _SPARK_RIGHT
+    down = _SPARK_TOP + _SPARK_BOTTOM
+
+    def share_across(moment: float) -> float:
+        return (moment - start) / (end - start)
+
+    def share_down(value: float) -> float:
+        return 1.0 - min(max(value, 0.0), scale_top) / scale_top
 
     def x_of(moment: float) -> float:
-        return _SPARK_LEFT + (moment - start) / (end - start) * plot_width
+        return share_across(moment) * _PLOT_WIDTH
 
     def y_of(value: float) -> float:
-        return base - min(max(value, 0.0), scale_top) / scale_top * plot_height
+        return share_down(value) * _PLOT_HEIGHT
 
-    parts = [
-        f'<svg class="spark" viewBox="0 0 {SPARK_WIDTH} {SPARK_HEIGHT}" '
-        f'width="{SPARK_WIDTH}" height="{SPARK_HEIGHT}" '
-        f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
+    plot = [
+        f'<svg class="chart-plot" viewBox="0 0 {_PLOT_WIDTH} {_PLOT_HEIGHT}" '
+        f'preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
     ]
     for tick in ticks:
         y = y_of(tick)
-        parts.append(
-            f'<line class="chart-grid" x1="{_SPARK_LEFT}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}"/>'
-            f'<text class="chart-text" x="{right + 4}" y="{y + 3.5:.1f}">'
-            f"{html.escape(fmt(tick))}</text>"
+        plot.append(
+            f'<line class="chart-grid" x1="0" x2="{_PLOT_WIDTH}" y1="{y:.1f}" y2="{y:.1f}"/>'
         )
-    parts.extend(_filled_segments(points, bucket, x_of, y_of, base, html.escape(colour)))
+    plot.extend(
+        _filled_segments(points, bucket, x_of, y_of, y_of(0.0), html.escape(colour), stretched=True)
+    )
+    plot.append("</svg>")
+    parts = [
+        f'<div class="spark" role="img" aria-label="{html.escape(label)}">',
+        *plot,
+        '<svg class="chart-axes" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">',
+    ]
+    # Text sits at a share of the box plus a fixed offset in pixels, so it lines
+    # up with the stretched plot at any size.
+    for tick in ticks:
+        share = share_down(tick)
+        parts.append(
+            f'<text class="chart-text" x="100%" dx="{4 - _SPARK_RIGHT}" '
+            f'y="{share * 100:.2f}%" dy="{_SPARK_TOP + 3.5 - share * down:.1f}" '
+            f'text-anchor="start">{html.escape(fmt(tick))}</text>'
+        )
     moments, step = time_ticks(start, end)
-    last_x = -math.inf
-    for moment in moments:
-        x = x_of(moment)
-        if x - last_x < _SPARK_TIME_GAP or not _SPARK_TIME_EDGE <= x <= right - _SPARK_TIME_EDGE:
-            continue
-        last_x = x
-        parts.append(
-            f'<text class="chart-text" x="{x:.1f}" y="{SPARK_HEIGHT - 2}" '
-            f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
-        )
-    parts.append("</svg>")
+    for kind, plot_width in (("narrow", _SPARK_NARROW_PLOT), ("wide", _SPARK_WIDE_PLOT)):
+        last_x = -math.inf
+        for moment in moments:
+            share = share_across(moment)
+            x = share * plot_width
+            if x - last_x < _SPARK_TIME_GAP or not (
+                _SPARK_TIME_EDGE <= x <= plot_width - _SPARK_TIME_EDGE
+            ):
+                continue
+            last_x = x
+            parts.append(
+                f'<text class="chart-text spark-{kind}" x="{share * 100:.2f}%" '
+                f'dx="{_SPARK_LEFT - share * across:.1f}" y="100%" dy="-2" '
+                f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
+            )
+    parts.append("</svg></div>")
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape

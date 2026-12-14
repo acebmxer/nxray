@@ -792,10 +792,18 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .tile-warn .tile-value { color: var(--warn); }
 .tile-crit .tile-value { color: var(--crit); }
 .tile-unknown .tile-value { color: var(--text-3); }
-.tile-text { flex: 1 0 110px; min-width: 0; }
+.tile-text { flex: 0 1 100px; min-width: 0; }
 .tile-detail { margin: 0; font-size: 11px; line-height: 1.35; color: var(--text-3); }
-.tile-spark { flex: 0 1 210px; min-width: 150px; margin-left: auto; }
-.spark { display: block; width: 100%; height: auto; overflow: visible; }
+.tile-spark { flex: 1 1 170px; min-width: 170px; }
+/* Fills the tile's width at a fixed height; the plot and the text over it as in
+   .chart-in-out, with this chart's margins (SPARK_* in app/charts.py). */
+.spark { position: relative; width: 100%; height: 104px; container-type: inline-size; }
+.spark .spark-wide { display: none; }
+@container (min-width: 240px) {
+  .spark .spark-narrow { display: none; }
+  .spark .spark-wide { display: inline; }
+}
+.spark .chart-plot { top: 6px; right: 38px; bottom: 14px; left: 2px; width: calc(100% - 40px); height: calc(100% - 20px); }
 .spark .chart-area { fill-opacity: 0.18; }
 .spark .chart-text { font-size: 10px; }
 .spark .chart-line { stroke-width: 1.5; }
