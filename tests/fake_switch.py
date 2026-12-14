@@ -1746,6 +1746,9 @@ class FakeSwitch:
         ),
         (r"ip host \S+ \S+", None, False),
         (r"boot nxos bootflash:\S+", "boot nxos", False),
+        # A management access line (#162) the broad role allows; the ``aaa`` lines it refuses
+        # land in ``aaa_lines`` like the AAA page's.
+        (r"ssh login-attempts \d+", "ssh login-attempts", True),
     )
 
     def _time_range(

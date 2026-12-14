@@ -24,6 +24,7 @@ from app.system_settings import (
     check_system_settings_place,
     load_system_settings_page,
 )
+from app.system_settings_access import SIGN_IN_KEYS, SIGN_IN_SCOPES
 from app.system_settings_more import BOOT_KEYS
 
 router = APIRouter()
@@ -43,10 +44,22 @@ BOOT_NEEDS_STORED_LOGIN = (
 )
 
 
+SIGN_IN_NEEDS_STORED_LOGIN = (
+    "Not changed: this line decides who may sign in to the switch (aaa, radius-server or "
+    "role), so NXray's broad role refuses it. An NXray admin picks Limited role, and stores "
+    "the switch admin login, on the Switch page."
+)
+
+
 def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
-    """Why a boot line cannot be sent: it needs the stored admin login ("" when it may)."""
-    if setting in BOOT_KEYS and connection.role_mode != ROLE_STORED:
+    """Why a line cannot be sent: a boot line, or one of aaa, radius-server and role, needs the
+    stored admin login, as the broad role refuses them ("" when it may)."""
+    if connection.role_mode == ROLE_STORED:
+        return ""
+    if setting in BOOT_KEYS:
         return BOOT_NEEDS_STORED_LOGIN
+    if setting in SIGN_IN_KEYS or scope in SIGN_IN_SCOPES:
+        return SIGN_IN_NEEDS_STORED_LOGIN
     return ""
 
 

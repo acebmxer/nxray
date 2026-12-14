@@ -11,6 +11,29 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Management access and sign-in security on the Switch-wide settings page and the SSH and
+  certificates page (#162).** New groups on the Switch-wide settings page: **SSH and Telnet**
+  (weak ciphers, the ciphers, key exchange algorithms, host key types and message codes the SSH
+  server offers, idle timeout, sign-in attempts and time, key renewal, Telnet sign-in attempts),
+  **NX-API** (the HTTP and HTTPS listeners and ports, idle timeout, weak ciphers, TLS versions,
+  the VRF it listens in, its certificate and key files, client certificates), **Passwords and
+  sign-in rules** (password prompt, secure mode and strength check, password length and life,
+  sign-ins at once per account, logs of successful and failed sign-ins, the banner after
+  sign-in), **AAA and RADIUS** (ban after rejected sign-ins, accounts that skip AAA, directed
+  requests, the message authenticator, the encrypted RADIUS key, the RADIUS test account and
+  interval, role feature groups), **Key chains** (hide MACsec and tunnel encryption keys) and
+  TrustSec. New places on the page: the terminal lines (`line vty` and `line console`: idle and
+  longest session, logout warning, sessions at once, access lists, the console's data bits,
+  parity, stop bits and screen width), mgmt0's ARP lifetime, RADIUS dynamic authorization (port,
+  key and the servers that may send changes), a role's VLAN and VRF policies, and the fabric
+  database's LDAP, XMPP and RADIUS servers with their database tables, accounts, JIDs and shared
+  secrets. The lines that begin `aaa`, `radius-server` or `role` go only with the stored admin
+  login; the page says so before sending. The **SSH and certificates** page gets the OCSP
+  server and the other revocation checks of a trustpoint, deleting its revocation list, the
+  certificate lookups (local, remote, over LDAP), fetching a revocation list, requesting a
+  certificate, exporting to a PKCS#12 file, the SSH certificate sign-in and its maps, the trust
+  pool (bundle address, source interface, VRF, web proxy) and certificate maps with their
+  subject and alternative-name filters. None of these lines was tried on a switch.
 - **Every switch-wide command on the Switch-wide settings page (#161).** The page now covers
   each switch-wide configuration command the switch lists that no other NXray page sends,
   about 290 settings in new groups: LLDP and CDP timers and what LLDP sends, port-channel

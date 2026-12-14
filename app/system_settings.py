@@ -1,6 +1,7 @@
 """Switch-wide settings: the logging source, the TCP, DNS and HTTP client settings, the XML
 server limits, the ACL log level, the power mode and fan lines, and every other switch-wide
-command the switch lists that no other NXray page sends (``app/system_settings_more.py``).
+command the switch lists that no other NXray page sends (``app/system_settings_more.py``), and
+the management access and sign-in security lines (``app/system_settings_access.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
@@ -65,6 +66,13 @@ from app.protocols import (
     find_setting_lines,
 )
 from app.switch_admin import vrf_choices
+from app.system_settings_access import (
+    ACCESS_SCOPES,
+    ACCESS_SETTINGS,
+    access_instances,
+    check_fabric_server,
+    fabric_instances,
+)
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
 from app.track import track_interfaces
 
@@ -440,6 +448,7 @@ _SYSTEM = Scope(
             "stop working.",
         ),
         *MORE_SETTINGS,
+        *ACCESS_SETTINGS,
     ),
 )
 
@@ -486,7 +495,7 @@ _TIME_RANGE = Scope(
     ),
 )
 
-SCOPES = (_SYSTEM, _TIME_RANGE)
+SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES)
 
 # (setting key, the line as show running-config prints it, the field names in order)
 _LINES = (
@@ -653,14 +662,16 @@ def parse_system_settings(config: str | None) -> ProtocolView:
         )
         for name, entries, periodic in parse_time_ranges(config or "")
     )
-    return ProtocolView((instance, *ranges), tables, notes)
+    return ProtocolView(
+        (instance, *ranges, *access_instances(config), *fabric_instances(config)), tables, notes
+    )
 
 
 SYSTEM_SETTINGS = Protocol(
     key="system-settings",
     name="Switch-wide settings",
-    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging and the "
-    "other settings for the whole switch",
+    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging, SSH, "
+    "NX-API, password rules, sign-in security and the other settings for the whole switch",
     features=(),
     commands=(),
     parse=lambda bodies: parse_system_settings(None),
@@ -669,7 +680,8 @@ SYSTEM_SETTINGS = Protocol(
         "Single settings for the whole switch that belong to no feature and to no other page, "
         "in groups: open a group to see its settings. Each shows its current value when the "
         "switch has one set; a setting at its default is not stored in the configuration. "
-        "Boot lines need the stored admin login."
+        "Boot lines, and the lines that begin aaa, radius-server or role, need the stored admin "
+        "login."
     ),
 )
 
@@ -711,4 +723,6 @@ def build_system_settings_change(
     scope: str, setting: str, action: str, ident: dict[str, str], values: dict[str, str]
 ) -> ProtocolChange:
     """``build_change`` for the Switch-wide settings page."""
+    if action in ("create", "delete", "set"):
+        check_fabric_server(scope, ident)
     return build_change(SYSTEM_SETTINGS, scope, setting, action, ident, values)

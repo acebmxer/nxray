@@ -412,8 +412,11 @@ default: *(built)*.
     timers, port-channel hashing, host names, boot lines, hardware profiles and checks, ARP,
     IPv6 neighbour discovery and first-hop security, multicast, the MAC address table,
     community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates,
-    event-history sizes), with a table of the lines set. *(built; needs the broad role or a
-    stored admin login, boot lines the stored admin login; the safe lines tried on a switch,
+    event-history sizes), and the management access and sign-in security lines (SSH and Telnet,
+    NX-API, password rules, sign-in logs, AAA and RADIUS lines, the terminal lines, RADIUS
+    dynamic authorization, role policies, the fabric database servers), with a table of the
+    lines set. *(built; needs the broad role or a stored admin login, boot lines and the `aaa`,
+    `radius-server` and `role` lines the stored admin login; the safe lines tried on a switch,
     the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
     broad role or a stored admin login; the lines tried on a switch)* **RMON**: events and
@@ -426,9 +429,10 @@ default: *(built)*.
     broad role or a stored admin login, and Update the port list for a broad role written
     before; NXray never puts the switch into or out of maintenance mode)*
     **SSH and certificates**: the SSH host key and a new one, key pairs,
-    trustpoints, a CA certificate pasted or a PKCS#12 file imported. *(built;
-    needs the broad role or a stored admin login, and an NXray admin; a new SSH
-    key not yet tried on a switch)* **Files**: bootflash's files and free space,
+    trustpoints with their OCSP server and revocation checks, a CA certificate pasted or a
+    PKCS#12 file imported, the certificate lookups and requests, the trust pool and certificate
+    maps. *(built; needs the broad role or a stored admin login, and an NXray admin; a new SSH
+    key and the lookups, trust pool and certificate maps not yet tried on a switch)* **Files**: bootflash's files and free space,
     copy a file to or from the switch, delete one. **Software**: the running and
     boot images, an image's checksum, the switch's compatibility check, the
     install. **Tech support**: collect show tech-support and download it.

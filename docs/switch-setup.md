@@ -1427,6 +1427,24 @@ verify|rate-limiter ...`, `ip arp ...`, `ipv6 nd ...`, `ip igmp ...`, `ipv6 mld 
 others), each with its `no` form. Boot lines go only with the stored admin login: the broad
 role denies `boot`, and the page says so before sending.
 
+The same page has the management access and sign-in security lines: `ssh cipher-mode|ciphers|
+kexalgos|keytypes|macs|idle-timeout|login-attempts|login-gracetime|rekey`, `telnet
+login-attempts`, `nxapi http|https port`, `nxapi idle-timeout|ssl ciphers|ssl protocols|use-vrf|
+certificate|client certificate authentication`, `password prompt username|secure-mode|
+strength-check`, `userpassphrase min-length|max-length|default-lifetime|default-warntime|
+default-gracetime`, `user max-logins`, `login on-success|on-failure log`, `banner exec`, `aaa
+authentication rejected`, `aaa bypass-user`, `radius-server directed-request|attribute
+message-authenticator|key 6|7|test ...`, `role feature-group name`, `key-chain macsec-psk|
+tunnelencrypt-psk no-show` and `cts enable`; the lines under `line vty`, `line console`,
+`interface mgmt0`, `aaa server radius dynamic-author` (`port`, `server-key`, `client`), `role
+name <r>` (`vlan policy deny`, `vrf policy deny`) and `fabric database type <t>` with `server
+protocol ldap|xmpp|radius` (`db-table`, `db-security user`, `db-jid`, `user-jid`,
+`shared-secret`). The lines that begin `aaa`, `radius-server` or `role` go only with the
+stored admin login: the broad role denies them, and the page says so before sending. The
+NX-API lines can cut NXray off (it reaches the switch over NX-API), and an access list on
+`line vty` that does not permit NXray's address stops its SSH sessions; the confirm page warns
+of both. Built from `show cli list recurse`; none of these lines was tried on a switch.
+
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
 and are off with the limited role. TWAMP reads `show feature`, `show ip sla twamp session`,
@@ -1579,7 +1597,13 @@ generate rsa label <l> [exportable] modulus <bits>` and `crypto key zeroize rsa 
 ca trustpoint <t>` with `rsakeypair <l>`, `enrollment terminal`, `revocation-check <how>`,
 `delete certificate force` and `delete ca-certificate`; `no crypto ca trustpoint <t>`; and
 `crypto ca import <t> pkcs12 bootflash:<file> <password>` (copy the file there on the Files
-page first). A pasted CA certificate goes over SSH (`crypto ca authenticate <t>`, the
+page first). It also reads `show running-config | section crypto` and types `ocsp url`,
+`revocation-check ocsp|crl ...` and `delete crl` in a trustpoint, `crypto ca lookup
+local|remote|both`, `crypto ca remote ldap [server-group|crl-refresh-time]`, `crypto ca crl
+request`, `crypto ca enroll`, `crypto ca export <t> pkcs12`, `crypto cert ssh-authorize`, the
+trust pool's `cabundle url`, `source-interface`, `vrf` and `http proxy server` under `crypto ca
+trustpool policy`, and a certificate map's `filter subject-name|altname-email|altname-upn`
+under `crypto certificatemap mapname <m>` (not tried on a switch). A pasted CA certificate goes over SSH (`crypto ca authenticate <t>`, the
 certificate, `END OF INPUT`), and NXray answers yes only when the switch shows the
 fingerprints of the certificates it read. Tried on cisco-25gb with a throwaway key pair,
 trustpoints and test CA: everything but the new SSH host key, which would replace the key
