@@ -91,6 +91,8 @@ KINDS = (
     "maddr4",  # one IPv4 multicast group address: 239.1.1.1
     "port",  # a front port or port-channel, switched (layer 2): spanning tree
     "channel",  # a port-channel that exists on the switch: port-channel20 (or po20)
+    "ethport",  # a front port by name, switched or routed: Ethernet1/3 (or eth1/3)
+    "maddr6",  # one IPv6 multicast group address: ff1e::1
     "numlist",  # whole numbers and ranges from minimum to maximum: 46 or 8,10-12
     "vlan",  # one VLAN number, 1 to 3967 (the switch keeps 3968-4094 for itself)
     "vlans",  # VLAN numbers and ranges, 1 to 3967: 10 or 10,20-30
@@ -420,6 +422,24 @@ def _source(value: str, label: str) -> str:
     return _interface(value, label)
 
 
+def _multicast_address6(value: str, label: str) -> str:
+    try:
+        address = ipaddress.IPv6Address(value)
+    except ValueError as exc:
+        raise ValueError(f"{label}: {value!r} is not an IPv6 address such as ff1e::1") from exc
+    if not address.is_multicast:
+        raise ValueError(f"{label}: {address} is not a multicast group (ff00::/8)")
+    return str(address)
+
+
+def _ethernet_port(value: str, label: str) -> str:
+    match = _ETHERNET.fullmatch(value)
+    try:
+        return validate_port_name(f"Ethernet{match.group(1)}" if match else value)
+    except ValueError as exc:
+        raise ValueError(f"{label} is a front port such as Ethernet1/3") from exc
+
+
 def _mac(value: str, label: str) -> str:
     digits = normalize_mac(value)
     if digits is None:
@@ -730,6 +750,10 @@ def check_value(spec: Field, raw: str) -> str:
         return _multicast_address(value, spec.label)
     if kind == "port":
         return _switch_port(value, spec.label)
+    if kind == "ethport":
+        return _ethernet_port(value, spec.label)
+    if kind == "maddr6":
+        return _multicast_address6(value, spec.label)
     if kind == "channel":
         return _channel_name(value, spec.label)
     if kind == "vlan":
@@ -1024,6 +1048,10 @@ class Scope:
     delete: tuple[str, ...] | None = None
     delete_warning: str = ""
     help: str = ""
+    # True: a scope with so many settings that its forms are drawn for one place at a time. The
+    # page offers a form to pick the place (GET ``?scope=<key>&id_<name>=<value>``) and lists the
+    # places that have something set as links; only the picked one gets its forms.
+    pick: bool = False
 
     def __post_init__(self) -> None:
         names = {f.name for f in self.ident}
@@ -1080,6 +1108,8 @@ class Instance:
     title: str
     facts: tuple[tuple[str, str], ...] = ()
     values: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The place a ``Scope.pick`` page was asked to show: it alone gets its forms.
+    picked: bool = False
 
 
 @dataclass(frozen=True)
@@ -1372,6 +1402,25 @@ def table_rows(body: Any, table: str, row: str) -> list[dict[str, Any]]:
     return found
 
 
+def number_field(
+    name: str,
+    label: str,
+    low: int | None,
+    high: int | None,
+    hint: str = "",
+    optional: bool = False,
+) -> Field:
+    """A whole number from ``low`` to ``high`` (None: no limit NXray knows of)."""
+    return Field(name, label, "int", low, high, hint=hint, optional=optional)
+
+
+def choice_field(
+    name: str, label: str, choices: tuple[str, ...], hint: str = "", optional: bool = False
+) -> Field:
+    """One of ``choices``, sent as written."""
+    return Field(name, label, "choice", choices=choices, hint=hint, optional=optional)
+
+
 def vrf_field(optional: bool = True) -> Field:
     """The VRF identity field most protocol scopes share."""
     return Field(
@@ -1446,7 +1495,9 @@ __all__ = [
     "build_change",
     "channel_field",
     "check_value",
+    "choice_field",
     "interface_field",
+    "number_field",
     "port_field",
     "render",
     "route_age",

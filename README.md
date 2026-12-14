@@ -423,7 +423,17 @@ default: *(built)*.
     broad role or a stored admin login, boot lines, `event manager` lines and the `aaa`,
     `radius-server` and `role` lines the stored admin login; the safe lines tried on a switch,
     the ones that change forwarding or need a restart, and all the commands added later,
-    built from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
+    built from the switch's command list)*
+    **Interface settings**: the interface lines no other page has, for Ethernet ports,
+    port-channels, sub-interfaces, mgmt0 and port profiles: link and media (debounce,
+    loopback, speed limits, media type, energy-efficient Ethernet, time stamps), logging and
+    SNMP traps, LLDP, switchport (blocking, VLAN mapping, voice VLAN, host and isolated
+    ports), layer 2 protocol tunnelling, spanning tree per bridge domain, IPv6 first-hop
+    security, multicast VLAN registration, LACP and port-channel lines, IPv4 (ARP, proxy ARP,
+    redirects, reverse path check, IGMP), IPv6 and MLD, and IPv6 neighbor discovery. Pick the
+    place, then open a group. *(built; needs the broad role or a stored admin login, and mgmt0
+    and sub-interfaces the stored admin login; none of the lines tried on a switch, built
+    from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the
     broad role or a stored admin login; the lines tried on a switch)* **RMON**: events and
     alarms, made and deleted. *(built; needs the broad role or a stored admin login; tried on
     a switch with throwaway events and alarms)* **Flow analytics**: the exporters, records,

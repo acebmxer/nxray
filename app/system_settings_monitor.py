@@ -30,6 +30,8 @@ from collections.abc import Callable
 
 from app.config_tools import config_sections
 from app.protocols import Field, Instance, Scope, Setting, found_values
+from app.protocols import choice_field as _pick
+from app.protocols import number_field as _num
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
 
 # ---- fields ----------------------------------------------------------------------
@@ -248,22 +250,6 @@ _VRF_NAME = Field("vrf", "VRF", "name", hint="The VRF's name, such as management
 # The VRF a place belongs to. Not called ``vrf``: some settings inside a VRF have a blank of that
 # name of their own (``ip multicast rpf select vrf {vrf}``).
 _CONTEXT = Field("context", "VRF", "name", hint="The VRF's name, such as management")
-
-
-def _num(
-    name: str,
-    label: str,
-    low: int | None,
-    high: int | None,
-    hint: str = "",
-    optional: bool = False,
-) -> Field:
-    """A whole number from ``low`` to ``high`` (None: no limit NXray knows of)."""
-    return Field(name, label, "int", low, high, hint=hint, optional=optional)
-
-
-def _pick(name: str, label: str, choices: tuple[str, ...], hint: str = "") -> Field:
-    return Field(name, label, "choice", choices=choices, hint=hint)
 
 
 def _secret(name: str, label: str, hint: str = "", optional: bool = False) -> Field:
@@ -1210,6 +1196,10 @@ _PORT_PROFILE = Scope(
         ),
     ),
 )
+
+# The two lines of a port profile's own, for the Interface settings page, which holds the
+# profile's interface lines too.
+PORT_PROFILE_SETTINGS = _PORT_PROFILE.settings
 
 _PACKET_DROP = Scope(
     key="packet_drop",

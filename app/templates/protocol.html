@@ -22,6 +22,10 @@
   {% if f.optional %}<option value="" {% if not value %}selected{% endif %}>—</option>{% endif %}
   {% for i in page.ports %}<option value="{{ i }}" {% if value == i %}selected{% endif %}>{{ i }}</option>{% endfor %}
 </select>
+{% elif f.kind == "ethport" %}
+<select id="{{ uid }}" name="{{ name }}">
+  {% for i in page.ethernets %}<option value="{{ i }}" {% if value == i %}selected{% endif %}>{{ i }}</option>{% endfor %}
+</select>
 {% elif f.kind == "channel" %}
 <select id="{{ uid }}" name="{{ name }}">
   {% for i in page.channels %}<option value="{{ i }}" {% if value == i %}selected{% endif %}>{{ i }}</option>{% endfor %}
@@ -77,6 +81,28 @@
   </div>
 </details>
 {% endfor %}
+{%- endmacro %}
+
+{# One place of a scope: its title, what it has set, its forms and, where the scope allows, its delete button. #}
+{% macro place_block(scope, inst, uidbase) -%}
+<div class="protocol-place">
+  <h3>{{ inst.title }}</h3>
+  {% if inst.facts %}
+  <dl class="facts">{% for label, value in inst.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+  {% endif %}
+  {% if can_change %}
+  {{ setting_forms(scope, inst, uidbase) }}
+  {% if scope.delete is not none %}
+  <form method="post" action="{{ site.url }}/change" class="inline form-after">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="scope" value="{{ scope.key }}">
+    <input type="hidden" name="action" value="delete">
+    {% for f in scope.ident %}<input type="hidden" name="id_{{ f.name }}" value="{{ inst.ident.get(f.name, '') }}">{% endfor %}
+    <button type="submit" class="btn btn-quiet">Delete {{ inst.title }}</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
 {%- endmacro %}
 
 {% block content %}
@@ -154,6 +180,24 @@
   <h2 class="card-title">{{ scope.label }}</h2>
   {% if scope.help %}<p class="lead">{{ scope.help }}</p>{% endif %}
   {% set places = page.view.of(scope.key) %}
+  {% if scope.pick %}
+  <form method="get" action="{{ site.url }}#{{ scope.key }}" class="stack form-narrow">
+    <input type="hidden" name="scope" value="{{ scope.key }}">
+    <p class="label">{{ scope.label }}: pick one</p>
+    {% for f in scope.ident %}{{ field_input(f, "id_" ~ f.name, place.get("id_" ~ f.name, "") if place.get("scope") == scope.key else "", "pick-s" ~ sidx ~ "-" ~ f.name) }}{% endfor %}
+    <button type="submit" class="btn btn-quiet">Show its settings</button>
+  </form>
+  {% set others = places|rejectattr("picked")|list %}
+  {% if others %}
+  <p class="label">Already set on the switch</p>
+  <ul class="dim">
+    {% for inst in others %}<li><a href="{{ site.url }}?scope={{ scope.key }}{% for f in scope.ident %}&amp;id_{{ f.name }}={{ inst.ident.get(f.name, '')|urlencode }}{% endfor %}#{{ scope.key }}">{{ inst.title }}</a> — {{ inst.facts|length }} set</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <div class="protocol-places">
+  {% for inst in places if inst.picked %}{{ place_block(scope, inst, "s" ~ sidx ~ "-p") }}{% endfor %}
+  </div>
+  {% else %}
   {% if can_change and scope.settings and (scope.ident or not places) %}
   <details class="settings-group pick-place">
     <summary>Change {{ "any" if scope.ident else "the" }} {{ scope.label|lower if scope.label[1:2].islower() else scope.label }}{% if scope.ident %}{% if places %}, also one not listed below{% endif %}: pick it, then the setting{% endif %}</summary>
@@ -162,28 +206,12 @@
   {% endif %}
   <div class="protocol-places">
   {% for inst in places %}
-  <div class="protocol-place">
-    <h3>{{ inst.title }}</h3>
-    {% if inst.facts %}
-    <dl class="facts">{% for label, value in inst.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
-    {% endif %}
-    {% if can_change %}
-    {{ setting_forms(scope, inst, "s" ~ sidx ~ "-i" ~ loop.index) }}
-    {% if scope.delete is not none %}
-    <form method="post" action="{{ site.url }}/change" class="inline form-after">
-      <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <input type="hidden" name="scope" value="{{ scope.key }}">
-      <input type="hidden" name="action" value="delete">
-      {% for f in scope.ident %}<input type="hidden" name="id_{{ f.name }}" value="{{ inst.ident.get(f.name, '') }}">{% endfor %}
-      <button type="submit" class="btn btn-quiet">Delete {{ inst.title }}</button>
-    </form>
-    {% endif %}
-    {% endif %}
-  </div>
+  {{ place_block(scope, inst, "s" ~ sidx ~ "-i" ~ loop.index) }}
   {% else %}
   <p class="dim">None on the switch.</p>
   {% endfor %}
   </div>
+  {% endif %}
 
   {% if can_change %}
   {% if scope.create and (scope.ident or not places) %}

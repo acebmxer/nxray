@@ -32,6 +32,8 @@ import re
 from collections.abc import Callable
 
 from app.protocols import Field, Setting, check_value
+from app.protocols import choice_field as _pick
+from app.protocols import number_field as _num
 
 # ---- fields used by many settings ----------------------------------------------
 
@@ -39,22 +41,6 @@ SIZES = ("small", "medium", "large", "disabled")
 _MODULE = Field("module", "Module", "int", 1, 32, optional=True, hint="Empty: every module")
 _INTERFACE = Field("interface", "Interface", "ifname", hint="Its address is the one used")
 _USE_VRF = Field("vrf", "VRF", "usevrf", optional=True, hint="Where the interface is")
-
-
-def _num(
-    name: str,
-    label: str,
-    low: int | None,
-    high: int | None,
-    hint: str = "",
-    optional: bool = False,
-) -> Field:
-    """A whole number from ``low`` to ``high`` (None: no limit NXray knows of)."""
-    return Field(name, label, "int", low, high, hint=hint, optional=optional)
-
-
-def _pick(name: str, label: str, choices: tuple[str, ...], hint: str = "") -> Field:
-    return Field(name, label, "choice", choices=choices, hint=hint)
 
 
 def _flag(name: str, word: str) -> Field:

@@ -207,6 +207,10 @@ class ProtocolSite:
     # A page whose reads include some NXray's limited account is refused (AAA's RADIUS
     # groups): in the stored mode it reads with the stored admin login too.
     stored_read: bool = False
+    # A page of scopes with ``pick`` set: gets the loaded page and the place asked for (``scope``
+    # and ``id_<name>`` from the address or the form just posted) and returns the page with
+    # that place drawn with its forms.
+    pick: Callable[[Any, dict[str, str]], Any] | None = None
 
 
 def _routing_site(proto: Protocol) -> ProtocolSite:
@@ -245,15 +249,19 @@ def render_site_page(
     notice: str | None = None,
     form: dict[str, str] | None = None,
     output: str | None = None,
+    place: Mapping[str, str] | None = None,
 ) -> Response:
     """Read the switch fresh and show a page built from ``app/protocols.py``, with a
     message. ``form`` keeps what was typed into the form that was refused; ``output`` is
-    what the switch printed for the command just run."""
+    what the switch printed for the command just run; ``place`` is the place of a ``pick``
+    scope to draw with its forms."""
     connection, target, problem = stored_switch(request)
     status = page = None
     if target is not None:
         reader = reading_target(request, connection, target) if site.stored_read else target
         status, page = read_switch(reader, site.load, transport=request.app.state.nxapi_transport)
+        if page is not None and site.pick is not None and place:
+            page = site.pick(page, dict(place))
     can_change = (
         connection is not None
         and site.enabled(connection)
@@ -274,6 +282,7 @@ def render_site_page(
             "error": error,
             "notice": notice,
             "form": form or {},
+            "place": dict(place) if place else {},
             "csrf_token": csrf_token(request),
             "can_change": can_change,
             "feature_command": feature_command,
@@ -380,7 +389,9 @@ def site_change(
     kept = {k: v for k, v in form.items() if k not in ("csrf", "confirm")}
 
     def refuse(message: str) -> Response:
-        return render_site_page(request, username, proto, site, error=message, form=kept)
+        return render_site_page(
+            request, username, proto, site, error=message, form=kept, place=kept
+        )
 
     connection, target, problem = stored_switch(request)
     if connection is None:
@@ -441,7 +452,9 @@ def site_change(
         return refuse(refused)
     if not_kept:
         log.warning("%s on %s not kept: %s", change.describe, connection.host, not_kept)
-        return render_site_page(request, username, proto, site, error=not_kept, output=output)
+        return render_site_page(
+            request, username, proto, site, error=not_kept, output=output, place=kept
+        )
     if change.config:
         with open_db(request.app.state.settings.db_path) as conn:
             set_unsaved_changes(conn, selected_switch_id(request), True)
@@ -454,7 +467,7 @@ def site_change(
         + (f" {kept_note}" if kept_note else "")
         + (f" {NOT_SAVED}" if change.config else "")
     )
-    return render_site_page(request, username, proto, site, notice=done, output=output)
+    return render_site_page(request, username, proto, site, notice=done, output=output, place=kept)
 
 
 @router.post("/routing/protocols/{key}/change", response_class=HTMLResponse)

@@ -28,25 +28,11 @@ from collections.abc import Callable
 
 from app.config_tools import config_sections
 from app.protocols import Field, Instance, Scope, Setting, found_values
+from app.protocols import choice_field as _pick
+from app.protocols import number_field as _num
 from app.switch_admin import BANNER_DELIMITER
 
 # ---- fields ----------------------------------------------------------------------
-
-
-def _num(
-    name: str,
-    label: str,
-    low: int | None,
-    high: int | None,
-    hint: str = "",
-    optional: bool = False,
-) -> Field:
-    """A whole number from ``low`` to ``high`` (None: no limit NXray knows of)."""
-    return Field(name, label, "int", low, high, hint=hint, optional=optional)
-
-
-def _pick(name: str, label: str, choices: tuple[str, ...], hint: str = "") -> Field:
-    return Field(name, label, "choice", choices=choices, hint=hint)
 
 
 def _secret(name: str, label: str, hint: str = "", optional: bool = False) -> Field:

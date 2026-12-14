@@ -80,6 +80,7 @@ prose columns; those are a reviewer's job.
 | Read the licence features, whether the switch is registered with Cisco and its identity, or reserve licences | `app/licensing.py` (`load_licensing_page`, `build_licensing_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_licensing` |
 | Read which of gRPC, NETCONF, RESTCONF, NX-SDK, Container Tracker and OpenFlow are on and what the switch says of them, or change gRPC's port, calls at once and certificate, NETCONF's sessions and idle time and an NX-SDK service | `app/programmability.py` (`load_programmability_page`, `build_programmability_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_programmability` |
 | Read or change the switch-wide settings (logging source, TCP, DNS, HTTP, XML server, ACL log level, power redundancy mode, fans, and every other switch-wide command the switch lists that no other page sends: LLDP and CDP timers, port-channel hashing, host names, boot lines, hardware profiles, queues and checks, ARP, IPv6 neighbour discovery, multicast, MAC address table, community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates, event-history sizes, the management access and sign-in security lines: SSH, Telnet, NX-API, password rules, sign-in logs, AAA and RADIUS lines, terminal lines, role policies, fabric database servers, and the monitoring lines: logging levels and options, NTP peers, keys and access groups, SNMP users, traps and sources, sFlow limits, diagnostics, ICAM, the configuration archive, the lines of a VRF, port profiles, the packet-drop profile) | `app/system_settings.py` with `app/system_settings_more.py`, `app/system_settings_access.py` and `app/system_settings_monitor.py` (`load_system_settings_page`, `build_system_settings_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_system_settings` |
+| Read or change the interface lines no other page sends (link and media, power saving, logging and LLDP, switchport, VLAN mapping, layer 2 tunnelling, spanning tree per bridge domain, IPv6 first-hop security, multicast VLAN registration, LACP and port-channel, IPv4, IGMP, IPv6, MLD and neighbour discovery) for Ethernet ports, port-channels, sub-interfaces, mgmt0 and port profiles | `app/interface_settings.py` with `app/interface_settings_link.py`, `app/interface_settings_layer2.py` and `app/interface_settings_ip.py` (`load_interface_settings_page`, `build_interface_settings_change`), on the same parts as the protocol pages (`app/protocols.py`, scopes with `pick` set); command from `NxapiClient.configure_interface_settings` |
 | Read the TWAMP server (its state, port and idle time, the responder line) or change it | `app/twamp.py` (`load_twamp_page`, `build_twamp_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_twamp` |
 | Read RMON (events, alarms, high-capacity alarms) or make and delete them | `app/rmon.py` (`load_rmon_page`, `build_rmon_change`), on the same parts as the protocol pages; command from `NxapiClient.configure_rmon` |
 | Read flow analytics (the exporters, records, monitors, profiles, filters and events, the system settings) or change them | `app/analytics.py` (`load_analytics_page`, `build_analytics_change`), on the same parts as the protocol pages; command from `NxapiClient.configure_analytics` |
@@ -871,6 +872,10 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `system_settings_page` | `(request, username) -> Response` | `GET /system-settings`: read live; every role looks, operators and admins change | router | v0.3.0 |
 | `system_settings_change` | `(request, username, form) -> Response` | `POST /system-settings/change`: one change, after a confirm page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
 | `system_settings_needs` | `(connection, scope, setting) -> str` | Why a boot line cannot be sent: it needs the stored admin login, as the broad role refuses every boot line ("" when it may) | the page's `ProtocolSite` | v0.4.4 |
+| `render_interface_settings_page` | `(request, username, *, error=None, notice=None, form=None, place=None) -> Response` | Reads the switch fresh and shows the Interface settings page, with a message; `place` is the port, port-channel, sub-interface or port profile whose forms to draw | `interface_settings_page`, `switch_save` | v0.4.4 |
+| `interface_settings_page` | `(request, username) -> Response` | `GET /interface-settings`: read live; every role looks, operators and admins change; `?scope=<key>&id_<name>=<value>` draws one place's forms | router | v0.4.4 |
+| `interface_settings_change` | `(request, username, form) -> Response` | `POST /interface-settings/change`: one change, after a confirm page; needs the broad role or a stored admin login | router | v0.4.4 |
+| `interface_settings_needs` | `(connection, scope, setting) -> str` | Why a line cannot be sent: mgmt0 and sub-interfaces are not in the broad role's port list, so they need the stored admin login ("" when it may) | the page's `ProtocolSite` | v0.4.4 |
 | `render_twamp_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the TWAMP server page, with a message | `twamp_page`, `switch_save` | v0.3.0 |
 | `twamp_page` | `(request, username) -> Response` | `GET /twamp`: read live; every role looks, operators and admins change | router | v0.3.0 |
 | `twamp_change` | `(request, username, form) -> Response` | `POST /twamp/change`: one change, after a confirm page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
@@ -1454,6 +1459,8 @@ would take them out silently.
 | `interface_field` | `() -> Field` | The interface identity field of interface scopes | `protocols_*` | v0.1.0 |
 | `channel_field` | `() -> Field` | The port-channel identity field of the vPC page's port-channel scope (field kind `channel`: a port-channel number, written `port-channel20` or `po20`) | `vpc` | v0.2.1 |
 | `port_field` | `() -> Field` | The port identity field of spanning-tree port scopes: a switched front port or port-channel (field kind `port`) | `spanning_tree` | v0.1.0 |
+| `number_field` | `(name, label, low, high, hint="", optional=False) -> Field` | A whole number from `low` to `high` (None: no limit NXray knows of) | `system_settings_more`, `system_settings_access`, `system_settings_monitor`, `interface_settings_*` | v0.4.4 |
+| `choice_field` | `(name, label, choices, hint="", optional=False) -> Field` | One of `choices`, sent as written | `system_settings_more`, `system_settings_access`, `system_settings_monitor`, `interface_settings_*` | v0.4.4 |
 | `source_field` | `(name="source", label="Source interface") -> Field` | A field for an interface whose address a protocol uses, loopbacks included (BGP update source, PIM register source, MSDP connect source) | `protocols_bgp`, `protocols_multicast` | v0.1.0 |
 
 ## `app/routing_protocols.py` — the Routing protocols pages and the route table
@@ -1952,6 +1959,26 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `monitor_instances` | `(config) -> tuple[Instance, ...]` | The archive, each VRF and its IPv4 and IPv6 address family, each port profile and the packet-drop profile the configuration has lines for, with the settings they have (a place with nothing set is not listed) | `parse_system_settings` | v0.4.4 |
+
+## `app/interface_settings.py` — the interface settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `interface_places` | `(config) -> tuple[Instance, ...]` | The ports, port-channels, sub-interfaces, mgmt0 and port profiles of `show running-config` text that have a line of this page set, with the settings they have (one with nothing set is not listed) | `parse_interface_settings`, `pick_interface_place` | v0.4.4 |
+| `parse_interface_settings` | `(config) -> ProtocolView` | The page from the configuration text (None: not read, with a note): the places that have a setting and the table of every line set | `INTERFACE_SETTINGS.parse`, `load_interface_settings_page` | v0.4.4 |
+| `load_interface_settings_page` | `(client) -> InterfaceSettingsPage` | `show interface brief` for the ports, then `show running-config` as text | `routes/interface_settings` | v0.4.4 |
+| `pick_interface_place` | `(page, place) -> InterfaceSettingsPage` | The page with the place named in `place` (`scope` and `id_<name>`) drawn with its forms and what it has set; a place the switch does not have is said on the page | the page's `ProtocolSite` | v0.4.4 |
+| `check_interface_settings_place` | `(page, ident) -> None` | Refuses a port, port-channel or parent port the switch does not have | the page's `ProtocolSite`, `pick_interface_place` | v0.4.4 |
+| `build_interface_settings_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page | `NxapiClient.configure_interface_settings`, `routes/interface_settings` | v0.4.4 |
+
+## `app/interface_settings_kit.py` — what the interface settings modules share
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `row` | `(kinds, key, label, line, *fields, no=None, group, help="", warning="", check=None, settable=True, removable=True) -> Row` | One setting paired with the kinds of interface it belongs on (`E` port, `P` port-channel, `S` sub-interface, `M` mgmt0, `R` port profile) | `interface_settings_link`, `interface_settings_layer2`, `interface_settings_ip` | v0.4.4 |
+| `flag` | `(name, word, label="") -> Field` | A tick box whose word is part of the line | `interface_settings_*` | v0.4.4 |
+| `at_least_one` | `(*names, label) -> Callable` | A check that one of several optional fields is filled in | `interface_settings_*` | v0.4.4 |
+| `lifetime` | `(value, label) -> None` | Refuses a lifetime that is neither a number of seconds nor `infinite` | `interface_settings_ip` | v0.4.4 |
 
 ## `app/twamp.py` — the TWAMP server
 

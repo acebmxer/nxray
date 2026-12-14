@@ -2243,6 +2243,28 @@ class NxapiClient:
         change = build_system_settings_change(scope, setting, action, ident, values)
         self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
 
+    def configure_interface_settings(
+        self,
+        scope: str,
+        setting: str,
+        action: str,
+        ident: dict[str, str],
+        values: dict[str, str],
+    ) -> None:
+        """One change on the Interface settings page: a line of an Ethernet port, a
+        port-channel, a sub-interface, mgmt0 or a port profile, set or removed, or a
+        sub-interface made or deleted.
+
+        The lines are built from the page's description and the checked values
+        (``interface_settings.build_interface_settings_change``), as for the Switch-wide
+        settings page.
+        """
+        # Imported here: the page's description uses this module's checks.
+        from app.interface_settings import build_interface_settings_change
+
+        change = build_interface_settings_change(scope, setting, action, ident, values)
+        self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
+
     def configure_rmon(
         self,
         scope: str,

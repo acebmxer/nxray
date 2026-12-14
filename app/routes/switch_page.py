@@ -47,6 +47,7 @@ from app.routes.evb import render_evb_page
 from app.routes.features import render_features_page
 from app.routes.flexlink import render_flexlink_page
 from app.routes.igmp_snooping import render_snooping_page
+from app.routes.interface_settings import render_interface_settings_page
 from app.routes.ip_sla import render_ip_sla_page
 from app.routes.itd import render_itd_page
 from app.routes.licensing import render_licensing_page
@@ -1132,6 +1133,8 @@ def switch_save(
             return render_licensing_page(request, username, error=error, notice=notice)
         if back == "system-settings":
             return render_system_settings_page(request, username, error=error, notice=notice)
+        if back == "interface-settings":
+            return render_interface_settings_page(request, username, error=error, notice=notice)
         if back == "twamp":
             return render_twamp_page(request, username, error=error, notice=notice)
         if back == "rmon":

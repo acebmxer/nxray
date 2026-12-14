@@ -11,6 +11,41 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Interface settings page: every interface line the switch lists that no other page sends
+  (#164).** New page **Interface settings** (Configure), for Ethernet ports, port-channels,
+  sub-interfaces, mgmt0 and port profiles. The page has well over a hundred settings, so it draws
+  the forms of one place at a time: pick a port, port-channel, sub-interface or port profile,
+  then open a group. The places that already have a setting of the page are listed, and a table
+  shows every line set. Groups: **Link and media** (beacon, buffer boost, receiver tuning delay,
+  error-disable on an ACL exception, ingress MTU, link debounce, active jitter management,
+  adaptive tuning, link loopback, MAC-up and bring-up timers, transmit reset skip, MDIX, media
+  type, auto-negotiation, energy-efficient Ethernet, speed negotiation limits, speed group,
+  time-stamp source IDs, send-only links, MAC classification, time tags, port type, medium,
+  inherited bandwidth, CoS of untagged traffic, the sub-interface VLAN, ARP storm control,
+  `shutdown force` and `shutdown lan`, site of origin), **Logging and SNMP**, **LLDP** (DCBX
+  version, management addresses, the VLAN TLV), **Profiles and chassis**, **Switchport**
+  (autostate exclusion, blocking unknown traffic, EtherType, host and isolated ports, MAC
+  learning off, monitor ingress, phone priority, multi-tag trunks, virtual Ethernet bridge,
+  voice VLAN), **VLAN mapping**, **Layer 2 protocol tunnelling** (protocols, double tags, drop
+  and shutdown thresholds), **Spanning tree** (cost and priority per bridge domain, line-card
+  upgrade mode), **IPv6 first-hop security** (DHCPv6 guard, RA guard, snooping), **Multicast VLAN
+  registration**, **Tap aggregation and MPLS**, **Port-channel and LACP** (graceful convergence,
+  most links, delay, suspend, vPC convergence, BFD for the port-channel, hash distribution, load
+  defer), **IPv4** (gratuitous ARP, ARP timeout, directed broadcast, forwarding, per-packet
+  load sharing, proxy ARP, redirects and unreachables, unnumbered, reverse path check),
+  **IGMP**, **IPv6**, **MLD** and **IPv6 neighbor discovery** (duplicate address detection,
+  flags, prefixes, router advertisements with DNS servers and search lists, timers, routes and
+  router preference). A port profile takes the same lines (with its own `max-ports` and `state
+  enabled`); a sub-interface can be made and deleted from the page. A line goes through the
+  usual confirm page, and one the switch refuses is shown with the switch's reason. mgmt0 and
+  sub-interfaces are not in the broad role's port list, so changes to them need the stored admin
+  login. Left out: the 10 commands the switch lists for VLAN, NVE and loopback interfaces only
+  (`autostate`, `carrier-delay`, `ip drop-glean`, `ip arp delete-adj-on-mac-delete`, `ip arp
+  refresh-adj-on-mac-delete`, `ip arp unnum-svi-dup-ip-detection`, `ipv6 forward`, `ipv6 nd
+  delete-adj-on-mac-delete`, `ipv6 nd local-proxy`, `qos-mode pipe`; #165), and the 8 `delay`
+  and `threshold` lines of tracked objects, which the Tracked objects page has. None of the lines
+  was tried on a switch: they are built from the switch's own command list.
+
 - **Monitoring commands on the Switch-wide settings page and the Call Home, EEM, Tracked
   objects, Monitor sessions and Flow analytics pages (#163).** New groups on the Switch-wide
   settings page: **Logging** (the level of each of the 121 facilities the switch lists, link and

@@ -51,6 +51,7 @@ from app.routes import (
     health,
     history,
     igmp_snooping,
+    interface_settings,
     ip_sla,
     itd,
     licensing,
@@ -307,6 +308,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(nat.router)
     app.include_router(track.router)
     app.include_router(igmp_snooping.router)
+    app.include_router(interface_settings.router)
     app.include_router(nbm.router)
     app.include_router(trm.router)
     app.include_router(flexlink.router)

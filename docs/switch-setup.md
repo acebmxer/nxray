@@ -1468,6 +1468,30 @@ and `stop-threshold` and the `param-inst` mode's `verify profile`. `show current
 pending` are show commands with nothing to set. Built from `show cli list recurse`; none of
 these lines was tried on a switch.
 
+**Interface settings.** This page needs no rule of its own, so it works with the broad role
+and with a stored admin login, and is off with the limited role. It reads `show interface
+brief` and `show running-config` as text. Its settings are many, so it draws the forms of one
+place at a time: pick an Ethernet port, a port-channel, a sub-interface or a port profile (`GET
+/interface-settings?scope=ethernet&id_port=Ethernet1/3`), then open a group. It types, inside
+`interface <name>` or `port-profile [type <t>] <name>`, the lines of the switch's own list for
+those modes (`show cli list recurse`, read on cisco-25gb): `link debounce|loopback|mac-up
+timer|max-bringup timer|dfe adaptive-tuning|active-jitter-management|transmit reset-skip`,
+`speed auto ...`, `speed-group`, `media-type`, `mdix auto`, `negotiate auto`, `power
+efficient-ethernet ...`, `timestamp ...`, `lldp dcbx version|tlv-set ...`, `logging event
+port ...`, `snmp trap link-status`, `switchport block|dot1q ethertype|host|isolated|mac-learn
+disable|monitor ingress|priority extend|trunk allow-multi-tag|virtual-ethernet-bridge|vlan
+mapping|voice vlan|autostate exclude`, `l2protocol tunnel ...`, `spanning-tree bridge-domain
+...`, `ipv6 dhcp guard|snooping|nd raguard ...`, `mvr-type|mvr-vlan|mvr-group`, `mode
+tap-aggregation`, `lacp ...`, `port-channel bfd|port ...`, `ip arp|proxy-arp|local-proxy-arp|
+directed-broadcast|forward|igmp|load-sharing|redirects|unreachables|unnumbered|verify unicast
+...`, `ipv6 mld ...` and `ipv6 nd ...`, each with its `no` form. A line the interface cannot
+take is refused by the switch and its reason is shown. mgmt0 and sub-interfaces are not in the
+broad role's port list (`permit interface` names Ethernet ports, port-channels, VLAN
+interfaces, `nve1` and loopbacks), so their changes go only with the stored admin login, and
+the page says so before sending. Left out: the lines the switch lists for VLAN, NVE and
+loopback interfaces only, and `delay` and `threshold`, which belong to tracked objects. None of
+these lines was tried on a switch.
+
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
 and are off with the limited role. TWAMP reads `show feature`, `show ip sla twamp session`,

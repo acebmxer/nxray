@@ -1,0 +1,404 @@
+"""Interface settings: every interface line the switch lists that no other NXray page sends, for
+Ethernet ports, port-channels, sub-interfaces, mgmt0 and port profiles (#164).
+
+The lines are in ``app/interface_settings_link.py`` (link, media, power saving, logging, LLDP),
+``app/interface_settings_layer2.py`` (switchport, VLAN mapping, layer 2 tunnelling, spanning tree,
+first-hop security, multicast VLAN registration, port-channel and LACP) and
+``app/interface_settings_ip.py`` (IPv4, IGMP, IPv6, MLD, neighbor discovery). Each is described
+once, as data, in the parts the Switch-wide settings page is built from (``app/protocols.py``).
+
+The page reads ``show running-config`` (text) for the lines set and ``show interface brief`` for
+the ports. It has well over a hundred settings, so a scope is drawn for one place at a time: the
+page offers a form to pick the port, port-channel, sub-interface or port profile, lists the places
+that already have a setting of this page, and shows the forms of the picked one only
+(``Scope.pick``). A change goes through ``POST /interface-settings/change`` with a confirm page
+first; ``NxapiClient.configure_interface_settings`` sends it.
+
+Which interface takes a line comes from the switch's own ``show cli list recurse`` (cisco-25gb,
+N9K-C92160YC-X, NX-OS 9.3(16), read 2026-12-13). None of the lines was typed on a switch: it is
+in production.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+from dataclasses import dataclass
+
+from app.config_tools import config_sections
+from app.interface_settings_ip import ROWS as IP_ROWS
+from app.interface_settings_kit import (
+    CHANNEL,
+    ETHERNET,
+    MGMT,
+    PROFILE,
+    SUB,
+    Row,
+)
+from app.interface_settings_layer2 import ROWS as LAYER2_ROWS
+from app.interface_settings_link import ROWS as LINK_ROWS
+from app.nxapi import NxapiClient, NxapiCommandError
+from app.protocols import (
+    Field,
+    FoundLine,
+    Instance,
+    Protocol,
+    ProtocolChange,
+    ProtocolView,
+    Scope,
+    Setting,
+    Table,
+    build_change,
+    check_value,
+    find_setting_lines,
+    found_values,
+    table_rows,
+)
+from app.protocols import number_field as num
+from app.switch import text
+from app.system_settings_monitor import PORT_PROFILE_SETTINGS
+from app.track import track_interfaces
+
+CONFIG_COMMAND = "show running-config"
+PAGE_COMMANDS = ("show interface brief",)
+
+ROWS: tuple[Row, ...] = (*LINK_ROWS, *LAYER2_ROWS, *IP_ROWS)
+
+_ETHERNET_NAME = re.compile(r"Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?")
+_CHANNEL_NAME = re.compile(r"port-channel[0-9]+")
+_SUB_NAME = re.compile(r"((?:Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?)|(?:port-channel[0-9]+))\.([0-9]+)")
+
+
+def _settings(kind: str) -> tuple[Setting, ...]:
+    """The settings of ``ROWS`` that belong on one kind of interface, in the order of the rows."""
+    return tuple(setting for kinds, setting in ROWS if kind in kinds)
+
+
+_ETHERNET_SCOPE = Scope(
+    key="ethernet",
+    label="Ethernet port",
+    ident=(
+        Field(
+            "port",
+            "Port",
+            "ethport",
+            hint="A front port such as Ethernet1/3",
+            placeholder="Ethernet1/3",
+        ),
+    ),
+    enter=("interface {port}",),
+    settings=_settings(ETHERNET),
+    pick=True,
+    help="Pick a port to see and change its lines. A line the port cannot take (a routing line "
+    "on a switched port, for one) is refused by the switch, and its reason is shown.",
+)
+
+_CHANNEL_SCOPE = Scope(
+    key="channel",
+    label="Port-channel",
+    ident=(
+        Field(
+            "channel",
+            "Port-channel",
+            "channel",
+            hint="A port-channel made on the Port-channels page",
+            placeholder="port-channel20",
+        ),
+    ),
+    enter=("interface {channel}",),
+    settings=_settings(CHANNEL),
+    pick=True,
+    help="Pick a port-channel to see and change its lines.",
+)
+
+_SUB_SCOPE = Scope(
+    key="subinterface",
+    label="Sub-interface",
+    ident=(
+        Field(
+            "parent",
+            "Parent",
+            "port",
+            hint="A routed front port or port-channel",
+            placeholder="Ethernet1/3",
+        ),
+        num("number", "Sub-interface number", 1, 4094),
+    ),
+    enter=("interface {parent}.{number}",),
+    settings=_settings(SUB),
+    create=True,
+    create_label="Make a sub-interface",
+    delete=("no interface {parent}.{number}",),
+    delete_warning="The sub-interface and its address and settings are removed.",
+    pick=True,
+    help="A sub-interface carries one VLAN of a routed port or port-channel. Make it first, "
+    "then pick it.",
+)
+
+_MGMT_SCOPE = Scope(
+    key="mgmt",
+    label="Management interface (mgmt0)",
+    ident=(),
+    enter=("interface mgmt0",),
+    settings=_settings(MGMT),
+)
+
+_PROFILE_SCOPE = Scope(
+    key="profile",
+    label="Port profile",
+    ident=(
+        Field("name", "Name", "name"),
+        Field(
+            "kind",
+            "Type",
+            "choice",
+            choices=("ethernet", "port-channel", "interface-vlan"),
+            optional=True,
+            hint="Empty for a profile made without a type",
+        ),
+    ),
+    enter=("port-profile[ type {kind}] {name}",),
+    settings=(*PORT_PROFILE_SETTINGS, *_settings(PROFILE)),
+    create=True,
+    create_label="Make a port profile",
+    pick=True,
+    help="A set of interface lines applied to many ports at once. Make a profile, pick it, "
+    "and set the lines it should carry; the lines reach the ports that inherit it. The switch "
+    "refuses a line the profile's type cannot take.",
+)
+
+SCOPES = (_ETHERNET_SCOPE, _CHANNEL_SCOPE, _SUB_SCOPE, _MGMT_SCOPE, _PROFILE_SCOPE)
+_SCOPE_BY_KEY = {scope.key: scope for scope in SCOPES}
+
+INTERFACE_SETTINGS = Protocol(
+    key="interface-settings",
+    name="Interface settings",
+    summary="The interface lines the other port pages do not have: link and media, switchport, "
+    "VLAN mapping, layer 2 tunnelling, LACP, IPv4, IPv6, IGMP and MLD, for ports, "
+    "port-channels, sub-interfaces, mgmt0 and port profiles",
+    features=(),
+    commands=(),
+    parse=lambda bodies: parse_interface_settings(None),
+    scopes=SCOPES,
+    about=(
+        "Pick a port, port-channel, sub-interface or port profile, then open a group to see "
+        "its settings. Each shows its current value when the interface has it set; a setting "
+        "at its default is not stored in the configuration. A line the interface cannot take "
+        "is refused by the switch, and the switch's reason is shown."
+    ),
+)
+
+
+@dataclass(frozen=True)
+class InterfaceSettingsPage:
+    """Everything the Interface settings page shows."""
+
+    protocol: Protocol
+    view: ProtocolView
+    interfaces: tuple[str, ...] = ()  # mgmt0, ports, port-channels, VLAN interfaces, loopbacks
+    ports: tuple[str, ...] = ()  # the front ports and port-channels
+    ethernets: tuple[str, ...] = ()  # the front ports
+    channels: tuple[str, ...] = ()  # the port-channels
+    vrfs: tuple[str, ...] = ()
+    config: str | None = None  # ``show running-config``; None when the account may not read it
+    problem: str = ""
+    missing: tuple[str, ...] = ()
+
+
+# ---- reading the places back ---------------------------------------------------------------
+
+
+def _place(header: str) -> tuple[Scope, dict[str, str]] | None:
+    """The scope and identity of a ``interface ...`` or ``port-profile ...`` line, or None."""
+    words = header.split()
+    if words[:1] == ["port-profile"] and len(words) >= 2:
+        kind = words[2] if words[1] == "type" and len(words) > 3 else ""
+        return _PROFILE_SCOPE, {"name": words[-1], **({"kind": kind} if kind else {})}
+    if words[:1] != ["interface"] or len(words) != 2:
+        return None
+    name = words[1]
+    if _ETHERNET_NAME.fullmatch(name):
+        return _ETHERNET_SCOPE, {"port": name}
+    if _CHANNEL_NAME.fullmatch(name):
+        return _CHANNEL_SCOPE, {"channel": name}
+    if match := _SUB_NAME.fullmatch(name):
+        return _SUB_SCOPE, {"parent": match.group(1), "number": match.group(2)}
+    if name == "mgmt0":
+        return _MGMT_SCOPE, {}
+    return None
+
+
+def _title(scope: Scope, ident: dict[str, str]) -> str:
+    if scope is _MGMT_SCOPE:
+        return "mgmt0"
+    if scope is _SUB_SCOPE:
+        return f"{ident['parent']}.{ident['number']}"
+    if scope is _PROFILE_SCOPE:
+        return f"Port profile {ident['name']}"
+    return ident.get("port") or ident.get("channel", "")
+
+
+def _instance(scope: Scope, ident: dict[str, str], kids: list[str], picked: bool) -> Instance:
+    found = [f for f in find_setting_lines(scope.settings, "\n".join(kids))]
+    facts = tuple((f.setting.label, f.line) for f in found)
+    return Instance(
+        scope.key,
+        ident,
+        _title(scope, ident),
+        facts,
+        found_values(scope.settings, kids),
+        picked,
+    )
+
+
+def interface_places(config: str | None) -> tuple[Instance, ...]:
+    """The interfaces and port profiles of ``config`` (``show running-config`` text; None: not
+    read) that have a line of this page set, with the settings they have."""
+    places: list[Instance] = []
+    for header, kids in config_sections(config or ""):
+        place = _place(header)
+        if place is None:
+            continue
+        scope, ident = place
+        instance = _instance(scope, ident, kids, picked=False)
+        if instance.facts:
+            places.append(instance)
+    return tuple(places)
+
+
+def _set_lines(config: str) -> tuple[tuple[str, str, str], ...]:
+    """(interface, setting, line) for every line of this page in the configuration."""
+    rows: list[tuple[str, str, str]] = []
+    for header, kids in config_sections(config):
+        place = _place(header)
+        if place is None:
+            continue
+        scope, ident = place
+        found: list[FoundLine] = find_setting_lines(scope.settings, "\n".join(kids))
+        rows += [(_title(scope, ident), f.setting.label, f.line) for f in found]
+    return tuple(rows)
+
+
+def parse_interface_settings(config: str | None) -> ProtocolView:
+    """The page from the text of ``show running-config`` (None: not read, as when the account
+    may not)."""
+    notes: tuple[str, ...] = ()
+    tables: tuple[Table, ...] = ()
+    if config is None:
+        notes = (
+            "The switch did not show its configuration to NXray's account: the values set "
+            "are not shown.",
+        )
+    else:
+        tables = (
+            Table(
+                "Set on the switch",
+                ("Interface", "Setting", "Line"),
+                _set_lines(config),
+                empty="None of this page's settings is set on any interface: each is at the "
+                "switch's default.",
+                note="Every interface line of the configuration that a setting on this page "
+                "makes. A line starting with no is a setting that is on by default and was "
+                "turned off.",
+                wrap_column=2,
+            ),
+        )
+    return ProtocolView(interface_places(config), tables, notes)
+
+
+def _names(brief: dict[str, object] | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The front ports and the port-channels in ``show interface brief``."""
+    ethernets: list[str] = []
+    channels: list[str] = []
+    for row in table_rows(brief or {}, "TABLE_interface", "ROW_interface"):
+        name = text(row.get("interface"))
+        if _ETHERNET_NAME.fullmatch(name):
+            ethernets.append(name)
+        elif _CHANNEL_NAME.fullmatch(name):
+            channels.append(name)
+    return tuple(dict.fromkeys(ethernets)), tuple(dict.fromkeys(channels))
+
+
+def load_interface_settings_page(client: NxapiClient) -> InterfaceSettingsPage:
+    """One request for the ports, then ``show running-config`` as text."""
+    (brief,) = client.show(*PAGE_COMMANDS)
+    try:
+        config: str | None = client.show_text(CONFIG_COMMAND)
+    except NxapiCommandError:
+        config = None
+    ethernets, channels = _names(brief)
+    return InterfaceSettingsPage(
+        INTERFACE_SETTINGS,
+        parse_interface_settings(config),
+        interfaces=tuple(dict.fromkeys(("mgmt0", *track_interfaces(brief)))),
+        ports=(*ethernets, *channels),
+        ethernets=ethernets,
+        channels=channels,
+        config=config,
+    )
+
+
+# ---- the picked place -----------------------------------------------------------------------
+
+
+def pick_interface_place(
+    page: InterfaceSettingsPage, place: dict[str, str]
+) -> InterfaceSettingsPage:
+    """``page`` with the place named in ``place`` (``scope`` and ``id_<name>``, from the page's
+    own address or a form that was refused) drawn with its forms: its lines from the
+    configuration, or none when it has nothing set. A place the switch does not have, or a
+    value that is no good, is said on the page instead."""
+    scope = _SCOPE_BY_KEY.get(place.get("scope", ""))
+    if scope is None or not scope.pick:
+        return page
+    given = {f.name: place.get(f"id_{f.name}", "") for f in scope.ident}
+    if not any(value.strip() for value in given.values()):
+        return page
+    try:
+        ident = {f.name: check_value(f, given[f.name]) for f in scope.ident}
+        check_interface_settings_place(page, ident)
+    except ValueError as exc:
+        return dataclasses.replace(page, problem=f"{scope.label}: {exc}.")
+    ident = {name: value for name, value in ident.items() if value}
+    kids: list[str] = []
+    for header, lines in config_sections(page.config or ""):
+        found = _place(header)
+        if found is not None and found[0] is scope and _same_place(scope, found[1], ident):
+            ident, kids = found[1], lines
+            break
+    picked = _instance(scope, ident, kids, picked=True)
+    others = tuple(
+        i for i in page.view.instances if not (i.scope == scope.key and i.ident == ident)
+    )
+    view = dataclasses.replace(page.view, instances=(*others, picked))
+    return dataclasses.replace(page, view=view)
+
+
+def _same_place(scope: Scope, found: dict[str, str], ident: dict[str, str]) -> bool:
+    """A port profile is found by its name (the type is not needed to name it again)."""
+    if scope is _PROFILE_SCOPE:
+        return found["name"] == ident["name"]
+    return found == ident
+
+
+# ---- building a change ----------------------------------------------------------------------
+
+
+def check_interface_settings_place(page: InterfaceSettingsPage, ident: dict[str, str]) -> None:
+    """Refuse a port or port-channel the switch does not have."""
+    port = ident.get("port", "").strip()
+    if port and port not in page.ethernets:
+        raise ValueError(f"the switch has no port {port}")
+    channel = ident.get("channel", "").strip()
+    if channel and channel not in page.channels:
+        raise ValueError(f"the switch has no {channel}; make it on the Port-channels page first")
+    parent = ident.get("parent", "").strip()
+    if parent and parent not in page.ports:
+        raise ValueError(f"the switch has no {parent}")
+
+
+def build_interface_settings_change(
+    scope: str, setting: str, action: str, ident: dict[str, str], values: dict[str, str]
+) -> ProtocolChange:
+    """``build_change`` for the Interface settings page."""
+    return build_change(INTERFACE_SETTINGS, scope, setting, action, ident, values)
