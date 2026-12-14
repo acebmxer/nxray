@@ -45,6 +45,10 @@ APPLET=${NXRAY_APPLET:-NXRAY-START-BOOT}
 RUN_USER=${NXRAY_RUN_USER:-admin}
 ETC=${NXRAY_ETC:-/etc}
 START_WAIT=${NXRAY_START_WAIT:-150}
+# After a reload the interface gets its address some seconds after the start rule fires: how long
+# NXray waits for it before it starts anyway, and the kernel's list of the switch's own addresses.
+ADDRESS_WAIT=${NXRAY_ADDRESS_WAIT:-180}
+FIB_TRIE=${NXRAY_FIB_TRIE:-/proc/net/fib_trie}
 
 HOME_DIR=$BOOT/nxray-switch
 TOOL=$HOME_DIR/nxray-switch.sh
@@ -493,6 +497,29 @@ wait_for_ready() {
     return 1
 }
 
+# The switch answers on this IPv4 address (a "/32 host LOCAL" line under it in the kernel's list).
+address_is_up() {
+    awk -v a="$1" '$1 == "|--" { cur = $2 } $1 == "/32" && $2 == "host" && $3 == "LOCAL" && cur == a { found = 1 } END { exit !found }' "$FIB_TRIE" 2> /dev/null
+}
+
+# Wait until the address NXray listens on exists. Started by the rule after a reload, NXray comes
+# before the interface has its address; nginx then cannot listen and stays down. Waiting is bounded:
+# after that NXray starts anyway and says in the log what is missing.
+wait_for_address() {
+    [ -n "$1" ] || return 0
+    i=0
+    while ! address_is_up "$1"; do
+        if [ "$i" -ge "$ADDRESS_WAIT" ]; then
+            echo "nxray: $1 is still not an address of this switch after ${ADDRESS_WAIT}s; starting anyway" >&2
+            return 1
+        fi
+        [ "$i" -eq 0 ] && echo "nxray: waiting for $1 to be an address of this switch" >&2
+        sleep 1
+        i=$((i + 1))
+    done
+    return 0
+}
+
 unpack() {
     [ -x "$R/python/bin/python3" ] && return 0
     [ -f "$PKG" ] || { say "the package $PKG is missing"; return 1; }
@@ -538,6 +565,7 @@ run_foreground() {
     done < "$SETTINGS"
     export PYTHONPATH="$R/lib:$R" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
     PY=$R/python/bin/python3
+    wait_for_address "${NXRAY_LISTEN_ADDRESS:-}"
     mode=$($PY -m app.tls) || exit 1
     if [ "$mode" != https ]; then
         exec $PY -m uvicorn app.main:app --host "${NXRAY_LISTEN_ADDRESS:-0.0.0.0}" --port 8080 --no-proxy-headers
@@ -548,7 +576,8 @@ run_foreground() {
     $N/lib/ld-linux-x86-64.so.2 --library-path $N/lib $N/sbin/nginx -p /tmp/nginx/ -c /tmp/nginx/nginx.conf -g "daemon off;" &
     nginx_pid=$!
     trap 'kill -TERM $app_pid $nginx_pid 2>/dev/null; wait; exit 0' TERM INT
-    wait $app_pid $nginx_pid
+    # Both must stay up: when one stops, stop the other, so "running" is never half true.
+    while kill -0 $app_pid 2> /dev/null && kill -0 $nginx_pid 2> /dev/null; do sleep 1; done
     echo "nxray: the app or nginx stopped; stopping the other" >&2
     kill -TERM $app_pid $nginx_pid 2> /dev/null
     wait
@@ -574,6 +603,8 @@ do_status() {
     cfg_has "^event manager applet $APPLET\$" && rule=yes
     saved=no
     nxos "show startup-config | include \"event manager applet $APPLET\"" | grep -q "applet $APPLET" && saved=yes
+    page=no
+    [ "$running" = yes ] && web_ready && page=yes
     nxvrf=$(cfg_value '^nxapi use-vrf \(.*\)$')
     [ -z "$nxvrf" ] && nxvrf=management
     echo "tool: $TOOL_VERSION"
@@ -581,6 +612,7 @@ do_status() {
     echo "way: $(get way)"
     echo "version: $(get version)"
     echo "running: $running"
+    echo "page answers: $page"
     echo "start-after-reload rule: $rule"
     echo "rule saved: $saved"
     echo "interface: $(get interface)"
@@ -589,7 +621,7 @@ do_status() {
     echo "nxapi vrf: $nxvrf"
     echo "package: $([ -f "$PKG" ] && echo present || echo missing)"
     echo "data: $DATA"
-    [ "$running" = yes ] || return 1
+    [ "$running" = yes ] && [ "$page" = yes ] || return 1
     return 0
 }
 

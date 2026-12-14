@@ -187,6 +187,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **NXray on the switch: the page refused connections after a reload (#178).** The start rule
+  fired before the interface had its address, so nginx could not listen and stayed down while the
+  program kept running. NXray now waits (up to three minutes, then starts anyway and logs what is
+  missing) until its address is the switch's own, and stops the whole program when nginx or the
+  app stops. `nxray-switch.sh status` gained a `page answers` line, checks the page, and exits
+  with 1 when it does not answer. A switch that already has the old tool needs
+  `nxray-switch.sh` updated (the update replaces it).
+
 - **Switch-wide settings: the Interface lists were empty (#177).** The Logging, DNS and HTTP
   source interface forms offered no interface to pick, so none of the three could be set. The
   page now reads the switch's interfaces and VRFs and offers mgmt0, the ports, port-channels,

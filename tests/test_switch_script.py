@@ -18,6 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -209,6 +210,9 @@ class Switch:
             "NXRAY_RELEASE_BASE": "https://example.invalid/releases",
             "NXRAY_API_LATEST": "https://api.example.invalid/latest",
             "NXRAY_START_WAIT": "10",
+            # No waiting for the interface's address unless a test asks for it.
+            "NXRAY_ADDRESS_WAIT": "0",
+            "NXRAY_FIB_TRIE": str(self.fake / "fib_trie"),
             **(extra_env or {}),
         }
         return subprocess.run(
@@ -679,3 +683,83 @@ def test_signing_a_release_checks_the_key_against_the_tool(tmp_path: Path) -> No
 
     wrong = run(SCRIPT)  # the real tool trusts the real key, not the test key
     assert wrong.returncode == 1 and "does not match the public key" in wrong.stderr
+
+
+def fib_trie(*addresses: str) -> str:
+    """The kernel's list of addresses (``/proc/net/fib_trie``) with these as the switch's own."""
+    body = "Local:\n  +-- 0.0.0.0/0 3 0 5\n"
+    for address in addresses:
+        body += f"        |-- {address}\n           /32 host LOCAL\n"
+    return body
+
+
+def wait_until(condition, seconds: float = 8.0) -> bool:  # noqa: ANN001
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_nxray_waits_for_its_address_before_it_listens(production: Switch) -> None:
+    """After a reload the start rule fires before the interface has its address (#178)."""
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    (production.fake / "uvicorn-args").unlink()
+    (production.fake / "fib_trie").write_text(fib_trie("127.0.0.1"))
+    waiting = {"NXRAY_ADDRESS_WAIT": "60", "NXRAY_START_WAIT": "2"}
+    production.run("start", extra_env=waiting)
+    time.sleep(1)
+    assert not (production.fake / "uvicorn-args").exists(), (
+        "it started before the address was there"
+    )
+    assert "waiting for 10.0.250.1" in (production.home / "data" / "nxray.log").read_text()
+    (production.fake / "fib_trie").write_text(fib_trie("127.0.0.1", "10.0.250.1"))
+    assert wait_until(lambda: (production.fake / "uvicorn-args").exists()), "never started"
+    assert "--host 10.0.250.1 " in (production.fake / "uvicorn-args").read_text()
+    production.stop()
+
+
+def test_nxray_starts_anyway_when_its_address_never_comes(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    (production.fake / "fib_trie").write_text(fib_trie("127.0.0.1"))
+    result = production.run("start", extra_env={"NXRAY_ADDRESS_WAIT": "1"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "still not an address of this switch"
+        in (production.home / "data" / "nxray.log").read_text()
+    )
+    production.stop()
+
+
+def test_status_says_whether_the_page_answers(production: Switch) -> None:
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    status = production.run("status")
+    assert status.returncode == 0 and "page answers: yes" in status.stdout
+    (production.fake / "listening").unlink()  # the program is there, the page is not
+    status = production.run("status")
+    assert "running: yes" in status.stdout and "page answers: no" in status.stdout
+    assert status.returncode == 1
+    production.stop()
+
+
+def test_when_nginx_stops_the_app_stops_too(production: Switch) -> None:
+    """A half-running NXray (the app up, nginx down) was reported as running (#178)."""
+    package = make_package(production.root / "p.tgz", "1.2.3")
+    production.run("install", *ARGS, "--package", str(package), "--password-hash", "h", "--yes")
+    production.stop()
+    run = production.vol / "nxray"
+    python = run / "python" / "bin" / "python3"
+    python.write_text(python.read_text().replace("echo http", "echo https"))
+    nginx = run / "nginx" / "lib" / "ld-linux-x86-64.so.2"
+    nginx.parent.mkdir(parents=True)
+    nginx.write_text("#!/bin/sh\necho 'bind() failed' >&2\nexit 1\n")  # nginx that cannot listen
+    nginx.chmod(0o755)
+    production.run("start", extra_env={"NXRAY_START_WAIT": "1"})
+    assert wait_until(lambda: "running: no" in production.run("status").stdout), "the app stayed up"
+    production.stop()

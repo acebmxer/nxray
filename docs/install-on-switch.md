@@ -261,6 +261,11 @@ starts NXray, so it comes back after a reload once the configuration is saved.
 On the tested switch NXray started 8 seconds after `System ready` in the log
 after a real reload (with the same rule entered by hand).
 
+After a reload the interface can get its address some seconds after `System
+ready`. NXray waits (up to three minutes) until the address it answers on exists
+before it starts, and `status` has a line `page answers`, which says whether the
+web page itself answers, not only whether the program is running.
+
 ## The NXray on the switch page
 
 **Switch > NXray on the switch** (an NXray admin, with the stored admin login
@@ -386,7 +391,9 @@ install tool yet, and has not been tried on a switch.
 - **NXray cannot reach the switch.** `show nxapi` must say `nxapi enabled`, and
   `show running-config | include nxapi` must show `nxapi use-vrf default`.
 - **It does not start after a reload.** Run `show logging | include System
-  ready` and `show running-config eem`; the rule must be there and saved.
+  ready` and `show running-config eem`; the rule must be there and saved. If it
+  started but the page refuses connections, `status` says `page answers: no`;
+  the end of the log (below) tells why, and `restart` starts it again.
 - **The log.** `run bash tail -20 /bootflash/nxray-switch/data/nxray.log`.
 - **Go back.** The copy of the configuration from before the install is in
   `bootflash:nxray-switch/backups`; `undo` is the safer way back.
