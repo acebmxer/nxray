@@ -1500,6 +1500,33 @@ unnum-svi-dup-ip-detection`, `ipv6 forward`, `ipv6 nd delete-adj-on-mac-delete|l
 `qos-mode pipe`. Left out: `delay` and `threshold`, which belong to tracked objects. None of
 these lines was tried on a switch.
 
+**Lines for hardware this switch does not have (#171).** These sit on the two pages above and
+need no rule of their own (the broad role refuses only `username`, `role`, `aaa`, `tacacs-server`,
+`radius-server` and `boot`). **Switch-wide settings** has places for `vdc <name>` (`limit-resource
+vlan|vrf|port-channel|monitor-session*|u4route-mem|u6route-mem|m4route-mem|m6route-mem|module-type`,
+`allocate interface|shared interface|fcoe-vlan-range`, `ha-policy`, `boot-order`, `allow
+feature-set`), `vdc resource template <name>` (the same limits), `fex <number>` (`hardware
+N2232P|N2232TM-E|UCS2208XP|UCS2204XP slow-port-error-disable-time`), `line com1` (`databits`,
+`parity`, `stopbits 1|2`, `flowcontrol hardware`), `personality` (`track running-state|
+startup-state|data`, `binary-location`), `vp-group <n>` (`vp add|remove|move interface`, `vlan
+add|remove`), `segment-routing` > `srv6` > `locators` > `locator <name>` and `encapsulation` >
+`source-address`, `virtual-service global` (`signing level`) and `spanning-tree
+pseudo-information` (`vlan|bridge-domain|mst ... designated|root priority`), and single lines:
+`downlink delay`, `fabricpath multicast aggregate-routes`, `hardware fabricpath mac-learning
+module`, `ecp max-retries|mode lan|retransmission-timer-exponent`, `chassis management-instance`,
+`fabric database override-profile|override-vrf-profile` and `vdc combined-hostname`.
+**Interface settings** has a place **Other interface type** (`interface vethernet1`, `vfc1`,
+`fc1/1`, `Tunnel-te1` and so on) with `inherit port-profile`, `shutdown force`, `ip unnumbered`,
+`untagged cos` and `lldp dcbx version|tlv-set ...`; the other interface lines the switch lists for
+the host ports of a fabric extender, `vethernet` and Gigabit Ethernet are the ones the Ethernet
+port place already types (a fabric extender's host port, `Ethernet101/1/1`, is an Ethernet port).
+The **Commands** page's actions gained `switchto vdc`, `switchback`, `vdc-all`, `virtual-service
+move name ... log|core to <place>` and `virtual-service reset force`. A network-qos class-map
+takes `match protocol fcoe|iscsi`. The entry lines of `fex` and `virtual-service global` come from
+Cisco's guide, because the switch's list has none while the feature is off. Left out: `attach
+module` and `attach console module` (they open a shell on a module). None of these lines was tried
+on a switch: it has none of the hardware, and a line it refuses is shown with its reason.
+
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
 and are off with the limited role. TWAMP reads `show feature`, `show ip sla twamp session`,
@@ -1713,7 +1740,7 @@ more first, and wait up to five minutes instead of one. Tried on cisco-25gb (202
 login): one bare form of 657 commands; the 68 that need a value and the 238 heavy ones were not sent.
 
 **Commands, actions.** The same page has a second group, **Actions** (`/commands?line=&group=actions`):
-the commands that clear, copy, install, restart and the like, from the same listing (2 812 forms in
+the commands that clear, copy, install, restart and the like, from the same listing (2 818 forms in
 `app/action_commands.txt.gz`: the 380 commands issue #169 names and the shorter commands on the way
 to them, such as `reload`; `scripts/build_show_commands.py` rebuilds both files, and
 `scripts/action_commands_heads.txt` is the issue's list). The builder starts empty and the first

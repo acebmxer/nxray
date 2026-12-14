@@ -20,7 +20,7 @@ profile's type cannot take). None of the lines was typed on a switch: it is in p
 from __future__ import annotations
 
 from app.interface_settings_ip import IPV4, IPV6, ND
-from app.interface_settings_kit import NVE, PROFILE, VLAN, Row, row
+from app.interface_settings_kit import NVE, OTHER, PROFILE, VLAN, Row, row
 from app.interface_settings_link import LINK
 from app.protocols import Field
 from app.protocols import number_field as num
@@ -96,7 +96,7 @@ _VLAN_LOOPBACK_TUNNEL = (
     "inherit_profile",
 )
 
-WIDEN: dict[str, str] = {
+_WIDEN: dict[str, str] = {
     **dict.fromkeys(_VLAN_LOOPBACK_TUNNEL, "VLT"),
     "ip_unnumbered": "VT",  # a loopback takes no ``ip unnumbered``
     "shutdown_force": "VLN",
@@ -107,6 +107,25 @@ WIDEN: dict[str, str] = {
     "snmp_link_trap": "V",
     "untagged_cos": "T",
     "log_port_link": "L",
+}
+
+# The lines the switch's own list gives the interface types of other Nexus hardware (#171):
+# virtual Ethernet, virtual Fibre Channel, Fibre Channel, MPLS-TE tunnels, pseudowires and the
+# rest. Every one is a line a port or another interface has too; the new place only lets the
+# page send it there.
+_OTHER_INTERFACE = (
+    "inherit_profile",
+    "shutdown_force",
+    "ip_unnumbered",
+    "untagged_cos",
+    "lldp_dcbx",
+    "lldp_mgmt4",
+    "lldp_mgmt6",
+    "lldp_tlv_vlan",
+)
+WIDEN: dict[str, str] = {
+    **_WIDEN,
+    **{key: _WIDEN.get(key, "") + OTHER for key in _OTHER_INTERFACE},
 }
 
 

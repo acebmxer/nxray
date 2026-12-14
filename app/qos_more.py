@@ -261,13 +261,24 @@ def _common_matches(positive: bool, protocols: tuple[str, ...], roce: bool) -> t
 CLASS_MAP_MORE: tuple[Setting, ...] = _common_matches(False, CLASS_MAP_PROTOCOLS, True)
 
 # A network-qos class-map matches QoS groups; the switch also lists the ``not`` form.
-NQ_MAP_MORE: tuple[Setting, ...] = _pair(
-    "group",
-    "QoS groups",
-    "qos-group",
-    (_nums("groups", "QoS groups", 0, 7, "Numbers 0 to 7, such as 3", "3"),),
-    "The QoS groups a classification policy sets",
-    only_not=True,
+NQ_MAP_MORE: tuple[Setting, ...] = (
+    *_pair(
+        "group",
+        "QoS groups",
+        "qos-group",
+        (_nums("groups", "QoS groups", 0, 7, "Numbers 0 to 7, such as 3", "3"),),
+        "The QoS groups a classification policy sets",
+        only_not=True,
+    ),
+    # The switch lists it in this class-map only (#171): storage traffic.
+    _setting(
+        "match_protocol",
+        "Protocol",
+        "match protocol {protocol}",
+        (_protocol_field(("fcoe", "iscsi")),),
+        "Match",
+        "Fibre Channel over Ethernet or iSCSI traffic",
+    ),
 )
 
 # ---- class-map type queuing ------------------------------------------------------------

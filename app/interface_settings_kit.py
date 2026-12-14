@@ -6,7 +6,10 @@ The kinds, written as letters, say where the switch's own ``show cli list recurs
 (cisco-25gb, NX-OS 9.3(16), read 2026-12-13): ``E`` an Ethernet port, ``P`` a port-channel,
 ``S`` a sub-interface (``Ethernet1/5.100``), ``M`` mgmt0, ``R`` a port profile. #165 adds the
 interfaces that are not ports: ``V`` a VLAN interface, ``L`` a loopback, ``T`` a tunnel and ``N``
-the NVE interface (the switch's modes if-vlan, if-loopback, if-tunnel-gre and if-nve).
+the NVE interface (the switch's modes if-vlan, if-loopback, if-tunnel-gre and if-nve). #171 adds
+``O``, the interface types of other Nexus hardware (``vethernet``, ``vfc``, ``fc``, ``Tunnel-te``,
+``pseudowire`` and the rest: the modes if-veth, if-vfc, if-fc, if-te, if-gig-ether and their
+kin), of which a Nexus 9000 has none.
 """
 
 from __future__ import annotations
@@ -24,9 +27,10 @@ VLAN = "V"
 LOOPBACK = "L"
 TUNNEL = "T"
 NVE = "N"
+OTHER = "O"
 # The kinds of #164: what the rows of the port modules mean by "everywhere".
 EVERYWHERE = ETHERNET + CHANNEL + SUB + MGMT + PROFILE
-ALL_KINDS = EVERYWHERE + VLAN + LOOPBACK + TUNNEL + NVE
+ALL_KINDS = EVERYWHERE + VLAN + LOOPBACK + TUNNEL + NVE + OTHER
 
 Row = tuple[str, Setting]
 

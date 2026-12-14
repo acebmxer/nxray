@@ -145,6 +145,8 @@ KINDS = (
     "decimal",  # a number that may have a fraction, from minimum to maximum: 12.5
     "hexnum",  # a hexadecimal number written 0x1f, up to 8 digits
     "uri",  # a file on the switch (bootflash:cores) or on a server (tftp://192.0.2.9/cores)
+    "ifrange",  # front ports as ranges, joined by commas: Ethernet1/1-8 or 1/1-4,1/9
+    "otherif",  # an interface of other Nexus hardware, by name: vethernet1, vfc1, fc1/1
 )
 
 # The highest VLAN a spanning-tree line may name: NX-OS keeps 3968-4094 as its
@@ -438,6 +440,37 @@ def _ethernet_port(value: str, label: str) -> str:
         return validate_port_name(f"Ethernet{match.group(1)}" if match else value)
     except ValueError as exc:
         raise ValueError(f"{label} is a front port such as Ethernet1/3") from exc
+
+
+_OTHER_INTERFACE = re.compile(r"[A-Za-z][A-Za-z-]{1,24}[0-9]+(?:/[0-9]+){0,2}(?:\.[0-9]+)?")
+
+
+def _other_interface(value: str, label: str) -> str:
+    """The name of an interface type a Nexus 9000 may not have, as the switch writes it. The
+    switch decides whether it has one: this only refuses what is no interface name."""
+    if not _OTHER_INTERFACE.fullmatch(value):
+        raise ValueError(f"{label} is an interface name such as vethernet1, vfc1 or fc1/1")
+    return value
+
+
+_INTERFACE_RANGE = re.compile(
+    r"(?:[Ee]th(?:ernet)?)?([0-9]{1,3}/[0-9]{1,3}(?:/[0-9]{1,3})?)(?:-([0-9]{1,3}))?"
+)
+
+
+def _interface_range(value: str, label: str) -> str:
+    """Front ports given as ranges (``Ethernet1/1-8,Ethernet1/12``), each part written out in
+    full and joined by commas, as the switch's interface range lists take them."""
+    parts = []
+    for part in re.split(r"\s*,\s*", value.strip()):
+        match = _INTERFACE_RANGE.fullmatch(part)
+        if not match:
+            raise ValueError(f"{label} is front ports such as Ethernet1/1-8 or Ethernet1/1-4,1/9")
+        first, last = match.groups()
+        if last is not None and int(last) <= int(first.rsplit("/", 1)[1]):
+            raise ValueError(f"{label}: {part} ends before it starts")
+        parts.append(f"Ethernet{first}" + (f"-{last}" if last is not None else ""))
+    return ",".join(parts)
 
 
 def _mac(value: str, label: str) -> str:
@@ -894,6 +927,10 @@ def check_value(spec: Field, raw: str) -> str:
         if not _HEXNUM.fullmatch(value):
             raise ValueError(f"{spec.label} is 0x and 1 to 8 hexadecimal digits, such as 0x1f")
         return value.lower()
+    if kind == "ifrange":
+        return _interface_range(value, spec.label)
+    if kind == "otherif":
+        return _other_interface(value, spec.label)
     if kind == "uri":
         if not _URI.fullmatch(value) or len(value) > 200:
             raise ValueError(
@@ -1272,7 +1309,13 @@ def build_change(
 # ---- reading settings back from the configuration ------------------------------
 
 # What one blank of a template can be in the configuration, by field kind.
-_BLANK_TEXT = {"int": r"[0-9]+", "decimal": r"[0-9.]+", "text": r".+?", "quoted": r".+?"}
+_BLANK_TEXT = {
+    "int": r"[0-9]+",
+    "decimal": r"[0-9.]+",
+    "text": r".+?",
+    "quoted": r".+?",
+    "ifrange": r"Ethernet[0-9/]+(?:-[0-9]+)?(?:,Ethernet[0-9/]+(?:-[0-9]+)?)*",
+}
 _TEMPLATE_PART = re.compile(r"\[([^\[\]]*)\]|\{([a-z_0-9]+)\}|([^\[\]{}]+)")
 
 

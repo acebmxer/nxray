@@ -4,7 +4,9 @@ command the switch lists that no other NXray page sends (``app/system_settings_m
 the management access and sign-in security lines (``app/system_settings_access.py``), and the
 logging, NTP, SNMP, sFlow, diagnostic, ICAM, archive, VRF and port profile lines
 (``app/system_settings_monitor.py``), and the VLAN, MLD snooping, IPv6 first-hop security policy
-and multicast VLAN registration lines (``app/system_settings_vlan.py``).
+and multicast VLAN registration lines (``app/system_settings_vlan.py``), and the lines for
+hardware this switch does not have: VDCs, fabric extenders, the second serial port, VP groups,
+SRv6 locators and the rest of #171 (``app/system_settings_hardware.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
@@ -76,6 +78,7 @@ from app.system_settings_access import (
     check_fabric_server,
     fabric_instances,
 )
+from app.system_settings_hardware import HARDWARE_SCOPES, HARDWARE_SETTINGS, hardware_instances
 from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
 from app.system_settings_vlan import VLAN_SCOPES, vlan_instances
@@ -455,6 +458,7 @@ _SYSTEM = Scope(
         *MORE_SETTINGS,
         *ACCESS_SETTINGS,
         *MONITOR_SETTINGS,
+        *HARDWARE_SETTINGS,
     ),
 )
 
@@ -600,7 +604,14 @@ _TIME_RANGE = Scope(
     ),
 )
 
-SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES, *MONITOR_SCOPES, *VLAN_SCOPES)
+SCOPES = (
+    _SYSTEM,
+    _TIME_RANGE,
+    *ACCESS_SCOPES,
+    *MONITOR_SCOPES,
+    *VLAN_SCOPES,
+    *HARDWARE_SCOPES,
+)
 
 # (setting key, the line as show running-config prints it, the field names in order)
 _LINES = (
@@ -775,6 +786,7 @@ def parse_system_settings(config: str | None) -> ProtocolView:
             *fabric_instances(config),
             *monitor_instances(config),
             *vlan_instances(config),
+            *hardware_instances(config),
         ),
         tables,
         notes,

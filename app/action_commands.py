@@ -56,6 +56,14 @@ SESSION_ONLY = (
     "A terminal setting lasts only for the one session NXray opens to send it, so nothing "
     "stays changed after it."
 )
+ONE_REQUEST_ONLY = (
+    "NXray opens a session of its own for each command, so a change of virtual device context "
+    "lasts only for that one request. A Nexus 9000 has only its default VDC and refuses."
+)
+RESETS_SERVICES = (
+    "This stops every virtual service (a guest application the switch runs) and starts it again "
+    "by force. What the services hold in memory is lost."
+)
 NEEDS_ANSWERS = (
     "NXray sends the command and shows what the switch printed. A question the command "
     "asks is answered yes; a command that waits for more typing cannot be finished here, "
@@ -110,6 +118,10 @@ def warnings(words: tuple[str, ...]) -> tuple[str, ...]:
         found.append(CHANGES_RUNNING)
     if lowered[:1] == ("terminal",):
         found.append(SESSION_ONLY)
+    if lowered[:1] in (("switchto",), ("switchback",), ("vdc-all",)):
+        found.append(ONE_REQUEST_ONLY)
+    if _starts(words, "virtual-service", "reset"):
+        found.append(RESETS_SERVICES)
     return tuple(found)
 
 

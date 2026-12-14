@@ -1,0 +1,5 @@
+switchback
+switchto vdc
+vdc-all
+virtual-service move name
+virtual-service reset force

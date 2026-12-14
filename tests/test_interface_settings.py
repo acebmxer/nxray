@@ -180,6 +180,7 @@ IDENTS = {
     "loopback": {"loopback": "5"},
     "tunnel": {"tunnel": "3"},
     "nve": {"nve": "1"},
+    "other": {"name": "vethernet1"},
 }
 
 
@@ -254,6 +255,7 @@ def test_every_setting_is_read_back_as_itself(setting: Setting) -> None:
         "loopback": f"interface loopback5\n  {line}\n",
         "tunnel": f"interface Tunnel3\n  {line}\n",
         "nve": f"interface nve1\n  {line}\n",
+        "other": f"interface vethernet1\n  {line}\n",
     }[scope]
     places = interface_places(config)
     assert len(places) == 1, config

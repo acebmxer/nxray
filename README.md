@@ -423,14 +423,17 @@ default: *(built)*.
     first-hop security policies and the multicast VLAN registration block, and the monitoring lines
     (logging levels and options, NTP peers, keys and access groups, SNMP users, traps and
     sources, sFlow limits, diagnostics, ICAM, the configuration archive, the lines of a VRF,
-    port profiles, the packet-drop profile), with a table of the lines set. *(built; needs the
+    port profiles, the packet-drop profile), and the lines for hardware the switch does not have
+    (VDCs and their templates, fabric extenders, the second serial port, personality, VP groups,
+    SRv6 locators, virtual-service signing, spanning-tree pseudo-information, FabricPath and FCoE
+    lines), with a table of the lines set. *(built; needs the
     broad role or a stored admin login, boot lines, `event manager` lines and the `aaa`,
     `radius-server` and `role` lines the stored admin login; the safe lines tried on a switch,
     the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)*
     **Interface settings**: the interface lines no other page has, for Ethernet ports,
-    port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels and
-    the NVE interface: link and media (debounce,
+    port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels, the
+    NVE interface and the interface types of other Nexus hardware: link and media (debounce,
     loopback, speed limits, media type, energy-efficient Ethernet, time stamps), logging and
     SNMP traps, LLDP, switchport (blocking, VLAN mapping, voice VLAN, host and isolated
     ports), layer 2 protocol tunnelling, spanning tree per bridge domain, IPv6 first-hop

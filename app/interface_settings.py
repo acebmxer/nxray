@@ -37,6 +37,7 @@ from app.interface_settings_kit import (
     LOOPBACK,
     MGMT,
     NVE,
+    OTHER,
     PROFILE,
     SUB,
     TUNNEL,
@@ -93,6 +94,7 @@ _LOOPBACK_NAME = re.compile(r"[Ll]oopback([0-9]+)")
 _TUNNEL_NAME = re.compile(r"[Tt]unnel([0-9]+)")
 _NVE_NAME = re.compile(r"[Nn]ve([0-9]+)")
 _SUB_NAME = re.compile(r"((?:Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?)|(?:port-channel[0-9]+))\.([0-9]+)")
+_OTHER_NAME = re.compile(r"[A-Za-z][A-Za-z-]*[0-9]+(?:/[0-9]+){0,2}(?:\.[0-9]+)?")
 
 
 def _settings(kind: str) -> tuple[Setting, ...]:
@@ -236,6 +238,28 @@ _NVE_SCOPE = Scope(
     "(the nv overlay feature must be on).",
 )
 
+_OTHER_SCOPE = Scope(
+    key="other",
+    label="Other interface type",
+    ident=(
+        Field(
+            "name",
+            "Interface",
+            "otherif",
+            hint="An interface of hardware this switch does not have: a fabric extender, "
+            "virtual Ethernet or Fibre Channel, MPLS-TE or pseudowire interface",
+            placeholder="vethernet1",
+        ),
+    ),
+    enter=("interface {name}",),
+    settings=_settings(OTHER),
+    pick=True,
+    help="Type the name of an interface of another Nexus model (vethernet1, vfc1, fc1/1, "
+    "Tunnel-te1, pseudowire1 and so on). This switch has none, so the switch refuses the name "
+    "and says why; on a model that has them the lines go through. A fabric extender's host "
+    "port (Ethernet101/1/1) is an Ethernet port: use that place.",
+)
+
 SCOPES = (
     _ETHERNET_SCOPE,
     _CHANNEL_SCOPE,
@@ -246,6 +270,7 @@ SCOPES = (
     _LOOPBACK_SCOPE,
     _TUNNEL_SCOPE,
     _NVE_SCOPE,
+    _OTHER_SCOPE,
 )
 _SCOPE_BY_KEY = {scope.key: scope for scope in SCOPES}
 
@@ -254,15 +279,16 @@ INTERFACE_SETTINGS = Protocol(
     name="Interface settings",
     summary="The interface lines the other port pages do not have: link and media, switchport, "
     "VLAN mapping, layer 2 tunnelling, LACP, IPv4, IPv6, IGMP and MLD, for ports, "
-    "port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels "
-    "and the NVE interface",
+    "port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels, "
+    "the NVE interface and the interface types of other Nexus hardware",
     features=(),
     commands=(),
     parse=lambda bodies: parse_interface_settings(None),
     scopes=SCOPES,
     about=(
         "Pick a port, port-channel, sub-interface, port profile, VLAN interface, loopback, "
-        "tunnel or the NVE interface, then open a group to see its settings. Each shows its "
+        "tunnel, the NVE interface or an interface of other Nexus hardware, then open a group "
+        "to see its settings. Each shows its "
         "current value when the interface has it set; a setting at its default is not stored in "
         "the configuration. A line the interface cannot take is refused by the switch, and the "
         "switch's reason is shown."
@@ -314,6 +340,8 @@ def _place(header: str) -> tuple[Scope, dict[str, str]] | None:
     ):
         if match := pattern.fullmatch(name):
             return scope, {field: str(int(match.group(1)))}
+    if _OTHER_NAME.fullmatch(name):
+        return _OTHER_SCOPE, {"name": name}
     return None
 
 
@@ -332,6 +360,8 @@ def _title(scope: Scope, ident: dict[str, str]) -> str:
         return f"Tunnel{ident['tunnel']}"
     if scope is _NVE_SCOPE:
         return f"nve{ident['nve']}"
+    if scope is _OTHER_SCOPE:
+        return ident["name"]
     return ident.get("port") or ident.get("channel", "")
 
 

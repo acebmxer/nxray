@@ -11,6 +11,38 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Lines for Nexus hardware this switch does not have (#171).** Every one of the 235 commands
+  the issue names has a place on a page, except two. **Switch-wide settings** has new places:
+  **Virtual device context (VDC)** (resource limits, ports and FCoE VLANs given to it, what it does
+  when a supervisor fails, boot order, allowed feature sets, module types), **VDC resource
+  template**, **Fabric extender (FEX)** (the slow-port timers of the four FEX models),
+  **Auxiliary serial port (`line com1`)** (data bits, parity, stop bits 1 or 2, hardware flow
+  control), **Personality**, **VP group** (add, remove and move virtual ports, add and remove
+  VLANs), **SRv6 locator** (made and removed) and **SRv6 encapsulation** (source address),
+  **Virtual service (global)** (signing level) and **Spanning-tree pseudo-information**
+  (designated and root priority for VLANs, bridge domains and MST instances, which the block had
+  no lines for); and a group **Other Nexus hardware** of single lines: the delay of the ports
+  to a fabric extender, FabricPath aggregate routes and MAC learning per port group, the three FCoE
+  ECP settings, the chassis management instance, the fabric database override profiles and `vdc
+  combined-hostname`. **Interface settings** has a new place, **Other interface type**, for an
+  interface a Nexus 9000 does not have (`vethernet1`, `vfc1`, `fc1/1`, `Tunnel-te1`, a pseudowire
+  and so on) with the lines the switch lists for them: `inherit port-profile`, `shutdown force`,
+  `ip unnumbered`, `untagged cos` and the LLDP DCBX and TLV lines. The other interface lines the
+  issue names (`ip arp`, `ipv6 mld`, `ipv6 nd`, `link debounce`, `switchport ...`, `l2protocol
+  tunnel` and the rest, listed for the host ports of a fabric extender, `vethernet`, Gigabit
+  Ethernet and the like) are the lines the Ethernet port place already sends (#164): a fabric
+  extender's host port such as `Ethernet101/1/1` is an Ethernet port and takes them there. A
+  network-qos class-map gained `match protocol fcoe|iscsi`. On the **Commands** page, **Actions**
+  gained `switchto vdc`, `switchback`, `vdc-all`, `virtual-service move name` and
+  `virtual-service reset force` (6 forms, 2 818 in all), each asking first. A line the switch
+  refuses (no such VDC, feature set not enabled, no such interface type) is shown with the
+  switch's own reason. Decided: the two commands not built are `attach module` and `attach console
+  module`, which open a shell on a module and wait for typing the page cannot give them (as
+  `bfshell` does). The entry lines of FEX (`fex <number>`) and of virtual-service (`virtual-service
+  global`) are from Cisco's guide, because the switch lists no entry line for a feature that is off.
+  Not tried on a switch: it has none of this hardware and is in production; the lines are built
+  from the switch's own command list (`show cli list recurse`, NX-OS 9.3(16)).
+
 - **Commands page: every debugging and troubleshooting command the switch lists (#170).** The
   **Commands** page has a third group, **Troubleshooting**: `debug`, `undebug`, `debug-filter`,
   `test`, the event-history and log-dump commands (`bloggerd`, `l2rib event-history`, `tac-pac`) and
@@ -42,7 +74,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   dump was run through NXray.
 - **Commands page: every action the switch lists (#169).** The **Commands** page has a second
   group, **Actions**: the commands that clear, copy, install, restart and the like, built a word at
-  a time from the switch's own list (2 812 forms, kept in `app/action_commands.txt.gz`), with the
+  a time from the switch's own list (2 818 forms, kept in `app/action_commands.txt.gz`), with the
   same search and value fields as the show commands. It covers 368 of the 380 commands the issue
   names. Every action asks first and shows the two lines the switch will get (`terminal dont-ask`,
   so a question the command asks is answered yes, and the command), and says in plain words what
