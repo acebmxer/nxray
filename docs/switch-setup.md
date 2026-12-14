@@ -1699,7 +1699,8 @@ delete with a throwaway file, the checksums, the compatibility check (which repo
 install itself.
 
 **Commands.** This page (under Switch, NXray admins only: the answers include the whole
-configuration, SNMP communities among them) runs any show command the switch lists. It is built
+configuration, SNMP communities among them) runs any show command the switch lists (and, in a second
+group, any action: see the next paragraph). It is built
 from the switch's own list (`show cli list` in exec mode on NX-OS 9.3(16): 17 815 forms, kept in
 `app/show_commands.txt.gz`; `scripts/build_show_commands.py` rebuilds it from a saved listing).
 You pick a command a word at a time or search for it; a value goes in a field that says what it
@@ -1710,6 +1711,24 @@ shown as the switch prints it, up to a million characters. `tech-support`, `inte
 `consistency-checker`, `forwarding`, `routing`, `logging onboard` and `running-config all` ask once
 more first, and wait up to five minutes instead of one. Tried on cisco-25gb (2026-12-14, read-only
 login): one bare form of 657 commands; the 68 that need a value and the 238 heavy ones were not sent.
+
+**Commands, actions.** The same page has a second group, **Actions** (`/commands?line=&group=actions`):
+the commands that clear, copy, install, restart and the like, from the same listing (2 812 forms in
+`app/action_commands.txt.gz`: the 380 commands issue #169 names and the shorter commands on the way
+to them, such as `reload`; `scripts/build_show_commands.py` rebuilds both files, and
+`scripts/action_commands_heads.txt` is the issue's list). The builder starts empty and the first
+word is chosen. An action always asks first and shows the lines the switch gets: `terminal
+dont-ask`, then the command, in one request, so a question the command asks is answered yes. It
+says in plain words what the command does (restart, erase, clear) and waits up to two minutes (ten
+for `install`, `copy`, `tar`, `format`, `factory-reset` and the other slow ones). It runs as the
+switch's admin, with the stored admin login only: these are commands outside configuration mode,
+which the broad role does not permit. A restart that gets no answer counts as sent. An action that
+can change the running configuration (`rollback`, `configure replace`, a copy into running-config)
+leaves the switch marked as having unsaved changes. Twelve of the issue's commands are not on the
+page: six are only named in the help text of debug lines, and six end in a whole command line
+(`guestshell run`, `send session`, `watch`, `terminal alias` with a command, one-word `guestshell
+<command>`) or a password (`terminal password`), and NXray never sends free text as a command.
+Not tried on a switch; no restart, erase or install was run.
 
 **QoS.** The **QoS** page needs no rule of its own, so it works with the broad role and
 with a stored admin login, and is off with the limited role (it has no rule numbers left).

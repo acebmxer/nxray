@@ -482,6 +482,13 @@ class SwitchConnection:
         return self.changes_enabled and self.role_mode == ROLE_STORED
 
     @property
+    def action_changes_enabled(self) -> bool:
+        """True when NXray may run the Commands page's actions (clear, copy, install, restart
+        and so on): with the stored admin login only. They are commands outside
+        configuration mode, which the broad role does not permit."""
+        return self.changes_enabled and self.role_mode == ROLE_STORED
+
+    @property
     def tunnel_changes_enabled(self) -> bool:
         """True when NXray may change tunnel interfaces: with the stored admin login only.
         The broad role lists the interfaces it may change, and the switch refuses to list

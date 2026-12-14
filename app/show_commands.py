@@ -1,20 +1,25 @@
-"""The show commands of the Commands page (#168), and the builder that walks them.
+"""The commands of the Commands page, and the builder that walks them: the show commands
+(#168) and the actions, the commands that clear, copy, install, restart and so on (#169).
 
 ``app/show_commands.txt.gz`` holds every ``show`` command the switch lists in exec mode
-(NX-OS 9.3(16), ``show cli list``), one form per line, the value of each argument written
-as ``<int:1-4094>``, ``<str>``, ``<if>`` and so on (``scripts/build_show_commands.py``
-makes it). This module reads that file and answers one question the page asks again and
+(NX-OS 9.3(16), ``show cli list``) and ``app/action_commands.txt.gz`` the forms of the
+actions issue #169 names, one form per line, the value of each argument written as
+``<int:1-4094>``, ``<str>``, ``<if>`` and so on (``scripts/build_show_commands.py`` makes
+both). This module reads those files and answers one question the page asks again and
 again: given the words chosen so far, what may come next, and is what is chosen already a
-whole command?
+whole command? The two lists are the *groups* ``show`` and ``actions``; every function
+that reads a list takes the group, ``show`` unless told otherwise.
 
 Nothing here sends a free-typed command. A command is built from words of the switch's
 own list and from values that each passed the check of the slot they fill (a number
 inside the slot's range, an address, an interface name, a plain word), so the line that
 reaches ``NxapiClient`` can only be one the switch lists. A word is never shortened: the
-switch accepts ``sh int br``, NXray only sends whole words.
+switch accepts ``sh int br``, NXray only sends whole words. The one slot that takes several
+words is ``text`` (a description, the value of a CLI variable): each of its words is a
+plain word, and the list's forms whose text is a whole command line are not in the files.
 
-Not tried on a switch for every line (there are 17 815): the lines are the switch's own
-list, and a line the switch refuses is shown with its reason.
+Not tried on a switch for every line (there are 17 815 show forms and 2 812 action forms):
+the lines are the switch's own list, and a line the switch refuses is shown with its reason.
 """
 
 from __future__ import annotations
@@ -27,6 +32,11 @@ from functools import cache, cached_property
 from pathlib import Path
 
 DATA_FILE = Path(__file__).resolve().parent / "show_commands.txt.gz"
+ACTIONS_FILE = Path(__file__).resolve().parent / "action_commands.txt.gz"
+SHOW = "show"
+ACTIONS = "actions"
+# The command lists, by group.
+DATA_FILES = {SHOW: DATA_FILE, ACTIONS: ACTIONS_FILE}
 
 # How much of a command's printed answer the page shows (the rest is cut, and the page says so).
 MAX_OUTPUT = 1_000_000
@@ -39,6 +49,10 @@ _INT_MAX = 2**31 - 1
 _UINT_MAX = 2**32 - 1
 _NAME = re.compile(r"[A-Za-z0-9_.:/@+=#%~^*,-]{1,128}")
 _URI = re.compile(r"[A-Za-z0-9_.:/@+=%~-]{1,255}")
+# ``scheme://user:password@host``: a password in an address would sit in the page's
+# address, the server's log and the Activity list, so no address with one is taken.
+_URI_PASSWORD = re.compile(r"://[^/@:]*:[^/@]*@")
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
 _MAC = re.compile(
     r"[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}|(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"
 )
@@ -56,7 +70,9 @@ class Slot:
     ``kind`` is ``int`` (one whole number from ``low`` to ``high``), ``range`` (``a-b``) and
     ``ranges`` (``a-b,c``) of such numbers, ``ip``, ``ipv6``, ``prefix4``, ``prefix6``,
     ``mac``, ``hex``, ``if`` (an interface name), ``ifs`` (interface names, ranges and commas),
-    ``str`` (one plain word) or ``uri`` (a file or address).
+    ``str`` (one plain word), ``uri`` (a file or address, with no password in it), ``host``
+    (a host name or an address) or ``text`` (the last value of a form: one plain word or
+    several, each checked as ``str`` is).
     """
 
     kind: str
@@ -91,7 +107,9 @@ class Slot:
             case "ifs":
                 return all(_interface_part(part) for part in word.split(","))
             case "uri":
-                return _URI.fullmatch(word) is not None
+                return _URI.fullmatch(word) is not None and _URI_PASSWORD.search(word) is None
+            case "host":
+                return _HOST.fullmatch(word) is not None or _address(ipaddress.IPv6Address, word)
             case _:
                 return _NAME.fullmatch(word) is not None
 
@@ -138,7 +156,11 @@ class Slot:
             case "ifs":
                 return "interfaces, such as Ethernet1/1-4,Ethernet1/7"
             case "uri":
-                return "a file or address, such as bootflash:name"
+                return "a file or address, such as bootflash:name (with no password in it)"
+            case "host":
+                return "a host name or an address, such as 10.0.0.1"
+            case "text":
+                return "words of plain text: letters, digits and . _ - : / @ + = # % ~ ^ * ,"
             case _:
                 return "a name: one word of letters, digits and . _ - : / @ + = # % ~ ^ * ,"
 
@@ -189,6 +211,8 @@ _PLAIN_SLOTS = {
     "if": Slot("if"),
     "if-mr": Slot("ifs"),
     "uri": Slot("uri"),
+    "host/ip": Slot("host"),
+    "remainder": Slot("text"),
 }
 
 
@@ -240,11 +264,11 @@ class Step:
 
 
 @cache
-def catalog() -> tuple[tuple[Token, ...], ...]:
-    """Every listed form, as tokens."""
+def catalog(group: str = SHOW) -> tuple[tuple[Token, ...], ...]:
+    """Every listed form of ``group``, as tokens."""
     seen: dict[str, Token] = {}
     forms = []
-    with gzip.open(DATA_FILE, "rt", encoding="utf-8") as handle:
+    with gzip.open(DATA_FILES[group], "rt", encoding="utf-8") as handle:
         for line in handle:
             words = line.split()
             if not words:
@@ -257,40 +281,56 @@ def _takes(token: Token, word: str) -> bool:
     return token.find(word) is not None if isinstance(token, Keywords) else token.accepts(word)
 
 
+def _token_at(form: tuple[Token, ...], index: int) -> Token | None:
+    """The token of ``form`` that the word at ``index`` fills: the one at that place, or the
+    form's last ``text`` value for every word after it; None when the form is shorter."""
+    if index < len(form):
+        return form[index]
+    last = form[-1] if form else None
+    if isinstance(last, Slot) and last.kind == "text":
+        return last
+    return None
+
+
 def _spelled(forms: list[tuple[Token, ...]], index: int, word: str) -> str:
     """``word`` as the list spells it, when a keyword of the forms still standing is it."""
     for form in forms:
-        token = form[index]
+        token = _token_at(form, index)
         if isinstance(token, Keywords) and (spelling := token.find(word)) is not None:
             return spelling
     return word
 
 
-def parse_line(text: str) -> tuple[str, ...]:
+def parse_line(text: str, group: str = SHOW) -> tuple[str, ...]:
     """The words of a command line the page was sent, or ValueError saying what is wrong.
 
-    Only the shape is checked here (``show`` first, a sane size, no control characters);
-    which words may follow which is ``step``'s to decide.
+    Only the shape is checked here (``show`` first for the show group, a sane size, no
+    control characters); which words may follow which is ``step``'s to decide. The actions
+    group may have no word yet: the builder starts empty and the first word is chosen.
     """
     if len(text) > MAX_LINE:
         raise ValueError("That command line is too long.")
     if any(ord(char) < 32 or ord(char) == 127 for char in text):
         raise ValueError("A command line holds plain characters only.")
     words = tuple(text.split())
-    if not words or words[0].lower() != "show":
+    if group == SHOW and (not words or words[0].lower() != "show"):
         raise ValueError('Every command here starts with "show".')
     if len(words) > MAX_WORDS or any(len(word) > MAX_WORD for word in words):
         raise ValueError("That command line is too long.")
     return words
 
 
-def step(words: tuple[str, ...]) -> Step | None:
+def step(words: tuple[str, ...], group: str = SHOW) -> Step | None:
     """What may follow ``words``, or None when no listed form starts with them. The step's
     words are the ones to send: keywords as the list spells them."""
-    forms: list[tuple[Token, ...]] = list(catalog())
+    forms: list[tuple[Token, ...]] = list(catalog(group))
     spelled: list[str] = []
     for index, word in enumerate(words):
-        forms = [form for form in forms if len(form) > index and _takes(form[index], word)]
+        forms = [
+            form
+            for form in forms
+            if (token := _token_at(form, index)) is not None and _takes(token, word)
+        ]
         if not forms:
             return None
         spelled.append(_spelled(forms, index, word))
@@ -300,10 +340,12 @@ def step(words: tuple[str, ...]) -> Step | None:
     slots: dict[Slot, None] = {}
     complete = False
     for form in forms:
-        if len(form) == depth:
+        following = _token_at(form, depth)
+        # A form that ends in a ``text`` value stays whole as more words are added to it.
+        if len(form) <= depth:
             complete = True
+        if following is None:
             continue
-        following = form[depth]
         if isinstance(following, Slot):
             slots[following] = None
         else:
@@ -312,27 +354,27 @@ def step(words: tuple[str, ...]) -> Step | None:
 
 
 @cache
-def _heads() -> tuple[str, ...]:
-    """The keywords every listed form opens with, up to its first value, without repeats
-    (``show ntp peers``, ``show ip access-lists``): what a search looks through."""
+def _heads(group: str = SHOW) -> tuple[str, ...]:
+    """The keywords every listed form of ``group`` opens with, up to its first value,
+    without repeats (``show ntp peers``, ``clear ip route``): what a search looks through."""
     found: set[str] = set()
-    for form in catalog():
+    for form in catalog(group):
         heads: list[tuple[str, ...]] = [()]
         for token in form:
             if isinstance(token, Slot) or len(token.words) > 12:
                 break
             heads = [head + (word,) for head in heads for word in token.words][:60]
-        found.update(" ".join(head) for head in heads if len(head) > 1)
+        found.update(" ".join(head) for head in heads if len(head) > (1 if group == SHOW else 0))
     return tuple(sorted(found))
 
 
-def find_commands(query: str, limit: int = 60) -> tuple[list[str], bool]:
-    """Command openings that hold every word of ``query`` (any case, any part of a word),
-    shortest first, and whether more than ``limit`` matched."""
+def find_commands(query: str, limit: int = 60, group: str = SHOW) -> tuple[list[str], bool]:
+    """Command openings of ``group`` that hold every word of ``query`` (any case, any part
+    of a word), shortest first, and whether more than ``limit`` matched."""
     wanted = query.lower().split()
     if not wanted:
         return [], False
-    found = [head for head in _heads() if all(word in head for word in wanted)]
+    found = [head for head in _heads(group) if all(word in head for word in wanted)]
     found.sort(key=lambda head: (head.count(" "), head))
     return found[:limit], len(found) > limit
 

@@ -44,7 +44,9 @@ from typing import Any
 
 import httpx
 
+from app.action_commands import DONT_ASK
 from app.oui import is_group_mac, normalize_mac
+from app.show_commands import ACTIONS, step
 
 # A hostname (RFC 1123 labels) or an IPv4/IPv6 literal. Anything else, such
 # as a value with a path, scheme or credentials in it, is refused so the
@@ -883,6 +885,42 @@ class NxapiClient:
         with, or kept for, another page."""
         cleaned = validate_show_command(command)
         return self._exec_text(cleaned, max(timeout, self._target.timeout))
+
+    def run_action(self, words: tuple[str, ...], timeout: float) -> str:
+        """One action built by the Commands page (#169): ``terminal dont-ask`` and then the
+        command, as two commands of one request so the first still applies to the second,
+        printed as the CLI prints it, waiting up to ``timeout`` seconds (never less than the
+        login's own). Needs an admin login: the broad role permits no command outside
+        configuration mode.
+
+        The words are checked here again against the switch's list of actions
+        (``app/show_commands.py``), so only a whole listed form is ever sent. A refusal, or
+        the answer to either command being an error, raises ``NxapiCommandError``; no answer
+        at all raises ``NxapiUnreachable`` (for a restart, that is the answer).
+        """
+        reached = step(tuple(words), ACTIONS)
+        if reached is None or not reached.complete or reached.words != tuple(words):
+            raise ValueError(f"{' '.join(words)!r} is not an action the switch lists")
+        command = " ".join(words)
+        if _FORBIDDEN_IN_COMMAND.search(command):
+            raise ValueError("a command must not contain ';' or a line break")
+        commands = [DONT_ASK, command]
+        payload = self._post(
+            build_payload(commands, "cli_ascii"), max(timeout, self._target.timeout)
+        )
+        entries = payload if isinstance(payload, list) else [payload]
+        by_id = {entry.get("id"): entry for entry in entries if isinstance(entry, dict)}
+        text = ""
+        for ident, name in enumerate(commands, start=1):
+            entry = by_id.get(ident)
+            if entry is None:
+                raise NxapiProtocolError(f"no answer for {name!r}")
+            if "error" in entry:
+                raise NxapiCommandError(f"{name!r}: {error_message(entry['error'])}")
+            result = entry.get("result")
+            message = result.get("msg") if isinstance(result, dict) else None
+            text = message if isinstance(message, str) else ""
+        return text
 
     def create_user(self, name: str, password: str, role: str) -> None:
         """Create a local switch account. Needs an admin login.

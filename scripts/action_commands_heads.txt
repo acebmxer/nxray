@@ -1,0 +1,380 @@
+callhome send configuration
+callhome send diagnostic
+callhome test inventory
+cfs debug all
+change-password
+checkpoint description
+checkpoint file
+clear aaa client
+clear aaa local
+clear aaa server
+clear aaa user
+clear access-list counters
+clear access-list dest-miss
+clear access-list hardware
+clear access-list ipsg
+clear accounting log
+clear aclqos cl-qos
+clear aclqos fab
+clear aclqos fc
+clear aclqos libdrv
+clear aclqos map
+clear aclqos merge
+clear aclqos pl
+clear aclqos ppf
+clear aclqos ppf-parse
+clear aclqos qng
+clear aclqos qng-hw
+clear aclqos rl
+clear aclqos rm
+clear aclqos sch
+clear aclqos stats
+clear aclqos tbl
+clear aclqos trace
+clear aclqos trace-detail
+clear aclqos uf
+clear bootvar log
+clear cdp counters
+clear cdp table
+clear checkpoint database
+clear cli history
+clear clis event-history
+clear copp statistics
+clear cores
+clear cores archive
+clear counters buffers
+clear counters mpls
+clear crypto ca
+clear debug logfile
+clear ecp statistics
+clear fabric database
+clear fc2
+clear fc2 counters
+clear flow internal
+clear forwarding adjacency
+clear forwarding cumulative
+clear forwarding distribution
+clear forwarding events-history
+clear forwarding inconsistency
+clear forwarding internal
+clear forwarding ipv4
+clear forwarding ipv6
+clear forwarding ipv6-l3-route-history
+clear forwarding l2-mc-route-history
+clear forwarding l2-oiflist-history
+clear forwarding l2-route-history
+clear forwarding l2_prime-oiflist-history
+clear forwarding l2mcast
+clear forwarding l2rib-route-history
+clear forwarding l2vpn
+clear forwarding l3-route-history
+clear forwarding mpls
+clear forwarding oiflist-history
+clear forwarding otv
+clear forwarding route
+clear forwarding trace
+clear forwarding unicast
+clear frame traffic
+clear fs-daemon log
+clear hardware forwarding
+clear hardware internal
+clear hardware ip
+clear hardware profile
+clear hardware rate-limiter
+clear inactive-config
+clear install all
+clear install failure-reason
+clear install log-history
+clear install status
+clear ip adjacency
+clear ip arp
+clear ip interface
+clear ip internal
+clear ip lisp
+clear ip mroute
+clear ip route
+clear ip routing
+clear ip traffic
+clear ipv6 adjacency
+clear ipv6 icmp
+clear ipv6 interface
+clear ipv6 internal
+clear ipv6 lisp
+clear ipv6 mld
+clear ipv6 mroute
+clear ipv6 nd
+clear ipv6 neighbor
+clear ipv6 route
+clear ipv6 routing
+clear ipv6 snooping
+clear ipv6 traffic
+clear l2dbg dme-events
+clear l2dbg macdb
+clear l2dbg portdb
+clear l2dbg rvtepdb
+clear l2protocol tunnel
+clear l3vm event-history
+clear lacp counters
+clear lcnd stats
+clear license
+clear lim counters
+clear line
+clear lldp counters
+clear logging dropcount
+clear logging ip
+clear logging logfile
+clear logging nvram
+clear logging onboard
+clear logging session
+clear monitor session
+clear mpls access-list
+clear mpls forwarding
+clear mpls strip
+clear mts dedup_stats
+clear mts message
+clear mvr counters
+clear ntp session
+clear ntp statistics
+clear nve peer-ip
+clear nvram
+clear nxapi retries
+clear nxapi-server logs
+clear pktmgr client
+clear pktmgr interface
+clear processes log
+clear processes vdc
+clear qos mpls-snmp
+clear qos policies
+clear qos statistics
+clear queuing burst-detect
+clear queuing llfc-queue
+clear queuing pfc-queue
+clear radius session
+clear radius-server statistics
+clear rmon alarms
+clear rmon all-alarms
+clear rmon events
+clear rmon hcalarms
+clear rmon logs
+clear routing event-history
+clear routing ip
+clear routing ipv4
+clear routing ipv6
+clear routing multicast
+clear routing unicast
+clear routing vrf
+clear screen
+clear session state
+clear sflow statistics
+clear sksd
+clear snmp counters
+clear snmp hostconfig
+clear sockets internal
+clear sockets statistics
+clear spanning-tree counters
+clear spanning-tree detected-protocols
+clear spanning-tree sps-hist
+clear srv6 sid
+clear ssh hosts
+clear statistics module
+clear statistics module-all
+clear system internal
+clear system login
+clear system reset-reason
+clear tech-support lock
+clear track internal
+clear upgrade history
+clear user
+clear veobc counters
+clear vlan access-list
+clear vlan counters
+clear vlan id
+cli find nodes
+cli modes
+cli nodes
+cli paths
+cli tags
+cli var name
+configure profile
+configure replace
+configure replace abort
+configure replace commit
+configure session
+configure sync
+copp copy profile
+copy licenses
+copy startup-config
+copy startup-config running-config
+copy switch-profile-cfg
+crypto ca trustpool
+diagnostic clear result
+diagnostic ondemand action-on-failure
+diagnostic ondemand iteration
+diagnostic ondemand test-parameter
+diagnostic start module
+diagnostic stop module
+diagnostic test simulation
+dos2nxos
+echo backslash-interpret
+eem test
+encryption decrypt type6
+encryption delete type6
+encryption re-encrypt obfuscated
+ethanalyzer local interface
+event manager clear
+event manager run
+factory-reset
+factory-reset module
+format bootflash:
+format bootflash: check-filesystem
+format usb1:
+generate type7_encrypted_secret
+guestshell
+guestshell destroy
+guestshell disable
+guestshell enable
+guestshell enable package
+guestshell export rootfs
+guestshell reboot
+guestshell resize cpu
+guestshell resize memory
+guestshell resize rootfs
+guestshell run
+guestshell upgrade
+guestshell upgrade package
+gunzip
+hardware internal mtc-usd
+install activate
+install add
+install all network-os
+install commit
+install deactivate
+install epld
+install license
+install remove
+install remove inactive
+install reset
+install reset nxos
+install verify
+install verify package
+ip arp suppression-cache
+ip mpacket
+ipv6 adjacency
+ipv6 mpacket
+ipv6 multicast route
+ipv6 packet
+key config-key ascii
+mount slot0:
+mount usb1:
+mount usb2:
+mtrace
+ntp sync-retry
+ping6
+poll-period
+priority-flow-control recover interface
+purge module
+pwd
+python3
+qos copy policy-map
+reload ascii
+reload ascii vdc-all
+reload cancel
+reload e2fsck
+reload in
+reload module
+reload non-interruptive
+reload power-cycle
+reload sync-adjacency
+reload timer
+reload vdc
+rmdir
+rollback running-config file
+routing-context vrf
+run cid
+run guestshell
+run-script
+scripting tcl init
+scripting tcl recursion-limit
+security group-tag
+send session
+session domain-lookup
+snapshot section add
+snapshot section delete
+source background
+source copy-sys
+ssh6
+system auto-collect tech-support
+system hap-reset
+system health check
+system heartbeat
+system internal boot
+system internal dme
+system internal npacl
+system internal policy-resync
+system internal pss
+system internal snapshot
+system memlog
+system no auto-collect
+system no hap-reset
+system no heartbeat
+system no poap
+system no standby
+system no statistics
+system no watchdog
+system poap
+system pss shrink
+system standby manual-boot
+system startup-config init
+system startup-config unlock
+system statistics
+system switchover
+system watchdog
+system watchdog kgdb
+tar create
+tclsh
+telnet6
+terminal alias
+terminal alias persist
+terminal ask-on-term
+terminal color
+terminal color persist
+terminal context management
+terminal deep-help
+terminal dont-ask persist
+terminal edit-mode vi
+terminal event-manager bypass
+terminal history no-exec-in-config
+terminal home
+terminal no length
+terminal no monitor
+terminal no terminal-type
+terminal no width
+terminal output xml
+terminal password
+terminal prompt fix
+terminal redirection-mode
+terminal session-timeout
+terminal sticky-mode
+terminal terminal-type
+terminal time
+terminal time delta
+terminal tree-update
+terminal verify-only
+terminal verify-only username
+terminal width
+traceroute6
+trap cerrdisableinterfaceeventrev1
+trap cmnmacmovenotification
+unmount slot0:
+unmount usb1:
+unmount usb2:
+update license
+watch differences
+watch differences interval
+watch interval
+write erase
+write erase boot
+write erase debug
+write erase poap
+xml server terminate
+xmlin

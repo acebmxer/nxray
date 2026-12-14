@@ -205,6 +205,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
 from app.features import CATALOG
+from app.show_commands import ACTIONS, step
 from app.switch_ssh import SshAuthError, SshCommandError, SshUnreachable
 from tests.conftest import FIXTURES, load_fixture
 
@@ -730,6 +731,8 @@ class FakeSwitch:
     # Restarts over SSH, and whether the configuration was saved at each.
     reloads: int = 0
     saved_at_reload: list[bool] = field(default_factory=list)
+    # The actions of the Commands page the switch ran (admin only), as typed.
+    actions_ran: list[str] = field(default_factory=list)
     # show ip dhcp snooping binding, as text (after Cisco's guide).
     binding_text: str = field(
         default_factory=lambda: FIXTURES.joinpath("show_ip_dhcp_snooping_binding.txt").read_text()
@@ -1403,6 +1406,15 @@ class FakeSwitch:
         the rule for it, and ``show logging last <n>``, which any account may."""
         if any(cmd.startswith(prefix) for prefix in self.reject):
             return _error(ident, f"% Rejected by the fake switch: {cmd}\n")
+        if cmd == "terminal dont-ask":
+            return {"jsonrpc": "2.0", "result": {"msg": ""}, "id": ident}
+        if not cmd.startswith("show ") and (listed := step(tuple(cmd.split()), ACTIONS)):
+            if listed.complete:
+                # One of the actions the Commands page lists: only an admin may run it.
+                if "network-admin" not in self.roles_of(user):
+                    return _error(ident, "% Permission denied for the role\n")
+                self.actions_ran.append(cmd)
+                return {"jsonrpc": "2.0", "result": {"msg": self.texts.get(cmd, "")}, "id": ident}
         if extras := self._vxlan_extras_text(user, cmd, ident):
             return extras
         if cmd == "show sflow":

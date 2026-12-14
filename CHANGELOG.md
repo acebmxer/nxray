@@ -11,6 +11,29 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Commands page: every action the switch lists (#169).** The **Commands** page has a second
+  group, **Actions**: the commands that clear, copy, install, restart and the like, built a word at
+  a time from the switch's own list (2 812 forms, kept in `app/action_commands.txt.gz`), with the
+  same search and value fields as the show commands. It covers 368 of the 380 commands the issue
+  names. Every action asks first and shows the two lines the switch will get (`terminal dont-ask`,
+  so a question the command asks is answered yes, and the command), and says in plain words what
+  it does: a restart (`reload`, `install all`, `factory-reset`, `system switchover`) cuts the
+  switch off, `write erase` and `format` erase, `clear` cannot be taken back. An action runs with
+  the stored admin login (it is a command outside configuration mode, which the limited and broad
+  roles do not permit), so with another role the page says so and sends nothing. A restart that
+  gets no answer is reported as sent; any other command that gets none is reported as possibly
+  still running. An action that can change the running configuration (a rollback or replace, a
+  copy into running-config) marks the switch as having unsaved changes. Each run is written to the
+  Activity log. Decided: 12 of the 380 are not on the page. Six (`ip mpacket`, `ipv6 adjacency`,
+  `ipv6 mpacket`, `ipv6 multicast route`, `ipv6 packet`, `security group-tag`) appear in the
+  switch's list only inside the help text of debug lines and are no command of their own. Six end
+  in a whole command line or a password, which NXray never sends as typed text (`guestshell run`,
+  `send session`, `watch differences`, `watch differences interval`, `watch interval`, `terminal
+  password`); so do the forms `terminal alias` has with a command line and the one-word command of
+  `guestshell`. An address with a password in it (`scp://user:password@host`) is refused for every
+  value of the page, show commands included. `terminal` settings last only for the one session
+  NXray opens for them. Not tried on a switch: the 2 812 forms are the switch's own list, and a
+  form the switch refuses is shown with its reason; no restart, erase or install was run.
 - **Commands page: every show command the switch lists (#168).** A new **Commands** page
   (under Switch, for NXray admins) builds a show command a word at a time from the switch's own
   list of 17 815 forms (`show cli list` in exec mode, NX-OS 9.3(16)), which holds all 963 show
