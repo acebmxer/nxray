@@ -1730,6 +1730,30 @@ page: six are only named in the help text of debug lines, and six end in a whole
 <command>`) or a password (`terminal password`), and NXray never sends free text as a command.
 Not tried on a switch; no restart, erase or install was run.
 
+**Commands, troubleshooting.** A third group, **Troubleshooting**
+(`/commands?line=&group=troubleshoot`), holds the debugging and troubleshooting commands the switch
+lists: `debug`, `undebug`, `debug-filter`, `test`, the event-history and log-dump commands
+(`bloggerd`, `l2rib event-history`, `tac-pac`) and the few others issue #170 names (23 643 forms in
+`app/troubleshooting_commands.txt.gz` and `app/troubleshooting_config_commands.txt.gz`; the second
+file holds the forms only the switch's configuration list has, such as `bloggerd log-dump all`;
+`scripts/troubleshooting_commands_heads.txt` is the issue's list). It is built and run like the
+actions: a word at a time, always a question first with the two lines the switch gets, the stored
+admin login only. The question says in plain words what the command does: a `debug` turns on debug
+messages that do not show on the page and make the switch work harder (turn them off with `undebug
+all`), a `test` is an internal test meant for Cisco's support staff that can disturb forwarding or
+crash the switch, `tac-pac` and `bloggerd` write files to the switch's storage and wait up to ten
+minutes. A command only the configuration list has leaves the switch marked as having unsaved
+changes. Seventeen of the issue's 1 119 commands are not on the page: eight have no form in the
+switch's own list (`debug all`, `debug-filter all`, `dest`, `iif`, `l2 hg2`, `l4`, `pktmgr
+inband-frame`, `test forwarding pd-history`) and nine only open a shell, or take a command line for
+one (`bfshell`, `innoshell`, `bcm-shell module`, `dchal module`, `tahoe-python module` and their
+`cmd` forms), which this page cannot finish and NXray never sends as typed text; four forms with a
+float, a range or a crossbar number are left out too, because the page has no check for those
+values. Tried on cisco-25gb (2026-12-14, read-only login): two commands of the configuration list,
+sent as plain lines with no `configure terminal`, were accepted, and `commit verbose` answered
+"Incomplete command" the same way with and without it. No debug, test or log dump was run through
+NXray.
+
 **QoS.** The **QoS** page needs no rule of its own, so it works with the broad role and
 with a stored admin login, and is off with the limited role (it has no rule numbers left).
 It reads `show class-map type qos`, `show policy-map type qos`, `show class-map type

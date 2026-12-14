@@ -1,5 +1,7 @@
-"""Build the two command lists of the Commands page: ``app/show_commands.txt.gz`` (the show
-commands, #168) and ``app/action_commands.txt.gz`` (the actions, #169).
+"""Build the command lists of the Commands page: ``app/show_commands.txt.gz`` (the show
+commands, #168), ``app/action_commands.txt.gz`` (the actions, #169) and
+``app/troubleshooting_commands.txt.gz`` with ``app/troubleshooting_config_commands.txt.gz``
+(the debugging and troubleshooting commands, #170).
 
 The switch lists every command it accepts (``show cli list`` in exec mode, once per
 form, with the value of each argument written as ``<int:1-4094>``, ``<str>``, ``<if>``
@@ -12,6 +14,12 @@ step-by-step command builder from them.
   ``scripts/action_commands_heads.txt`` (the 380 commands issue #169 names, one per line,
   matched in any case) and every form such an opening starts with (``reload`` for ``reload
   cancel``), except the forms ``LEFT_OUT`` names, each with its reason.
+* The troubleshooting list does the same with ``scripts/troubleshooting_commands_heads.txt``
+  (the 1 119 commands issue #170 names). The issue's commands come from two modes of the
+  switch's list: a head the exec list has a form for is read from there; a head only the
+  configuration mode's list has a form for (``bloggerd log-dump all``, ``l2rib event-history
+  mac size medium``) is read from there and written to its own file, so the page knows which
+  forms came from which list.
 
 The list is read from the switch, so it is a copy of what NX-OS 9.3(16) printed, not
 something the build can fetch; the input is a JSON file of ``{mode: [command, ...]}`` as
@@ -47,6 +55,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = _ROOT / "app" / "show_commands.txt.gz"
 DEFAULT_ACTIONS_OUT = _ROOT / "app" / "action_commands.txt.gz"
 DEFAULT_HEADS = Path(__file__).resolve().parent / "action_commands_heads.txt"
+DEFAULT_TROUBLE_OUT = _ROOT / "app" / "troubleshooting_commands.txt.gz"
+DEFAULT_TROUBLE_CONFIG_OUT = _ROOT / "app" / "troubleshooting_config_commands.txt.gz"
+DEFAULT_TROUBLE_HEADS = Path(__file__).resolve().parent / "troubleshooting_commands_heads.txt"
 
 # Forms of an action the Commands page does not offer, and why: the opening the form starts
 # with (matched in any case), the value of the list the form must hold to be dropped (the
@@ -62,6 +73,35 @@ LEFT_OUT: dict[tuple[str, ...], tuple[str, str]] = {
     ("terminal", "alias"): ("<remainder>", f"{_COMMAND_LINE} the alias stands for"),
     ("terminal", "password"): ("<userdef>", "it takes a password, which would sit in the address"),
 }
+# Forms left out whole, and why. A form that only opens a shell waits for typing this page
+# cannot give it, and an open call to the switch's NX-API for that long can tie it up.
+_OPENS_A_SHELL = "it opens a shell that waits for typing, which the page cannot give it"
+_SHELL_COMMAND = "its last value is a command line for the shell to run"
+LEFT_OUT_FORMS: dict[str, str] = {
+    "python": _OPENS_A_SHELL,
+    "bfshell": _OPENS_A_SHELL,
+    "innoshell": _OPENS_A_SHELL,
+    "bcm-shell module <int>": _OPENS_A_SHELL,
+    "bfshell module <int>": _OPENS_A_SHELL,
+    "innoshell module <int>": _OPENS_A_SHELL,
+    "dchal module <int>": _OPENS_A_SHELL,
+    "tahoe-python module <int>": _OPENS_A_SHELL,
+}
+_NO_CHECK = "it takes a kind of value (a float, a range, a crossbar) the page has no check for"
+LEFT_OUT.update(
+    {
+        ("bcm-shell", "module"): ("<str>", _SHELL_COMMAND),
+        ("bfshell", "cmd"): ("<str>", _SHELL_COMMAND),
+        ("bfshell", "module"): ("<str>", _SHELL_COMMAND),
+        ("innoshell", "cmd"): ("<str>", _SHELL_COMMAND),
+        ("innoshell", "module"): ("<str>", _SHELL_COMMAND),
+        ("dchal", "module"): ("<str>", _SHELL_COMMAND),
+        ("tahoe-python", "module"): ("<str>", _SHELL_COMMAND),
+        ("test", "hardware", "access-list", "lou", "expansion"): ("<range>", _NO_CHECK),
+        ("test", "hardware", "internal", "forwarding", "l3"): ("<float>", _NO_CHECK),
+        ("test", "led"): ("<xbar>", _NO_CHECK),
+    }
+)
 _PLACEHOLDER_WORDS = frozenset({"xxx", "yyy", "zzz"})
 _NO_ABBREV = re.compile(r"\s*\(no abbrev\)")
 
@@ -110,10 +150,23 @@ def action_lines(commands: list[str], heads: list[str]) -> tuple[list[str], list
 
 def _left_out(form: str) -> bool:
     words = _opening_of(form)
+    if form.lower() in LEFT_OUT_FORMS:
+        return True
     return any(
         words[: len(opening)] == list(opening) and token in words
         for opening, (token, _reason) in LEFT_OUT.items()
     )
+
+
+def troubleshooting_lines(
+    modes: dict[str, list[str]], heads: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """The forms of the debugging and troubleshooting commands the heads open: those the
+    exec list holds, those only the configuration list holds (for the heads the exec list
+    has no form for), and the heads neither list has a form for."""
+    in_exec, missing = action_lines(modes["exec"], heads)
+    in_configuration, unopened = action_lines(modes["configure"], missing)
+    return in_exec, in_configuration, unopened
 
 
 def write_catalog(lines: list[str], out: Path) -> None:
@@ -139,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--actions-out", type=Path, default=DEFAULT_ACTIONS_OUT)
     parser.add_argument("--heads", type=Path, default=DEFAULT_HEADS)
+    parser.add_argument("--trouble-out", type=Path, default=DEFAULT_TROUBLE_OUT)
+    parser.add_argument("--trouble-config-out", type=Path, default=DEFAULT_TROUBLE_CONFIG_OUT)
+    parser.add_argument("--trouble-heads", type=Path, default=DEFAULT_TROUBLE_HEADS)
     args = parser.parse_args(argv)
     modes = json.loads(args.source.read_text(encoding="utf-8"))
     lines = show_lines(modes["exec"])
@@ -148,6 +204,16 @@ def main(argv: list[str] | None = None) -> int:
     actions, unopened = action_lines(modes["exec"], [head for head in heads if head])
     write_catalog(actions, args.actions_out)
     print(f"{len(actions)} action forms written to {args.actions_out}")
+    for head in unopened:
+        print(f"no form for: {head}")
+    trouble_heads = [line.strip() for line in args.trouble_heads.read_text().splitlines()]
+    in_exec, in_configuration, unopened = troubleshooting_lines(
+        modes, [head for head in trouble_heads if head]
+    )
+    write_catalog(in_exec, args.trouble_out)
+    write_catalog(in_configuration, args.trouble_config_out)
+    print(f"{len(in_exec)} troubleshooting forms written to {args.trouble_out}")
+    print(f"{len(in_configuration)} of the configuration list written to {args.trouble_config_out}")
     for head in unopened:
         print(f"no form for: {head}")
     return 0

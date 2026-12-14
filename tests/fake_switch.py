@@ -205,7 +205,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
 from app.features import CATALOG
-from app.show_commands import ACTIONS, step
+from app.show_commands import ACTIONS, TROUBLESHOOT, step
 from app.switch_ssh import SshAuthError, SshCommandError, SshUnreachable
 from tests.conftest import FIXTURES, load_fixture
 
@@ -1408,13 +1408,17 @@ class FakeSwitch:
             return _error(ident, f"% Rejected by the fake switch: {cmd}\n")
         if cmd == "terminal dont-ask":
             return {"jsonrpc": "2.0", "result": {"msg": ""}, "id": ident}
-        if not cmd.startswith("show ") and (listed := step(tuple(cmd.split()), ACTIONS)):
-            if listed.complete:
-                # One of the actions the Commands page lists: only an admin may run it.
-                if "network-admin" not in self.roles_of(user):
-                    return _error(ident, "% Permission denied for the role\n")
-                self.actions_ran.append(cmd)
-                return {"jsonrpc": "2.0", "result": {"msg": self.texts.get(cmd, "")}, "id": ident}
+        words = tuple(cmd.split())
+        if not cmd.startswith("show ") and any(
+            (listed := step(words, group)) is not None and listed.complete
+            for group in (ACTIONS, TROUBLESHOOT)
+        ):
+            # One of the actions, or debugging and troubleshooting commands, the Commands
+            # page lists: only an admin may run it.
+            if "network-admin" not in self.roles_of(user):
+                return _error(ident, "% Permission denied for the role\n")
+            self.actions_ran.append(cmd)
+            return {"jsonrpc": "2.0", "result": {"msg": self.texts.get(cmd, "")}, "id": ident}
         if extras := self._vxlan_extras_text(user, cmd, ident):
             return extras
         if cmd == "show sflow":

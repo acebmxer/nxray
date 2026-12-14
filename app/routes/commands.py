@@ -1,5 +1,5 @@
-"""The Commands page: every show command and every action the switch lists, built a word
-at a time.
+"""The Commands page: every show command, action and debugging or troubleshooting command
+the switch lists, built a word at a time.
 
 ``GET /commands`` shows the command being built (``?line=show+ntp``), the words and
 values that may come next (``app/show_commands.py``), a search over the commands' openings
@@ -10,7 +10,8 @@ The page has two groups. The show commands (#168) only read, so a run asks first
 the few that can run for minutes or print a great deal (``is_heavy``). The actions (#169:
 ``?group=actions``) clear, copy, install, restart and so on: ``POST /commands/act`` always
 asks first, with the lines the switch will get shown, and runs with the stored admin login
-(``app/action_commands.py`` says what each does).
+(``app/action_commands.py`` says what each does). The debugging and troubleshooting commands
+(#170: ``?group=troubleshoot``) are run the same way (``app/troubleshooting_commands.py``).
 
 Admins only: the answers include the whole configuration, SNMP communities and password
 hashes among them (the Config page is admin-only for the same reason).
@@ -28,14 +29,8 @@ from urllib.parse import quote_plus
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
-from app.action_commands import (
-    NEEDS_ANSWERS,
-    changes_configuration,
-    confirm_lines,
-    restarts,
-    timeout,
-    warnings,
-)
+from app import action_commands, troubleshooting_commands
+from app.action_commands import NEEDS_ANSWERS
 from app.db import open_db
 from app.dependencies import admin_required, note_activity, require_csrf, stored_switch, templates
 from app.nxapi import NxapiAuthError, NxapiClient, NxapiError, NxapiUnreachable
@@ -44,6 +39,7 @@ from app.security import csrf_token
 from app.show_commands import (
     ACTIONS,
     SHOW,
+    TROUBLESHOOT,
     Step,
     clip_output,
     find_commands,
@@ -60,16 +56,24 @@ router = APIRouter()
 # How long a show command may take before NXray stops waiting, and for the heavy ones.
 RUN_TIMEOUT = 60.0
 HEAVY_TIMEOUT = 300.0
-# Where the builder starts: show commands all begin with "show"; an action begins with
-# whichever first word is chosen.
-STARTS: dict[str, tuple[str, ...]] = {SHOW: ("show",), ACTIONS: ()}
+# Where the builder starts: show commands all begin with "show"; an action or a
+# troubleshooting command begins with whichever first word is chosen.
+STARTS: dict[str, tuple[str, ...]] = {SHOW: ("show",), ACTIONS: (), TROUBLESHOOT: ()}
 START = STARTS[SHOW]
+# What each group that changes the switch says before it runs: warnings, the lines sent, the
+# wait, whether it restarts the switch or leaves the configuration unsaved.
+ABOUT = {ACTIONS: action_commands, TROUBLESHOOT: troubleshooting_commands}
 # More keywords than this and the page offers a box to narrow them down.
 FILTER_FROM = 30
 ACTIONS_OFF = (
     "Actions run as the switch's admin: they are commands outside configuration mode, which "
     "the limited and broad roles do not permit. An NXray admin picks Limited role, and "
     "stores the switch admin login, on the Switch page."
+)
+TROUBLESHOOT_OFF = (
+    "Debugging and troubleshooting commands run as the switch's admin: they are commands outside "
+    "configuration mode, which the limited and broad roles do not permit. An NXray admin picks "
+    "Limited role, and stores the switch admin login, on the Switch page."
 )
 LOGIN_REFUSED = (
     "the switch refused the stored admin login. An NXray admin types it again on the Switch page."
@@ -85,7 +89,8 @@ def commands_url(words: tuple[str, ...], **more: str) -> str:
 
 
 def _group_of(name: str) -> str:
-    return ACTIONS if name == ACTIONS else SHOW
+    """The group named in the address: ``actions``, ``troubleshoot``, or the show commands."""
+    return name if name in (ACTIONS, TROUBLESHOOT) else SHOW
 
 
 def _understand(text: str, group: str = SHOW) -> tuple[tuple[str, ...], Step | None, str | None]:
@@ -126,7 +131,9 @@ def render_commands_page(
     connection, _target, problem = stored_switch(request)
     reached = reached or step(words, group)
     assert reached is not None
-    more = {"group": ACTIONS} if group == ACTIONS else {}
+    asks = group in ABOUT
+    more = {"group": group} if asks else {}
+    about = ABOUT.get(group)
     keywords = [word for word in reached.literals if find.lower() in word.lower()]
     found, many = find_commands(query, group=group)
     return templates.TemplateResponse(
@@ -140,7 +147,7 @@ def render_commands_page(
             "notice": notice,
             "csrf_token": csrf_token(request),
             "group": group,
-            "is_action": group == ACTIONS,
+            "asks_first": asks,
             "words": words,
             "line": " ".join(words),
             "crumbs": [
@@ -157,13 +164,14 @@ def render_commands_page(
             "heavy": is_heavy(words) if group == SHOW else False,
             "result": result,
             "confirm": confirm,
-            "confirm_lines": confirm_lines(words) if group == ACTIONS and words else (),
-            "warnings": warnings(words) if group == ACTIONS else (),
+            "confirm_lines": about.confirm_lines(words) if about and words else (),
+            "warnings": about.warnings(words) if about else (),
             "needs_answers": NEEDS_ANSWERS,
             "can_act": bool(connection and connection.action_changes_enabled),
-            "actions_off": ACTIONS_OFF,
+            "actions_off": TROUBLESHOOT_OFF if group == TROUBLESHOOT else ACTIONS_OFF,
             "show_url": commands_url(STARTS[SHOW]),
             "actions_url": commands_url(STARTS[ACTIONS], group=ACTIONS),
+            "troubleshoot_url": commands_url(STARTS[TROUBLESHOOT], group=TROUBLESHOOT),
             "start_url": commands_url(STARTS[group], **more),
         },
         status_code=400 if error else 200,
@@ -178,11 +186,12 @@ def commands_page(
     value: str = Query("", max_length=300),
     find: str = Query("", max_length=60),
     q: str = Query("", max_length=60),
-    group: str = Query(SHOW, max_length=10),
+    group: str = Query(SHOW, max_length=20),
 ) -> Response:
     """``GET /commands``: the command being built and what may come next. ``value`` is a
     value just typed into a field; it is added to ``line`` when it fits there. ``group`` is
-    ``actions`` for the actions, anything else for the show commands."""
+    ``actions`` for the actions, ``troubleshoot`` for the debugging and troubleshooting
+    commands, anything else for the show commands."""
     kind = _group_of(group)
     words, reached, error = _understand(line, kind)
     if error is None and value.strip():
@@ -265,12 +274,16 @@ def commands_act(
     csrf: str = Form(""),
     line: str = Form("", max_length=1100),
     confirm: str = Form(""),
+    group: str = Form(ACTIONS, max_length=20),
 ) -> Response:
-    """Send the action built on the page, with the stored admin login, and show what the
-    switch printed. Every action asks first (``confirm=yes`` answers), with the lines the
-    switch will get on the page."""
+    """Send the action (or, with ``group=troubleshoot``, the debugging or troubleshooting
+    command) built on the page, with the stored admin login, and show what the switch printed.
+    Every one asks first (``confirm=yes`` answers), with the lines the switch will get on the
+    page."""
     require_csrf(request, csrf)
-    words, reached, error = _understand(line, ACTIONS)
+    kind = TROUBLESHOOT if group == TROUBLESHOOT else ACTIONS
+    about = ABOUT[kind]
+    words, reached, error = _understand(line, kind)
 
     def again(
         message: str | None = None,
@@ -288,7 +301,7 @@ def commands_act(
             notice=notice,
             result=result,
             confirm=confirm,
-            group=ACTIONS,
+            group=kind,
         )
 
     if error is not None:
@@ -301,18 +314,18 @@ def commands_act(
     if connection is None or target is None:
         return again(problem or "No switch is set up yet.")
     if not connection.action_changes_enabled:
-        return again(f"Not run: {ACTIONS_OFF}")
+        return again(f"Not run: {TROUBLESHOOT_OFF if kind == TROUBLESHOOT else ACTIONS_OFF}")
     login = admin_login(request, connection)
     if login is None:
         return again(f"Not run: {NO_ADMIN_LOGIN}")
     if confirm != "yes":
         return again(confirm=True)
     sender = dataclasses.replace(target, username=login[0], password=login[1])
-    restarting = restarts(words)
+    restarting = about.restarts(words)
     refused: dict[str, object] = {"line": text, "text": None}
     try:
         with NxapiClient(sender, transport=request.app.state.nxapi_transport) as client:
-            printed = client.run_action(words, timeout(words))
+            printed = client.run_action(words, about.timeout(words), kind)
     except NxapiUnreachable as exc:
         if not restarting:
             return again(
@@ -326,7 +339,7 @@ def commands_act(
     except NxapiError as exc:
         return again(redact_secrets(connection_error(exc, sender), login[1]), result=refused)
     note_activity(request, username, "Commands", f"Ran {text}", connection.host)
-    if changes_configuration(words):
+    if about.changes_configuration(words):
         with open_db(request.app.state.settings.db_path) as conn:
             set_unsaved_changes(conn, selected_switch_id(request), True)
     shown, cut = clip_output(printed)

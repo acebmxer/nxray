@@ -37,7 +37,7 @@ prose columns; those are a reviewer's job.
 | Render a page | `app/dependencies.py`, `templates` |
 | Add a route | `app/routes/`, one module per area |
 | Run a command on the switch | `app/nxapi.py`, `NxapiClient.show` (and the guarded config methods) |
-| Run any show command or action the switch lists, built from its own list a word at a time | `app/show_commands.py` (`step`, `parse_line`, `find_commands`, `is_heavy`; the group is `show` or `actions`), `app/action_commands.py` (what an action does), the Commands page `app/routes/commands.py`; a show line is sent by `NxapiClient.show_line`, an action by `NxapiClient.run_action` |
+| Run any show command, action or debugging and troubleshooting command the switch lists, built from its own list a word at a time | `app/show_commands.py` (`step`, `parse_line`, `find_commands`, `is_heavy`; the group is `show`, `actions` or `troubleshoot`), `app/troubleshooting_commands.py` (what a debugging or troubleshooting command does), `app/action_commands.py` (what an action does), the Commands page `app/routes/commands.py`; a show line is sent by `NxapiClient.show_line`, an action by `NxapiClient.run_action` |
 | Get NXray's stored switch login | `app/switch_connection.py`, `load_target` |
 | Know which of NXray's switches a page is for | `app/switch_choice.py`, `selected_switch_id`; every per-switch table (history, port labels, backups, open problems) is keyed by that id |
 | Check NXray can reach the switch | `app/switch_setup.py`, `check_connection` |
@@ -335,7 +335,7 @@ printed text (`show running-config spanning-tree`, `show running-config`, `show
 logging last <n>`, `show hardware access-list tcam region`, `show ip dhcp
 snooping binding`, through the `cli_ascii` method).
 `show_line(command, timeout)` is `show_text` for the Commands page: any show command the page built from the switch's list, never shared with another page's read, waiting up to `timeout` seconds.
-`run_action(words, timeout)` is the Commands page's action sender: `terminal dont-ask` and then the command as two commands of one request, checked again against the switch's list of actions (only a whole listed form is sent), printed as the CLI prints it; needs the admin login.
+`run_action(words, timeout, group="actions")` is the Commands page's action sender (the same for the debugging and troubleshooting commands with `group="troubleshoot"`): `terminal dont-ask` and then the command as two commands of one request, checked again against the switch's list for the group (only a whole listed form is sent), printed as the CLI prints it; needs the admin login.
 `SwitchTarget` holds the address and login; its `repr` never shows the
 password. Errors are `NxapiUnreachable`, `NxapiAuthError`, `NxapiCommandError`
 and `NxapiProtocolError`, all subclasses of `NxapiError`. The switch's
@@ -880,10 +880,10 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `interface_settings_change` | `(request, username, form) -> Response` | `POST /interface-settings/change`: one change, after a confirm page; needs the broad role or a stored admin login | router | v0.4.4 |
 | `interface_settings_needs` | `(connection, scope, setting) -> str` | Why a line cannot be sent: mgmt0, sub-interfaces and tunnels are not in the broad role's port list, so they need the stored admin login ("" when it may) | the page's `ProtocolSite` | v0.4.4 |
 | `commands_url` | `(words, **more) -> str` | The Commands page's address for the command being built (`?line=show+ntp`) | `render_commands_page` | v0.4.4 |
-| `render_commands_page` | `(request, username, *, words, reached, find, query, error, notice, result, confirm, group) -> Response` | Shows the Commands page at the words of a group (`show` or `actions`), with a message, the last run's answer and, for a heavy command or an action, the question before it. Reads nothing from the switch | `commands_page`, `commands_run`, `commands_act` | v0.4.4 |
-| `commands_page` | `(request, username, line, value, find, q, group) -> Response` | `GET /commands`: the command being built and what may follow; admins only. `value` is a value typed into a field, added when it fits; `group=actions` builds an action, anything else a show command | router | v0.4.4 |
+| `render_commands_page` | `(request, username, *, words, reached, find, query, error, notice, result, confirm, group) -> Response` | Shows the Commands page at the words of a group (`show`, `actions` or `troubleshoot`), with a message, the last run's answer and, for a heavy command or an action, the question before it. Reads nothing from the switch | `commands_page`, `commands_run`, `commands_act` | v0.4.4 |
+| `commands_page` | `(request, username, line, value, find, q, group) -> Response` | `GET /commands`: the command being built and what may follow; admins only. `value` is a value typed into a field, added when it fits; `group=actions` builds an action, `group=troubleshoot` a debugging or troubleshooting command, anything else a show command | router | v0.4.4 |
 | `commands_run` | `(request, username, csrf, line, confirm) -> Response` | `POST /commands/run`: builds the show command again from the words, sends it with `NxapiClient.show_line` (the stored admin login in the stored mode) and shows what the switch printed; a heavy command asks first | router | v0.4.4 |
-| `commands_act` | `(request, username, csrf, line, confirm) -> Response` | `POST /commands/act`: builds the action again from the words and always asks first, showing the lines; then sends it with `NxapiClient.run_action` and the stored admin login (refused in any other role mode), marks a configuration-changing action unsaved, counts no answer to a restart as sent | router | v0.4.4 |
+| `commands_act` | `(request, username, csrf, line, confirm) -> Response` | `POST /commands/act`: builds the action (or, with `group=troubleshoot`, the debugging or troubleshooting command) again from the words and always asks first, showing the lines; then sends it with `NxapiClient.run_action` and the stored admin login (refused in any other role mode), marks a configuration-changing action unsaved, counts no answer to a restart as sent | router | v0.4.4 |
 | `render_twamp_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the TWAMP server page, with a message | `twamp_page`, `switch_save` | v0.3.0 |
 | `twamp_page` | `(request, username) -> Response` | `GET /twamp`: read live; every role looks, operators and admins change | router | v0.3.0 |
 | `twamp_change` | `(request, username, form) -> Response` | `POST /twamp/change`: one change, after a confirm page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
@@ -1992,9 +1992,10 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `parse_token` | `(word) -> frozenset[str] \| Slot` | One word of a form in `show_commands.txt.gz`: a keyword, the keywords of `<a\|b>`, or the `Slot` a value such as `<int:1-4094>` or `<if>` stands for | `catalog` | v0.4.4 |
-| `catalog` | `(group="show") -> tuple[tuple[Token, ...], ...]` | Every form of a group, read once: the show commands the switch lists in exec mode (17 815, `app/show_commands.txt.gz`) or the actions (2 812, `app/action_commands.txt.gz`) | `step`, `find_commands` | v0.4.4 |
+| `catalog` | `(group="show") -> tuple[tuple[Token, ...], ...]` | Every form of a group, read once: the show commands the switch lists in exec mode (17 815, `app/show_commands.txt.gz`) the actions (2 812, `app/action_commands.txt.gz`) or the debugging and troubleshooting commands (23 643, two files: the forms of the switch's exec list and the forms only its configuration list has) | `step`, `find_commands` | v0.4.4 |
 | `parse_line` | `(text, group="show") -> tuple[str, ...]` | The words of a command line the page was sent; ValueError for one that is too long or holds a control character, or, in the show group, does not start with `show` (an action line may be empty: the first word is not chosen yet) | the Commands routes | v0.4.4 |
 | `step` | `(words, group="show") -> Step \| None` | What may follow the words (keywords, value slots) and whether they are a whole command; None when no listed form starts with them. Each value must pass its slot's check and no word is shortened, so a line it accepts is a listed form | the Commands routes | v0.4.4 |
+| `in_configuration_list` | `(words) -> bool` | True when the words are a whole troubleshooting command that only the switch's configuration list has, not its exec list: it can change the running configuration | `troubleshooting_commands.changes_configuration` | v0.4.4 |
 | `find_commands` | `(query, limit=60, group="show") -> tuple[list[str], bool]` | The openings of a group's listed commands that hold every word of the query, shortest first, and whether more matched | the Commands page | v0.4.4 |
 | `is_heavy` | `(words) -> bool` | True for a command that can run for minutes or print a great deal (tech-support, internal, consistency-checker, forwarding, routing, logging onboard, running-config all): the page asks before sending it | `commands_run`, `render_commands_page` | v0.4.4 |
 | `clip_output` | `(text) -> tuple[str, int]` | The part of an answer the page shows (up to 1 000 000 characters, cut at a line) and how many characters were left out | `commands_run` | v0.4.4 |
@@ -2008,6 +2009,15 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 | `warnings` | `(words) -> tuple[str, ...]` | What the action does, in plain words, for the question before it runs (restart, erase, clear, unsaved change, session-only setting) | `render_commands_page` | v0.4.4 |
 | `confirm_lines` | `(words) -> tuple[str, str]` | The two lines the switch gets, in order: `terminal dont-ask` and the command | `render_commands_page` | v0.4.4 |
 | `timeout` | `(words) -> float` | Seconds to wait for the action's answer: two minutes, ten for the slow openings (`install`, `copy`, `tar`, `format`, `factory-reset` and the like) | `commands_act` | v0.4.4 |
+
+## `app/troubleshooting_commands.py` — what the Commands page's debugging and troubleshooting commands do
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `restarts` | `(words) -> bool` | Always False: none of these commands restarts the whole switch by itself (a `test` command that does is reported as possibly still running) | `commands_act` | v0.4.4 |
+| `changes_configuration` | `(words) -> bool` | True for a command only the switch's configuration list has (`bloggerd log-dump all`, `l2rib event-history ... size ...`): the switch is then marked as having unsaved changes | `commands_act`, `warnings` | v0.4.4 |
+| `warnings` | `(words) -> tuple[str, ...]` | What the command does, in plain words, for the question before it runs (debug on, debug off, debug filter, internal test, restart of a process, a stopped job, a file written, a script run, unsaved change) | `render_commands_page` | v0.4.4 |
+| `timeout` | `(words) -> float` | Seconds to wait for the answer: two minutes, ten for `tac-pac` and `bloggerd` | `commands_act` | v0.4.4 |
 
 ## `app/interface_settings.py` — the interface settings page
 

@@ -11,6 +11,35 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Commands page: every debugging and troubleshooting command the switch lists (#170).** The
+  **Commands** page has a third group, **Troubleshooting**: `debug`, `undebug`, `debug-filter`,
+  `test`, the event-history and log-dump commands (`bloggerd`, `l2rib event-history`, `tac-pac`) and
+  the other commands the issue names, built a word at a time from the switch's own list (23 643
+  forms, kept in `app/troubleshooting_commands.txt.gz`, and `app/troubleshooting_config_commands.txt.gz`
+  for the forms only the switch's configuration list has), with the same search and value fields as
+  the other groups. It covers 1 102 of the 1 119 commands the issue names. Every command asks first
+  and shows the two lines the switch will get (`terminal dont-ask` and the command), and says in
+  plain words what it does: a `debug` turns on debug messages that do not show on the page and make
+  the switch work harder (`undebug all` turns them off), `undebug` turns them off, `debug-filter`
+  narrows what they record, a `test` is an internal test for Cisco's support staff that can disturb
+  forwarding or crash the switch, `restart igmp` and `restart mld` restart that part of the
+  software, `tac-pac` and `bloggerd` write files to the switch's storage and wait up to ten minutes.
+  A command runs with the stored admin login only (it is a command outside configuration mode,
+  which the limited and broad roles do not permit); with another role the page says so and sends
+  nothing. A command only the switch's configuration list has (`bloggerd log-dump all`,
+  `l2rib event-history mac size medium`, `terminal log-all` and about a hundred more) leaves the
+  switch marked as having unsaved changes. Each run is written to the Activity log. Decided: 17 of
+  the 1 119 are not on the page. Eight (`debug all`, `debug-filter all`, `dest`, `iif`, `l2 hg2`,
+  `l4`, `pktmgr inband-frame`, `test forwarding pd-history`) have no form in the switch's list. Nine
+  only open a shell, or take a command line for one (`bfshell`, `bfshell cmd`, `bfshell module`,
+  `innoshell`, `innoshell cmd`, `innoshell module`, `bcm-shell module`, `dchal module`,
+  `tahoe-python module`): a shell waits for typing the page cannot give it, and NXray never sends
+  free text as a command. Four forms whose last value is a float, a range or a crossbar number
+  (`test hardware internal forwarding L3 modify ... copp scale-factor`, `test hardware access-list lou
+  expansion`, `test led <xbar>`) are left out because the page has no check for those values. Not
+  tried on a switch beyond two plain-line sends of configuration-list commands: the forms are the
+  switch's own list, a form the switch refuses is shown with its reason, and no debug, test or log
+  dump was run through NXray.
 - **Commands page: every action the switch lists (#169).** The **Commands** page has a second
   group, **Actions**: the commands that clear, copy, install, restart and the like, built a word at
   a time from the switch's own list (2 812 forms, kept in `app/action_commands.txt.gz`), with the

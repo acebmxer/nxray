@@ -1,5 +1,6 @@
 """The commands of the Commands page, and the builder that walks them: the show commands
-(#168) and the actions, the commands that clear, copy, install, restart and so on (#169).
+(#168), the actions, the commands that clear, copy, install, restart and so on (#169), and
+the debugging and troubleshooting commands (#170).
 
 ``app/show_commands.txt.gz`` holds every ``show`` command the switch lists in exec mode
 (NX-OS 9.3(16), ``show cli list``) and ``app/action_commands.txt.gz`` the forms of the
@@ -7,8 +8,12 @@ actions issue #169 names, one form per line, the value of each argument written 
 ``<int:1-4094>``, ``<str>``, ``<if>`` and so on (``scripts/build_show_commands.py`` makes
 both). This module reads those files and answers one question the page asks again and
 again: given the words chosen so far, what may come next, and is what is chosen already a
-whole command? The two lists are the *groups* ``show`` and ``actions``; every function
-that reads a list takes the group, ``show`` unless told otherwise.
+whole command? The lists are the *groups* ``show``, ``actions`` and ``troubleshoot``; every
+function that reads a list takes the group, ``show`` unless told otherwise. The
+troubleshooting group has two files: ``app/troubleshooting_commands.txt.gz`` (the forms of
+the switch's exec list) and ``app/troubleshooting_config_commands.txt.gz`` (the forms only its
+configuration list has, such as ``bloggerd log-dump all``, which change the running
+configuration); ``in_configuration_list`` tells which a whole command came from.
 
 Nothing here sends a free-typed command. A command is built from words of the switch's
 own list and from values that each passed the check of the slot they fill (a number
@@ -18,7 +23,8 @@ switch accepts ``sh int br``, NXray only sends whole words. The one slot that ta
 words is ``text`` (a description, the value of a CLI variable): each of its words is a
 plain word, and the list's forms whose text is a whole command line are not in the files.
 
-Not tried on a switch for every line (there are 17 815 show forms and 2 812 action forms):
+Not tried on a switch for every line (there are 17 815 show forms, 2 812 action forms and
+23 643 troubleshooting forms):
 the lines are the switch's own list, and a line the switch refuses is shown with its reason.
 """
 
@@ -33,10 +39,19 @@ from pathlib import Path
 
 DATA_FILE = Path(__file__).resolve().parent / "show_commands.txt.gz"
 ACTIONS_FILE = Path(__file__).resolve().parent / "action_commands.txt.gz"
+TROUBLESHOOT_FILE = Path(__file__).resolve().parent / "troubleshooting_commands.txt.gz"
+TROUBLESHOOT_CONFIG_FILE = (
+    Path(__file__).resolve().parent / "troubleshooting_config_commands.txt.gz"
+)
 SHOW = "show"
 ACTIONS = "actions"
-# The command lists, by group.
-DATA_FILES = {SHOW: DATA_FILE, ACTIONS: ACTIONS_FILE}
+TROUBLESHOOT = "troubleshoot"
+# The command lists, by group: the files whose forms the group holds.
+DATA_FILES = {
+    SHOW: (DATA_FILE,),
+    ACTIONS: (ACTIONS_FILE,),
+    TROUBLESHOOT: (TROUBLESHOOT_FILE, TROUBLESHOOT_CONFIG_FILE),
+}
 
 # How much of a command's printed answer the page shows (the rest is cut, and the page says so).
 MAX_OUTPUT = 1_000_000
@@ -264,17 +279,23 @@ class Step:
 
 
 @cache
-def catalog(group: str = SHOW) -> tuple[tuple[Token, ...], ...]:
-    """Every listed form of ``group``, as tokens."""
+def _file_forms(path: Path) -> tuple[tuple[Token, ...], ...]:
+    """Every form of one command file, as tokens."""
     seen: dict[str, Token] = {}
     forms = []
-    with gzip.open(DATA_FILES[group], "rt", encoding="utf-8") as handle:
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
         for line in handle:
             words = line.split()
             if not words:
                 continue
             forms.append(tuple(seen.setdefault(word, parse_token(word)) for word in words))
     return tuple(forms)
+
+
+@cache
+def catalog(group: str = SHOW) -> tuple[tuple[Token, ...], ...]:
+    """Every listed form of ``group``, as tokens."""
+    return tuple(form for path in DATA_FILES[group] for form in _file_forms(path))
 
 
 def _takes(token: Token, word: str) -> bool:
@@ -323,7 +344,17 @@ def parse_line(text: str, group: str = SHOW) -> tuple[str, ...]:
 def step(words: tuple[str, ...], group: str = SHOW) -> Step | None:
     """What may follow ``words``, or None when no listed form starts with them. The step's
     words are the ones to send: keywords as the list spells them."""
-    forms: list[tuple[Token, ...]] = list(catalog(group))
+    return _walk(list(catalog(group)), words)
+
+
+def in_configuration_list(words: tuple[str, ...]) -> bool:
+    """True when ``words`` are a whole troubleshooting command that only the switch's
+    configuration list has (not its exec list): it changes the running configuration."""
+    reached = _walk(list(_file_forms(TROUBLESHOOT_FILE)), words)
+    return reached is None or not reached.complete
+
+
+def _walk(forms: list[tuple[Token, ...]], words: tuple[str, ...]) -> Step | None:
     spelled: list[str] = []
     for index, word in enumerate(words):
         forms = [

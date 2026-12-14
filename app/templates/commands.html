@@ -2,11 +2,13 @@
 {% block title %}Commands — NXray{% endblock %}
 
 {% block content %}
-{# The address ends in &group=actions for the actions and says nothing for the show commands. #}
-{% set group_arg = "&group=actions" if is_action else "" %}
+{# The address ends in &group=actions or &group=troubleshoot and says nothing for the show commands. #}
+{% set group_arg = ("&group=" ~ group) if asks_first else "" %}
 <p class="breadcrumb"><a href="/switch-admin">← Switch admin</a></p>
 <h1 class="page-title">Commands</h1>
-{% if is_action %}
+{% if group == "troubleshoot" %}
+<p class="lead">Every debugging and troubleshooting command the switch lists (debug, undebug, debug-filter, test and the like), built one word at a time. These do something inside the switch: NXray always shows the lines it will send and asks first. What the switch prints appears under the command; the debug messages themselves do not.</p>
+{% elif asks_first %}
 <p class="lead">Every action the switch lists (clear, copy, install, restart and the like), built one word at a time. An action does something to the switch: NXray always shows the lines it will send and asks first. What the switch prints appears under the command.</p>
 {% else %}
 <p class="lead">Every show command the switch lists, built one word at a time. A show command only reads: it changes nothing on the switch. What the switch prints appears under the command.</p>
@@ -22,16 +24,17 @@
 </div>
 {% else %}
 <nav class="button-row" aria-label="Kind of command">
-  <a class="btn {{ 'btn-quiet' if is_action else 'btn-primary' }}" href="{{ show_url }}"{% if not is_action %} aria-current="page"{% endif %}>Show commands</a>
-  <a class="btn {{ 'btn-primary' if is_action else 'btn-quiet' }}" href="{{ actions_url }}"{% if is_action %} aria-current="page"{% endif %}>Actions</a>
+  <a class="btn {{ 'btn-quiet' if asks_first else 'btn-primary' }}" href="{{ show_url }}"{% if not asks_first %} aria-current="page"{% endif %}>Show commands</a>
+  <a class="btn {{ 'btn-primary' if group == 'actions' else 'btn-quiet' }}" href="{{ actions_url }}"{% if group == 'actions' %} aria-current="page"{% endif %}>Actions</a>
+  <a class="btn {{ 'btn-primary' if group == 'troubleshoot' else 'btn-quiet' }}" href="{{ troubleshoot_url }}"{% if group == 'troubleshoot' %} aria-current="page"{% endif %}>Troubleshooting</a>
 </nav>
 
 <section class="card">
   <h2 class="card-title">Find a command</h2>
   <form method="get" action="/commands" class="row-form search-form">
     <input type="hidden" name="line" value="{{ line }}">
-    {% if is_action %}<input type="hidden" name="group" value="actions">{% endif %}
-    <input name="q" aria-label="Words of the command" type="text" value="{{ query }}" maxlength="60" spellcheck="false" autocomplete="off" placeholder="{{ 'clear counters, install, reload' if is_action else 'ntp, spanning-tree, logging level' }}">
+    {% if asks_first %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+    <input name="q" aria-label="Words of the command" type="text" value="{{ query }}" maxlength="60" spellcheck="false" autocomplete="off" placeholder="{{ 'debug ip arp, undebug all, test packet-tracer' if group == 'troubleshoot' else ('clear counters, install, reload' if asks_first else 'ntp, spanning-tree, logging level') }}">
     <button type="submit" class="btn btn-quiet">Find</button>
     {% if query %}<a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}{{ group_arg }}">Clear</a>{% endif %}
   </form>
@@ -48,20 +51,21 @@
 <section class="card">
   <h2 class="card-title">The command</h2>
   <p class="builder-line mono">{% if crumbs %}{% for word, url in crumbs %}<a href="{{ url }}" title="Go back to here">{{ word }}</a>{% if not loop.last %} {% endif %}{% endfor %}{% else %}<span class="note">Pick the first word below.</span>{% endif %}</p>
-  {% if words|length > (0 if is_action else 1) %}<p class="note"><a href="{{ start_url }}">Start over</a></p>{% endif %}
+  {% if words|length > (0 if asks_first else 1) %}<p class="note"><a href="{{ start_url }}">Start over</a></p>{% endif %}
 
   {% if not confirm %}
   {% if reached.complete %}
-  {% if is_action and not can_act %}
+  {% if asks_first and not can_act %}
   <p class="note">{{ actions_off }}</p>
   {% else %}
-  <form method="post" action="{{ '/commands/act' if is_action else '/commands/run' }}" class="inline">
+  <form method="post" action="{{ '/commands/act' if asks_first else '/commands/run' }}" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <input type="hidden" name="line" value="{{ line }}">
+    {% if asks_first %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
     <button type="submit" class="btn btn-primary">Run on the switch</button>
   </form>
   {% endif %}
-  {% if is_action %}<p class="note">NXray asks once more first, and shows the lines it will send.</p>{% endif %}
+  {% if asks_first %}<p class="note">NXray asks once more first, and shows the lines it will send.</p>{% endif %}
   {% if heavy %}<p class="note">This one can run for minutes or print a great deal while the switch works harder: NXray asks once more first.</p>{% endif %}
   {% elif words %}
   <p class="note">Not a whole command yet: add what comes next.</p>
@@ -71,7 +75,7 @@
   {% endif %}
   {% endif %}
 
-  {% if confirm and is_action %}
+  {% if confirm and asks_first %}
   <div class="alert alert-warn" role="alert">
     <p><strong>Run {{ line }}?</strong> The switch gets these lines, in this order:</p>
     <pre class="mono">{% for sent in confirm_lines %}{{ sent }}
@@ -81,6 +85,7 @@
     <form method="post" action="/commands/act" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
       <input type="hidden" name="line" value="{{ line }}">
+      <input type="hidden" name="group" value="{{ group }}">
       <input type="hidden" name="confirm" value="yes">
       <button type="submit" class="btn btn-primary">Yes, run it</button>
       <a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}{{ group_arg }}">Cancel</a>
@@ -102,7 +107,7 @@
   {% for slot in reached.slots %}
   <form method="get" action="/commands" class="row-form value-form">
     <input type="hidden" name="line" value="{{ line }}">
-    {% if is_action %}<input type="hidden" name="group" value="actions">{% endif %}
+    {% if asks_first %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
     <label for="value-{{ loop.index }}">Add {{ slot.hint }}</label>
     <input id="value-{{ loop.index }}" name="value" type="text" maxlength="255" spellcheck="false" autocomplete="off" required>
     <button type="submit" class="btn btn-quiet">Add</button>
@@ -114,7 +119,7 @@
   {% if keyword_total >= filter_from %}
   <form method="get" action="/commands" class="row-form search-form">
     <input type="hidden" name="line" value="{{ line }}">
-    {% if is_action %}<input type="hidden" name="group" value="actions">{% endif %}
+    {% if asks_first %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
     <input name="find" aria-label="Narrow the words" type="text" value="{{ find }}" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Narrow the {{ keyword_total }} words">
     <button type="submit" class="btn btn-quiet">Narrow</button>
     {% if find %}<a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}{{ group_arg }}">Show all</a>{% endif %}
