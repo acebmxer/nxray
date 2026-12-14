@@ -78,6 +78,7 @@ from app.system_settings_access import (
     check_fabric_server,
     fabric_instances,
 )
+from app.system_settings_features import FEATURE_SETTINGS
 from app.system_settings_hardware import HARDWARE_SCOPES, HARDWARE_SETTINGS, hardware_instances
 from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
@@ -459,6 +460,7 @@ _SYSTEM = Scope(
         *ACCESS_SETTINGS,
         *MONITOR_SETTINGS,
         *HARDWARE_SETTINGS,
+        *FEATURE_SETTINGS,
     ),
 )
 

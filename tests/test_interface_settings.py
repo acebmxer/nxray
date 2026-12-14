@@ -168,6 +168,7 @@ OVERRIDES = {
     "nd_ra_bootfile": {"url": "http://192.0.2.1/boot"},
     "nd_prefix": {"valid": "100", "preferred": "infinite"},
     "nd_prefix_default": {"valid": "100", "preferred": "infinite"},
+    "dot1x_order": {"order": "mab dot1x"},
 }
 
 IDENTS = {

@@ -318,6 +318,7 @@ def _sample(spec: Field) -> str:
         "secret": "Sekr1t",
         "text": "note",
         "interface": "Vlan10",
+        "ifname": "Ethernet1/1",
         "source": "loopback0",
         "vrf": "lab",
         "net": "49.0001.1920.0000.2001.00",

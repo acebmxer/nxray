@@ -263,6 +263,32 @@ _HSRP_GROUP = Scope(
             ),
         ),
         Setting(
+            key="preempt_delay_reload",
+            label="Wait before taking over: after the switch starts",
+            line="preempt delay reload {reload}[ minimum {minimum}][ sync {sync}]",
+            fields=(
+                _int("reload", "After the switch starts (seconds)", 0, 3600),
+                _int("minimum", "After coming up (seconds)", 0, 3600, optional=True),
+                _int("sync", "For other software to catch up (seconds)", 0, 3600, optional=True),
+            ),
+            removable=False,
+            group="Who answers",
+            help="The same as the setting above, with only the waits that matter to you "
+            "given. To stop taking over, remove Take over when better.",
+        ),
+        Setting(
+            key="preempt_delay_sync",
+            label="Wait before taking over: for other software",
+            line="preempt delay sync {sync}[ minimum {minimum}][ reload {reload}]",
+            fields=(
+                _int("sync", "For other software to catch up (seconds)", 0, 3600),
+                _int("minimum", "After coming up (seconds)", 0, 3600, optional=True),
+                _int("reload", "After the switch starts (seconds)", 0, 3600, optional=True),
+            ),
+            removable=False,
+            group="Who answers",
+        ),
+        Setting(
             key="track",
             label="Lower priority when a tracked object goes down",
             line="track {object}[ decrement {decrement}]",

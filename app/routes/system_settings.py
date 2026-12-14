@@ -25,6 +25,7 @@ from app.system_settings import (
     load_system_settings_page,
 )
 from app.system_settings_access import SIGN_IN_KEYS, SIGN_IN_SCOPES
+from app.system_settings_features import TACACS_KEYS
 from app.system_settings_monitor import EVENT_MANAGER_KEYS
 from app.system_settings_more import BOOT_KEYS
 
@@ -46,9 +47,9 @@ BOOT_NEEDS_STORED_LOGIN = (
 
 
 SIGN_IN_NEEDS_STORED_LOGIN = (
-    "Not changed: this line decides who may sign in to the switch (aaa, radius-server or "
-    "role), so NXray's broad role refuses it. An NXray admin picks Limited role, and stores "
-    "the switch admin login, on the Switch page."
+    "Not changed: this line decides who may sign in to the switch (aaa, radius-server, "
+    "tacacs-server or role), so NXray's broad role refuses it. An NXray admin picks Limited "
+    "role, and stores the switch admin login, on the Switch page."
 )
 
 
@@ -66,7 +67,7 @@ def system_settings_needs(connection: SwitchConnection, scope: str, setting: str
         return ""
     if setting in BOOT_KEYS:
         return BOOT_NEEDS_STORED_LOGIN
-    if setting in SIGN_IN_KEYS or scope in SIGN_IN_SCOPES:
+    if setting in SIGN_IN_KEYS or setting in TACACS_KEYS or scope in SIGN_IN_SCOPES:
         return SIGN_IN_NEEDS_STORED_LOGIN
     if setting in EVENT_MANAGER_KEYS:
         return EVENT_MANAGER_NEEDS_STORED_LOGIN

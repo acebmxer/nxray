@@ -1527,6 +1527,8 @@ Cisco's guide, because the switch's list has none while the feature is off. Left
 module` and `attach console module` (they open a shell on a module). None of these lines was tried
 on a switch: it has none of the hardware, and a line it refuses is shown with its reason.
 
+**Lines of features this switch has switched off (#173, #174).** They sit on the Interface settings, Switch-wide settings and routing pages. The `tacacs-server` lines are refused by the broad role, so they need the stored admin login. The switch listed each command with its feature on; the feature was turned off again afterwards.
+
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
 and are off with the limited role. TWAMP reads `show feature`, `show ip sla twamp session`,

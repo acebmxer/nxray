@@ -271,10 +271,12 @@ def _per_family(
     help: str = "",
     group: str = "Settings",
     families: tuple[str, ...] = ("ip", "ipv6"),
+    no_line: str | None = None,
 ) -> tuple[Setting, ...]:
     """The IPv4 line (``line`` starts with ``ip ``) and its ``ipv6`` twin.
 
-    The IPv4 one keeps ``key``; the IPv6 one gets ``key`` + "6".
+    The IPv4 one keeps ``key``; the IPv6 one gets ``key`` + "6". ``no_line`` is the IPv4 remove
+    line when it is not ``no`` and the line (it starts with ``no ip ``).
     """
     found = []
     for family in families:
@@ -284,6 +286,9 @@ def _per_family(
                 f"{label} ({'IPv4' if family == 'ip' else 'IPv6'})",
                 line if family == "ip" else "ipv6 " + line[3:],
                 tuple(fields),
+                no_line=(
+                    no_line if family == "ip" or no_line is None else "no ipv6 " + no_line[6:]
+                ),
                 help=help,
                 group=group,
             )
@@ -722,6 +727,32 @@ _ISIS_AF6_MORE = (
 
 _EIGRP_TAG = _tag()
 
+# #173: interface lines the switch lists for EIGRP once it is on.
+_EIGRP_INTERFACE_MORE = (
+    *_per_family(
+        "mtu",
+        "Largest packet",
+        "ip mtu eigrp {tag} {bytes}",
+        (_EIGRP_TAG, _number("bytes", "Bytes", 210, 16384, hint="Default 1500")),
+        help="The biggest EIGRP packet this interface sends.",
+        group="Timers",
+    ),
+    *_per_family(
+        "offset_list",
+        "Offset list",
+        "ip offset-list eigrp {tag} {list_kind} {list_name} {direction} {offset}",
+        (
+            _EIGRP_TAG,
+            *_list_fields(),
+            _number("offset", "Add to the metric", 0, 2147483647),
+        ),
+        no_line="no ip offset-list eigrp {tag} {list_kind} {list_name} {direction}",
+        help="Add to the metric of the routes the list permits, heard here or sent from here, "
+        "to make that path less liked.",
+        group="Routes",
+    ),
+)
+
 _EIGRP_INTERFACE = (
     *_per_family(
         "ip_router",
@@ -1094,7 +1125,7 @@ EIGRP = Protocol(
         _EIGRP_PROCESS,
         _EIGRP_VRF,
         _EIGRP_AF,
-        _interface_scope(_EIGRP_INTERFACE, "EIGRP lines on one interface."),
+        _interface_scope(_EIGRP_INTERFACE + _EIGRP_INTERFACE_MORE, "EIGRP lines on one interface."),
     ),
     about="Make a process, give it an AS number, then turn EIGRP on for each "
     "interface. IPv6 needs the IPv6 address family and its own AS number.",
@@ -1150,6 +1181,18 @@ _RIP_AF = (
 )
 
 _RIP_TAG = _tag()
+
+# #173: interface lines the switch lists for RIP once it is on.
+_RIP_INTERFACE_MORE = (
+    *_per_family(
+        "offset_list",
+        "Offset list",
+        "ip rip offset-list {offset}",
+        (_number("offset", "Add to the metric", 1, 15),),
+        help="Add this to the metric of the routes on this interface, to make the path less liked.",
+        group="Routes",
+    ),
+)
 
 _RIP_INTERFACE = (
     *_per_family(
@@ -1428,7 +1471,7 @@ RIP = Protocol(
         _RIP_PROCESS_SCOPE,
         _RIP_VRF,
         _RIP_AF_SCOPE,
-        _interface_scope(_RIP_INTERFACE, "RIP lines on one interface."),
+        _interface_scope(_RIP_INTERFACE + _RIP_INTERFACE_MORE, "RIP lines on one interface."),
     ),
     about="Make a process, add the IPv4 (or IPv6) address family, then turn RIP on "
     "for each interface. RIP suits small, simple networks; it counts at most 15 hops.",
@@ -1689,6 +1732,26 @@ _ISIS_AF = (
 )
 
 _ISIS_TAG = _tag()
+
+# #173: interface lines the switch lists for IS-IS once it is on.
+_ISIS_INTERFACE_MORE = (
+    Setting(
+        "mtu_check",
+        "Check the MTU of hellos",
+        "isis mtu-check [{level}]",
+        (_level(optional=True),),
+        help="Refuse a neighbor whose hello shows a different MTU.",
+        group="IS-IS on this interface",
+    ),
+    Setting(
+        "retransmit_throttle",
+        "LSP resend throttle",
+        "isis retransmit-throttle-interval {ms}",
+        (_number("ms", "Milliseconds", 20, 65535),),
+        help="The shortest wait between two resent LSPs on this interface.",
+        group="Timers",
+    ),
+)
 
 _ISIS_INTERFACE = (
     Setting(
@@ -2087,7 +2150,7 @@ ISIS = Protocol(
         _ISIS_PROCESS,
         _ISIS_VRF,
         _ISIS_AF_SCOPE,
-        _interface_scope(_ISIS_INTERFACE, "IS-IS lines on one interface."),
+        _interface_scope(_ISIS_INTERFACE + _ISIS_INTERFACE_MORE, "IS-IS lines on one interface."),
     ),
     about="Make a process, give it a NET, then turn IS-IS on for each interface "
     "(IPv4 and IPv6 separately).",

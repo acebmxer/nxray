@@ -1070,17 +1070,51 @@ def _interface_settings(version: int) -> tuple[Setting, ...]:
         ),
     ]
     if version == 6:
-        found.append(
+        found += [
             Setting(
                 "instance",
                 "Instance ID",
                 "ospfv3 instance {instance}",
                 (_number("instance", "Instance", 0, 255, "Default 0; both ends must match"),),
                 group="OSPF on this interface",
-            )
-        )
+            ),
+            Setting(
+                "auth_disable",
+                "No authentication here",
+                "ospfv3 authentication disable",
+                help="Leave this interface out when the area asks for authentication.",
+                group="Authentication",
+            ),
+            Setting(
+                "auth_ipsec",
+                "IPsec authentication",
+                "ospfv3 authentication ipsec spi {spi} {algorithm} {key}",
+                (
+                    _number(
+                        "spi",
+                        "SPI",
+                        256,
+                        4294967295,
+                        "The security parameter index; both ends must match",
+                    ),
+                    Field("algorithm", "Algorithm", "choice", choices=("md5", "sha1")),
+                    Field("key", "Key", "secret"),
+                ),
+                no_line="no ospfv3 authentication ipsec spi {spi}",
+                help="Sign every OSPFv3 packet on this interface with an IPsec key.",
+                warning="The neighbor must use the same SPI, algorithm and key, or it drops out.",
+                group="Authentication",
+            ),
+        ]
         return tuple(found)
     found += [
+        Setting(
+            "advertise_subnet",
+            "Advertise the real subnet (loopback)",
+            "ip ospf advertise-subnet",
+            help="Advertise a loopback with its own prefix length instead of as a /32 host route.",
+            group="OSPF on this interface",
+        ),
         Setting(
             "authentication",
             "Authentication",

@@ -15,6 +15,8 @@ from app.protocols import Protocol, build_change
 from app.protocols_igp import EIGRP, ISIS, PROTOCOLS, RIP, parse_eigrp, parse_isis, parse_rip
 from tests.conftest import load_fixture
 from tests.stage6a_cases import IGP_CASES
+from tests.stage6b_cases import IGP_CASES as IGP_CASES_6B
+from tests.stage6b_cases import IGP_NO_LINES
 
 # ---- reading -----------------------------------------------------------------
 
@@ -592,6 +594,7 @@ CASES = [
     *[(RIP, *case) for case in _RIP_CASES],
     *[(ISIS, *case) for case in _ISIS_CASES],
     *[({"EIGRP": EIGRP, "RIP": RIP, "ISIS": ISIS}[p], *case) for p, *case in IGP_CASES],
+    *[({"EIGRP": EIGRP, "RIP": RIP, "ISIS": ISIS}[p], *case) for p, *case in IGP_CASES_6B],
 ]
 
 # Settings whose "remove" line is not "no " + the set line.
@@ -601,6 +604,7 @@ NO_LINES = {
     ("eigrp", "process", "stub_words"): "no stub",
     ("eigrp", "vrf", "stub_words"): "no stub",
     ("eigrp", "af", "stub_words"): "no stub",
+    **IGP_NO_LINES,
 }
 
 

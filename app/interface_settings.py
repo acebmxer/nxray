@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass
 
 from app.config_tools import config_sections
+from app.interface_settings_features import ROWS as FEATURE_ROWS
 from app.interface_settings_ip import ROWS as IP_ROWS
 from app.interface_settings_kit import (
     CHANNEL,
@@ -85,6 +86,7 @@ ROWS: tuple[Row, ...] = (
         )
     ),
     *VIRTUAL_ROWS,
+    *FEATURE_ROWS,
 )
 
 _ETHERNET_NAME = re.compile(r"Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?")

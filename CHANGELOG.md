@@ -11,6 +11,30 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Settings of other features this switch has switched off (#173, #174).** The Interface
+  settings page gains the port and interface lines of features that are off here: 802.1X
+  (`dot1x authentication order`, MAB with EAP), DHCP option 82 and smart relay, UDP relay, PTP
+  (MAC forwardable and non-forwardable, delay threshold, profile override, transport),
+  `ttag-strip`, vPC `orphan-port suspend`, `switchport trunk pruning vlan`, and "back to default
+  passive" for OSPF, OSPFv3, IS-IS and EIGRP. The routing pages gain EIGRP, RIP and IS-IS
+  interface lines (`mtu`, `offset-list`, `shutdown`, `isis mtu-check`, `isis
+  retransmit-throttle`), OSPF `advertise-subnet` and OSPFv3 IPsec authentication, PIM, PIM6 and
+  MSDP VRF lines (rate limits, RP candidates, register, SPT, state limit),
+  BFD echo, interval and per-link lines, HSRP `preempt delay reload|sync`, IP SLA entry lines
+  and vPC domain lines. **Switch-wide settings** gains logging levels of 43 more facilities,
+  TACACS+ lines (these need the stored admin login, as the broad role refuses `tacacs-server`),
+  scheduler mail and AAA lines, PTP, DHCP and UDP, private VLAN, UDLD reset, VTP, HSRP, static
+  route BFD, event history of EIGRP, MFWD, MSDP, PIM, NVE, ORIB and fabric multicast, VXLAN UDP
+  port, fabric forwarding and fabric database lines, PIM isolate and extranet, and the Kubernetes
+  server. The NVE interface and the EVPN lines of ports gain `host-reachability`, `overlay-
+  encapsulation`, `redundancy-group`, `suppress mac-route`, `ethernet-segment`, `evpn
+  multihoming|multisite ... tracking` and `fabric forwarding mode`. **Not built yet:** 137 of the
+  375 commands of #174, the ones inside sub-modes with no page (sensor groups, OpenFlow switches,
+  LDAP search maps, fabric profile maps, VNI, ITD port groups, VRF OSPF lines and more), and
+  `rip shutdown`, `isis bfd disable`, `isis hello-padding always`, `ip mfwd mstatic register`
+  and `test imp`; the tests name each with its reason. Nothing was tried on a switch except
+  reading its command list with each feature turned on and off again.
+
 - **Settings of routing features this switch has switched off (#172).** Every command the
   switch lists for BGP, OSPF, OSPFv3, EIGRP, IS-IS and RIP once they are on (277 different
   commands) now has a place on the protocol pages. **BGP** has new places for the other address

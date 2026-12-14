@@ -157,6 +157,100 @@ def _measure(key: str, label: str, line: str, fields: tuple[Field, ...], hint: s
     )
 
 
+# The lines the switch lists inside an operation besides the ones above (#174): the traffic class,
+# the destination of a TCP or UDP probe, a jitter probe's clock, precision and packet priority, and
+# the ``default`` form of each setting. A probe takes only the lines of its own kind; the switch
+# refuses the others with its reason.
+_DEFAULTS = (
+    "frequency",
+    "threshold",
+    "timeout",
+    "owner",
+    "tag",
+    "tos",
+    "traffic-class",
+    "request-data-size",
+    "verify-data",
+    "data-pattern",
+    "precision",
+    "operation-packet-priority",
+    "clock-tolerance",
+    "history buckets-kept",
+    "history distributions-of-statistics-kept",
+    "history enhanced",
+    "history filter",
+    "history hours-of-statistics-kept",
+    "history lives-kept",
+    "history statistics-distribution-interval",
+)
+
+
+def _check_clock(values: dict[str, str]) -> None:
+    high = {"absolute": 100000, "percent": 100}[values["kind"]]
+    if int(values["value"]) > high:
+        raise ValueError(f"Tolerance is a number from 0 to {high}")
+
+
+_MORE = (
+    Setting(
+        key="traffic_class",
+        label="Traffic class",
+        line="traffic-class {value}",
+        no_line="no traffic-class",
+        group="Packets",
+        fields=(Field("value", "Class", "int", 1, 255),),
+        help="The IPv6 traffic class of the probe's packets.",
+    ),
+    Setting(
+        key="dest_ipaddr",
+        label="Destination address (TCP, UDP, jitter)",
+        line="dest-ipaddr {address}",
+        no_line="no dest-ipaddr",
+        group="Packets",
+        fields=(Field("address", "Address", "host", hint="An IP address or a name"),),
+        help="Where a TCP, UDP or jitter probe is sent.",
+    ),
+    Setting(
+        key="clock_tolerance",
+        label="Clock tolerance (jitter)",
+        line="clock-tolerance ntp oneway {kind} {value}",
+        no_line="no clock-tolerance",
+        group="Jitter",
+        fields=(
+            Field("kind", "As", "choice", choices=("absolute", "percent")),
+            Field("value", "Tolerance", "int", 0, 100000, hint="Microseconds, or a percentage"),
+        ),
+        check=_check_clock,
+    ),
+    Setting(
+        key="precision",
+        label="Precision (jitter)",
+        line="precision {unit}",
+        no_line="no precision",
+        group="Jitter",
+        fields=(Field("unit", "Unit", "choice", choices=("microseconds", "milliseconds")),),
+    ),
+    Setting(
+        key="packet_priority",
+        label="Packet priority (jitter)",
+        line="operation-packet-priority {priority}",
+        no_line="no operation-packet-priority",
+        group="Jitter",
+        fields=(Field("priority", "Priority", "choice", choices=("high", "normal")),),
+    ),
+    Setting(
+        key="default_line",
+        label="Back to the default",
+        line="default {what}",
+        group="Back to the default",
+        removable=False,
+        button="Reset",
+        fields=(Field("what", "Setting", "choice", choices=_DEFAULTS),),
+        help="Put one setting of this entry back to what the switch does without it.",
+    ),
+)
+
+
 _ENTRY = Scope(
     key="entry",
     label="IP SLA entry",
@@ -400,6 +494,7 @@ _ENTRY = Scope(
                 Field("buckets", "Buckets", "int", 1, 100),
             ),
         ),
+        *_MORE,
     ),
 )
 
