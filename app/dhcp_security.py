@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.acls import layer3_names
+from app.acls import capture_field, layer3_names
 from app.config_tools import RUNNING_COMMAND, config_sections
 from app.features import feature_states
 from app.nxapi import NxapiClient, NxapiCommandError
@@ -44,6 +44,7 @@ from app.protocols import (
     Setting,
     Table,
     build_change,
+    found_values,
     interface_field,
     port_field,
 )
@@ -332,6 +333,14 @@ ARP_ACL = Scope(
             "its number is needed) and add it again",
             group="Entries",
         ),
+        Setting(
+            "capture",
+            "Capture session",
+            "capture session {session}",
+            (capture_field(),),
+            help="Every packet the ACL permits is also copied to this ACL capture session",
+            group="Options",
+        ),
     ),
     create=True,
     create_label="Make an ARP ACL",
@@ -375,6 +384,7 @@ class DhcpConfig:
     ports: dict[str, PortDhcp] = field(default_factory=dict)
     servers: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)  # family, ip, vrf
     arp_acls: dict[str, list[str]] = field(default_factory=dict)
+    arp_options: dict[str, list[str]] = field(default_factory=dict)  # the lines that are no entry
 
 
 _SWITCH_FLAGS = {
@@ -440,6 +450,7 @@ def parse_dhcp_config(config: str) -> DhcpConfig:
             _interface(found, words[1], body)
         elif len(words) == 3 and words[:2] == ["arp", "access-list"]:
             found.arp_acls[words[2]] = [line for line in body if line.split()[0].isdigit()]
+            found.arp_options[words[2]] = [line for line in body if not line.split()[0].isdigit()]
         elif not body:
             _top_line(found, header)
     return found
@@ -539,7 +550,10 @@ def parse_dhcp(
         facts_list = [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in entries]
         used = [vlans for acl, vlans in config.arp_filters if acl == name]
         facts_list.append(("For VLANs", ", ".join(used) or "none yet"))
-        instances.append(Instance("arp_acl", {"name": name}, name, tuple(facts_list)))
+        values = found_values(ARP_ACL.settings, config.arp_options.get(name, []))
+        if "capture" in values:
+            facts_list.append(("Capture session", values["capture"]["session"]))
+        instances.append(Instance("arp_acl", {"name": name}, name, tuple(facts_list), values))
     if binding_text is None:
         learned: tuple[tuple[str, ...], ...] = ()
         binding_note = "The switch did not answer show ip dhcp snooping binding."

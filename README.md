@@ -56,7 +56,8 @@ announce over Edge Virtual Bridging, copy ports' or VLANs' traffic to a
 port or an analyzer (SPAN and ERSPAN), mark, limit and queue traffic with QoS
 class-maps and policy-maps, set each port's priority flow control and read its pause
 counters, see the control-plane policing (CoPP) policy with what each class passed and
-dropped, set the switch's hostname, banner,
+dropped and change it (class-maps, policy-maps, the policy on the control plane), set the
+switch's hostname, banner,
 clock and NTP, DNS, logging and
 SNMP and read its log, have the switch run jobs on a schedule (such as a nightly copy of its
 configuration) and act on events with EEM applets, send its messages with Smart Call Home, take precise time from a PTP grandmaster and pass it on, stream its data to a collector with telemetry, set how people sign in to it (its own accounts, RADIUS, TACACS+ or LDAP) and what is recorded, see and replace its SSH host key and manage its certificates, browse, copy and delete the files on its bootflash, check and install a new NX-OS image, collect show tech-support for a support case, see its licences and Smart Licensing registration, set its gRPC, NETCONF and NX-SDK interfaces and see RESTCONF, Container Tracker and OpenFlow, make and apply IPv4, IPv6 and MAC ACLs, object groups
@@ -365,8 +366,9 @@ default: *(built)*.
     **Priority flow control**: each port's PFC mode and watchdog, the watchdog's timers,
     with the pause counters. *(built; needs the broad role or a stored admin login)*
     **Control-plane policing**: the CoPP policy on the control plane, its
-    classes and rate limits, with what each class passed and dropped. *(built;
-    look only)*
+    classes and rate limits, with what each class passed and dropped; control-plane
+    class-maps and policy-maps, the policy applied to the control plane and its
+    scale factor. *(built; needs the broad role or a stored admin login)*
     **Private VLANs**: primary, isolated and community VLANs, host and
     promiscuous ports, private VLAN trunks and the VLAN interface mapping.
     *(built; needs the broad role or a stored admin login)*

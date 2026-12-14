@@ -458,6 +458,44 @@ _SYSTEM = Scope(
     ),
 )
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY_NAMES = tuple(day.capitalize() for day in _WEEKDAYS)
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def _some_days(values: dict[str, str]) -> None:
+    if not any(values[day] for day in _WEEKDAYS):
+        raise ValueError("tick at least one day")
+
+
+def _moment(word: str, prefix: str = "") -> tuple[Field, ...]:
+    """The four blanks of an absolute time: time of day, day, month and year."""
+    return (
+        Field(f"{prefix}time" if prefix else "time", f"Time of day ({word})", "hhmm"),
+        Field(f"{prefix}day" if prefix else "day", f"Day ({word})", "int", 1, 31),
+        Field(
+            f"{prefix}month" if prefix else "month",
+            f"Month ({word})",
+            "choice",
+            choices=_MONTHS,
+        ),
+        Field(f"{prefix}year" if prefix else "year", f"Year ({word})", "int", 2000, 2037),
+    )
+
+
 _TIME_RANGE = Scope(
     key="time_range",
     label="Time range",
@@ -497,6 +535,67 @@ _TIME_RANGE = Scope(
             no_line="no periodic {days} {start} to {end}",
             group="Entries",
             help="Remove needs the same days and times.",
+        ),
+        Setting(
+            "periodic_days",
+            "Repeating entry on chosen days",
+            "periodic" + "".join(f"[ {{{day}}}]" for day in _WEEKDAYS) + " {start} to {end}",
+            (
+                *(
+                    Field(
+                        day,
+                        day.capitalize(),
+                        "flag",
+                        choices=(day.capitalize(),),
+                    )
+                    for day in _WEEKDAYS
+                ),
+                Field("start", "From", "hhmm"),
+                Field("end", "To", "hhmm"),
+            ),
+            check=_some_days,
+            group="Entries",
+            help="Tick the days this entry covers, each from the first time to the second. "
+            "Remove needs the same days and times.",
+        ),
+        Setting(
+            "periodic_span",
+            "Repeating entry from one day to another",
+            "periodic {start_day} {start} to {end_day} {end}",
+            (
+                Field("start_day", "From day", "choice", choices=_WEEKDAY_NAMES),
+                Field("start", "From", "hhmm"),
+                Field("end_day", "To day", "choice", choices=_WEEKDAY_NAMES),
+                Field("end", "To", "hhmm"),
+            ),
+            group="Entries",
+            help="Runs from a time on one day to a time on another, such as Friday 18:00 to "
+            "Monday 06:00. Remove needs the same days and times.",
+        ),
+        Setting(
+            "absolute_start",
+            "Start date",
+            "absolute start {time} {day} {month} {year}",
+            _moment("start"),
+            group="Entries",
+            help="The time range begins at this moment. Remove needs the same moment.",
+        ),
+        Setting(
+            "absolute_end",
+            "End date",
+            "absolute end {time} {day} {month} {year}",
+            _moment("end"),
+            group="Entries",
+            help="The time range ends at this moment. Remove needs the same moment.",
+        ),
+        Setting(
+            "absolute_range",
+            "Start and end date",
+            "absolute start {start_time} {start_day} {start_month} {start_year} "
+            "end {end_time} {end_day} {end_month} {end_year}",
+            (*_moment("start", "start_"), *_moment("end", "end_")),
+            group="Entries",
+            help="The time range runs between these two moments. Remove needs the same moments.",
         ),
     ),
 )

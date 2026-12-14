@@ -323,6 +323,7 @@ def _sample(spec: Field) -> str:
         "net": "49.0001.1920.0000.2001.00",
         "mac": "0200.0000.0001",
         "maddr4": "239.1.1.1",
+        "maddr6": "ff1e::1",
         "flag": "yes",
     }
     if spec.kind == "choice":

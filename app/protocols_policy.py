@@ -41,6 +41,7 @@ import ipaddress
 import re
 from typing import Any
 
+from app.policy_route_map import MATCH_READ, MORE_ENTRY_SETTINGS, SET_READ
 from app.protocols import (
     Field,
     Instance,
@@ -409,6 +410,7 @@ _ENTRY_SETTINGS = (
         _SET,
         "Which IS-IS level redistributed routes go into",
     ),
+    *MORE_ENTRY_SETTINGS,
     Setting(
         "continue",
         "Continue at entry",
@@ -873,7 +875,7 @@ def _route_maps(body: Any) -> tuple[list[Instance], Table]:
             continue
         matches = _clauses(row, "match", "match")
         sets = _clauses(row, "set", "set")
-        values = {**_read(matches, _MATCH_READ), **_read(sets, _SET_READ)}
+        values = {**_read(matches, _MATCH_READ + MATCH_READ), **_read(sets, _SET_READ + SET_READ)}
         names[name] = names.get(name, 0) + 1
         entries.append(
             Instance(

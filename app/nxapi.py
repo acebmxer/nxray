@@ -1624,6 +1624,27 @@ class NxapiClient:
         change = build_qos_change(scope, setting, action, ident, values)
         self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
 
+    def configure_copp(
+        self,
+        scope: str,
+        setting: str,
+        action: str,
+        ident: dict[str, str],
+        values: dict[str, str],
+    ) -> None:
+        """One change on the Control-plane policing page: a control-plane class-map or
+        policy-map and its classes, the policy applied to the control plane, or its scale
+        factor.
+
+        The lines are built from the page's description and the checked values
+        (``copp.build_copp_change``), as for the QoS page.
+        """
+        # Imported here: the CoPP description uses this module's checks.
+        from app.copp import build_copp_change
+
+        change = build_copp_change(scope, setting, action, ident, values)
+        self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
+
     def configure_pfc(
         self,
         scope: str,

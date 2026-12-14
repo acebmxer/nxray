@@ -11,6 +11,32 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Route-map, ACL, time-range, QoS and control-plane policing options (#167).** The
+  **Routing policy** page's route-map entries gained the match lines `as-number` (also from an AS
+  path list), `evpn route-type`, `extcommunity`, `ip` and `ipv6 multicast` (rendezvous point and
+  its type, group, group range, source), `ip` and `ipv6 route-source`, `mac-list`, `ospf-area` and
+  `source-protocol`, and the set lines `as-path tag`, `comm-list` and `extcomm-list ... delete`,
+  `dampening`, `evpn gateway-ip`, `extcommunity` (4byteas-generic, color, cost, evpn rmac, rt),
+  `forwarding-address`, `ip` and `ipv6 address prefix-list`, `ipv6 default next-hop`, `ipv6
+  precedence`, `nssa-only` and `path-selection ... advertise`. The **ACLs** page's entries take
+  `fragments`, `telemetry_queue`, `telemetry_path` and `capture session`, and an ACL (an ARP ACL
+  too) takes `capture session`, `fragments`, `extension-header` (IPv6) and `ignore routable`.
+  A time range on the Switch-wide settings page takes repeating entries on chosen days or from one
+  day to another, and start and end dates. The **QoS** page's class-maps gained the matches on
+  another class-map, discard class, MPLS experimental bits, packet length, RoCE ports and
+  protocol, and the `not` form of each match; a class in a classification policy-map gained the
+  discard class, type of service, MPLS experimental, MAC rewrite, out-interface, `goto-pmap`,
+  `police pps`, `dpp set-qos-group` and the action lines (`action-drop-pkt`, `copy-action`,
+  `divert-action`, `forward-normal` and others); a queuing class gained `afd`, `bandwidth`,
+  `burst-detect`, congestion control, `random-detect`, `queue-limit`, `shape` and `logging drop
+  threshold`; a network-qos class gained the `pause` lines. New places: class-maps of type
+  queuing, classes of type psp and inline classes (with their own match lines), and table-maps.
+  The **Control-plane policing** page now changes the control plane: class-maps and policy-maps
+  of type control-plane (matches on exceptions, protocols, redirects and ACLs; a rate limit and
+  CoS per class), the policy applied to the control plane (also the dynamic one) and its scale
+  factor. These changes need the broad role or a stored admin login; Cisco's own `copp-system-p-`
+  names are refused. None of the lines was tried on a switch: they are built from the switch's own
+  command list, and a line the switch refuses is shown with its reason.
 - **VLAN, MLD snooping, IPv6 first-hop security policy and multicast VLAN registration lines on
   the Switch-wide settings page (#166).** New places on the page: **VLAN** (`mac
   packet-classify`, `remote-span`, `permit vlan`; the page warns that entering a VLAN number the

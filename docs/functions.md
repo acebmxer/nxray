@@ -106,7 +106,7 @@ prose columns; those are a reviewer's job.
 | Read VXLAN tunnel encryption (the key chains and keys, the switch-wide settings, policies, peers, encrypted links, the sessions; on a switch other than a Nexus 9300-FX2 the page says it does not do it) or change it: a key chain, a key's string (never shown back), algorithm and send lifetime, the source loopback, encrypted traffic only, the integrity check, a policy's cipher, replay window and rekey time, a peer's key chain and policy or certificates, encryption on a link | `app/tunnel_encryption.py` (`load_tunnel_encryption_page`, `build_tunnel_encryption_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_tunnel_encryption` |
 | Run VXLAN OAM's ping, traceroute and pathtrace (to an address in a VNI or VRF, a host found by its traffic, or a MAC address, with their options) and show what the switch printed; read NGOAM (the profiles and flows, the switch-wide settings, loop detection, the tools' counters) or change it: the OAM access list, the authentication key (never shown back), the cross connect heartbeat, a profile's and flow's lines, loop detection and its probe and bring-up, clearing the counters | `app/ngoam.py` (`load_ngoam_page`, `build_ngoam_change`, `tool_wait`), on the same parts as the protocol pages (`app/protocols.py`); command (and a tool's printed answer) from `NxapiClient.configure_ngoam` |
 | Turn a command a scheduler job or an EEM applet runs into its lines, from the fixed menu (never typed) | `app/command_menu.py` (`menu_lines`) |
-| Read control-plane policing (the CoPP policy, its classes, rate limits and counters) | `app/copp.py` (`load_copp_page`), on the same parts as the protocol pages (`app/protocols.py`), with no scopes |
+| Read control-plane policing (the CoPP policy, its classes, rate limits and counters) or change it: control-plane class-maps and policy-maps with their classes and rate limits, the policy applied to the control plane and its scale factor | `app/copp.py` (`load_copp_page`, `build_copp_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_copp` |
 | Read monitor sessions (SPAN and ERSPAN source) or change them: a local or ERSPAN session's sources, filters, destination, tunnel settings, ERSPAN header type and marker packets, and state, a destination port, the ERSPAN source address and time-stamp precision | `app/monitor.py` (`load_monitor_page`, `build_monitor_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_monitor` |
 | Read QoS (class-maps, policy-maps of the three types, what is applied to each port and the system, the queue counters) or change it: a class-map's matches, a policy-map and its classes, a port's incoming policy, the queuing and network-qos policies and what is applied to the system | `app/qos.py` (`load_qos_page`, `build_qos_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_qos` |
 | Read VXLAN and EVPN (NVE interface, peers, VNIs) or change it: the NVE interface and its member VNIs, a VLAN's VNI, the EVPN settings of a VNI, a VRF's VNI and route-targets | `app/vxlan.py` (`load_vxlan_page`, `build_vxlan_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_vxlan` |
@@ -895,8 +895,10 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_ngoam_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the VXLAN OAM page, with a message | `ngoam_page`, `switch_save` | v0.3.0 |
 | `ngoam_page` | `(request, username) -> Response` | `GET /ngoam`: the tools' forms, profiles, settings and counters, read live; every role looks, operators and admins change and run the tools | router | v0.3.0 |
 | `ngoam_change` | `(request, username, form) -> Response` | `POST /ngoam/change`: one change or tool run, after a confirm page; a tool's printed answer is shown on the page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
-| `render_copp_page` | `(request, username, *, error=None, notice=None) -> Response` | Reads the switch fresh and shows the Control-plane policing page, with a message | `copp_page`, `switch_save` | v0.2.1 |
-| `copp_page` | `(request, username) -> Response` | `GET /copp`: the control-plane policy and its counters, read live; every role looks, nobody changes | router | v0.2.1 |
+| `render_copp_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the Control-plane policing page, with a message | `copp_page`, `switch_save` | v0.2.1 |
+| `copp_page` | `(request, username) -> Response` | `GET /copp`: the control-plane policy and its counters, read live; every role looks, operators and admins change | router | v0.2.1 |
+| `check_copp_place` | `(page, ident) -> None` | Refuses a class-map or policy-map name Cisco's control-plane profiles keep for their own | the CoPP `ProtocolSite` | v0.4.4 |
+| `copp_change` | `(request, username, form) -> Response` | `POST /copp/change`: one change, after a confirm page; needs the broad role or a stored admin login | router | v0.4.4 |
 | `check_monitor_place` | `(page, ident) -> None` | Refuses a port the switch lacks | the Monitor sessions `ProtocolSite` | v0.2.1 |
 | `render_monitor_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the Monitor sessions page, with a message | `monitor_page`, `switch_save` | v0.2.1 |
 | `monitor_page` | `(request, username) -> Response` | `GET /monitor`: the SPAN and ERSPAN sessions, read live; every role looks, operators and admins change | router | v0.2.1 |
@@ -1562,16 +1564,27 @@ would take them out silently.
 | `parse_applied` | `(brief) -> dict` | What is applied to each port from `show policy-map interface brief`, leaving out the switch's own policies | `parse_qos` | v0.2.1 |
 | `parse_system` | `(system) -> list` | The policies applied to the whole switch from `show policy-map system`, as (kind, name) | `parse_qos` | v0.2.1 |
 | `parse_counters` | `(body) -> list` | The output queues that sent or dropped packets from `show queuing interface`, unicast and multicast added | `parse_qos` | v0.2.1 |
-| `parse_qos` | `(bodies, counters=None) -> ProtocolView` | The page from the answers: a place per class-map, policy-map, class, port with a policy and the system, and the tables of what is applied, the switch's own policies and the counters | `QOS.parse`, `load_qos_page` | v0.2.1 |
-| `load_qos_page` | `(client) -> QosPage` | One request for the ports and the network-qos, queuing and applied policies, then one each for the qos class-maps, qos policy-maps and counters (nothing made is an empty answer, not a warning) | `routes/qos` | v0.2.1 |
+| `parse_qos` | `(bodies, counters=None, config=None) -> ProtocolView` | The page from the answers: a place per class-map, policy-map, class, port with a policy and the system, and the tables of what is applied, the switch's own policies and the counters | `QOS.parse`, `load_qos_page` | v0.2.1 |
+| `load_qos_page` | `(client) -> QosPage` | One request for the ports and the network-qos, queuing and applied policies, then one each for the qos class-maps, qos policy-maps, counters and the configuration text (nothing made is an empty answer, not a warning) | `routes/qos` | v0.2.1 |
 | `build_qos_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the QoS page | `NxapiClient.configure_qos`, `routes/qos` | v0.2.1 |
+
+## `app/qos_more.py` — QoS: the class-map, policy-map, queuing, network-qos and table-map lines the QoS page and the CoPP page add
+
+Settings and scopes written from the switch's own command list (#167): more `match` lines for class-maps (and their `not` forms), the lines of a class in a queuing or network-qos policy, a class-map of type queuing, a policy-map class of another kind (`class type psp`, `class __inline__`) with its own match lines, and table-maps. `app/qos.py` adds them to its scopes.
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `name_field` | `(key, label, hint="") -> Field` | A class-map, policy-map or table-map name field (up to 40 letters, digits, `.`, `_` or `-`) | `app/qos.py`, `app/copp.py` | v0.4.4 |
+| `extra_places` | `(config) -> list[Instance]` | The queuing class-maps and table-maps of `show running-config` as places of the QoS page | `parse_qos` | v0.4.4 |
 
 ## `app/copp.py` — Control-plane policing: the CoPP policy, its classes and counters
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `parse_copp` | `(bodies) -> ProtocolView` | The page from `show policy-map interface control-plane`: a note naming the policy (and Cisco's profile), and a table of its classes with their matches, CoS, rate limit, burst, bytes passed and dropped and 5-minute rates, every module added up | `COPP.parse`, `load_copp_page` | v0.2.1 |
-| `load_copp_page` | `(client) -> CoppPage` | One request for the control-plane policy and its counters | `routes/copp` | v0.2.1 |
+| `parse_copp` | `(bodies, config=None) -> ProtocolView` | The page from `show policy-map interface control-plane`: a note naming the policy (and Cisco's profile), and a table of its classes with their matches, CoS, rate limit, burst, bytes passed and dropped and 5-minute rates, every module added up | `COPP.parse`, `load_copp_page` | v0.2.1 |
+| `load_copp_page` | `(client) -> CoppPage` | One request for the control-plane policy and its counters, one for the configuration text (the places the page changes) | `routes/copp` | v0.2.1 |
+| `parse_places` | `(config) -> list[Instance]` | The control-plane lines of `show running-config`: the policy on the control plane, the control-plane class-maps and policy-maps that are not Cisco's own, the classes of each policy-map | `parse_copp` | v0.4.4 |
+| `build_copp_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the Control-plane policing page | `NxapiClient.configure_copp`, `routes/copp` | v0.4.4 |
 
 ## `app/pfc.py` — Priority flow control: a port's PFC mode and watchdog, the pause counters
 
@@ -2137,6 +2150,7 @@ address, or an address and mask), `ethertype` (0x0600-0xffff), and `arpip` and
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
+| `capture_field` | `(name="session") -> Field` | The ACL capture session field (1 to 48): an ACL's own `capture session` line or an optional entry option; the ARP ACL setting uses it too | `_entry_settings`, `dhcp_security.ARP_ACL` | v0.4.4 |
 | `parse_acl_config` | `(config) -> AclConfig` | The IPv4, IPv6 and MAC ACLs, their entry lines and statistics, the object groups, VLAN access maps and filters, the TCAM sizes set, and the interfaces and ports the ACLs apply on, from `show running-config` | `parse_acls` | v0.1.0 |
 | `parse_tcam_regions` | `(text) -> list[tuple[str, str, str]]` | `show hardware access-list tcam region` as text: each region's name, what it is for and its size in entries | `parse_acls`, `nat.nat_regions`, `nbm.load_nbm_page` | v0.1.0 |
 | `parse_acls` | `(bodies, config_text=None, tcam_text=None) -> ProtocolView` | The ACLs page: each IPv4, IPv6 and MAC ACL with its entries and where it applies, each object group, VLAN access map entry and VLAN filter, each interface with its ACLs, a table of every ACL, one of the groups and maps, and one of the TCAM regions; a note when the configuration cannot be read | `ACLS.parse`, `load_acls_page` | v0.1.0 |

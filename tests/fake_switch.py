@@ -921,8 +921,9 @@ class FakeSwitch:
         return _ok(ident, None), context
 
     _QOS_TOP = re.compile(
-        r"(?:no )?(?:class-map type (?:qos|network-qos)(?: match-(?:any|all))? \S+"
-        r"|policy-map type (?:qos|queuing|network-qos) \S+)"
+        r"(?:no )?(?:class-map type (?:qos|network-qos|queuing|control-plane)"
+        r"(?: match-(?:any|all))? \S+"
+        r"|policy-map type (?:qos|queuing|network-qos|control-plane) \S+|table-map \S+)"
     )
 
     _PFC = re.compile(
@@ -1175,7 +1176,9 @@ class FakeSwitch:
         kind = context[0] if context else None
         interface = context[1] if context and kind == "interface" else None
         bare = cmd.removeprefix("no ")
-        if self._QOS_TOP.fullmatch(cmd) or (kind is None and bare == "system qos"):
+        if self._QOS_TOP.fullmatch(cmd) or (
+            kind is None and bare in ("system qos", "control-plane", "control-plane dynamic")
+        ):
             path, enters = cmd, not cmd.startswith("no ")
         elif kind == "qos" and context:
             top = context[1].split(" ; ")[0]

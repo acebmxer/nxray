@@ -330,8 +330,11 @@ def test_the_page_is_described_by_the_shared_parts() -> None:
         "nqmap",
         "nqpolicy",
         "nqclass",
+        "qcmap",
         "qpolicy",
         "qclass",
+        "pclass_other",
+        "table_map",
         "system",
     ]
 
@@ -341,6 +344,9 @@ class _Client:
 
     def __init__(self, message: str) -> None:
         self.message = message
+
+    def show_text(self, command: str) -> str:
+        return ""
 
     def show(self, *commands: str):
         if commands == ("show class-map type qos",):
