@@ -930,6 +930,23 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
   white-space: pre;
 }
 
+/* ---- Commands page: the command being built, and the words that may come next ---- */
+
+.builder-line { margin: 0 0 8px; font-size: 14px; word-break: break-word; }
+.builder-line a { color: var(--text); }
+.builder-line a:hover { color: var(--accent); }
+.word-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.word-list a {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font: 12px/22px var(--mono);
+  color: var(--text);
+}
+.word-list a:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.value-form { margin: 8px 0; flex-wrap: wrap; }
+.value-form input[type="text"] { width: 16rem; }
+
 /* ---- front panel (app/face.py draws the SVG; colours live here) ---- */
 
 .face { width: 100%; height: auto; display: block; }

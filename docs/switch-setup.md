@@ -1698,6 +1698,19 @@ delete with a throwaway file, the checksums, the compatibility check (which repo
 "disruptive") and tech-support (125 MB in about four minutes, 8 MB gzipped). Not tried: the
 install itself.
 
+**Commands.** This page (under Switch, NXray admins only: the answers include the whole
+configuration, SNMP communities among them) runs any show command the switch lists. It is built
+from the switch's own list (`show cli list` in exec mode on NX-OS 9.3(16): 17 815 forms, kept in
+`app/show_commands.txt.gz`; `scripts/build_show_commands.py` rebuilds it from a saved listing).
+You pick a command a word at a time or search for it; a value goes in a field that says what it
+takes. Nothing is typed whole: each word is one of the list's, each value passes the check of its
+place, and the line sent is always a listed form, so no `;`, `|` or second command can get through.
+The answer is read with NXray's own account (or the stored admin login in the stored mode) and
+shown as the switch prints it, up to a million characters. `tech-support`, `internal`,
+`consistency-checker`, `forwarding`, `routing`, `logging onboard` and `running-config all` ask once
+more first, and wait up to five minutes instead of one. Tried on cisco-25gb (2026-12-14, read-only
+login): one bare form of 657 commands; the 68 that need a value and the 238 heavy ones were not sent.
+
 **QoS.** The **QoS** page needs no rule of its own, so it works with the broad role and
 with a stored admin login, and is off with the limited role (it has no rule numbers left).
 It reads `show class-map type qos`, `show policy-map type qos`, `show class-map type

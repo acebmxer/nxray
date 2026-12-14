@@ -876,6 +876,14 @@ class NxapiClient:
     def _read_text(self, cleaned: str) -> str:
         return self._exec_text(cleaned, self._target.timeout)
 
+    def show_line(self, command: str, timeout: float) -> str:
+        """One show command built by the Commands page (``app/show_commands.py`` checked
+        every word), printed as the CLI prints it, waiting up to ``timeout`` seconds (never
+        less than the login's own). Always asks the switch: the answer is never one shared
+        with, or kept for, another page."""
+        cleaned = validate_show_command(command)
+        return self._exec_text(cleaned, max(timeout, self._target.timeout))
+
     def create_user(self, name: str, password: str, role: str) -> None:
         """Create a local switch account. Needs an admin login.
 

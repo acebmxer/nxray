@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Commands — NXray{% endblock %}
+
+{% block content %}
+<p class="breadcrumb"><a href="/switch-admin">← Switch admin</a></p>
+<h1 class="page-title">Commands</h1>
+<p class="lead">Every show command the switch lists, built one word at a time. A show command only reads: it changes nothing on the switch. What the switch prints appears under the command.</p>
+{% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
+
+{% if not connection %}
+<div class="card empty-state">
+  <span class="empty-mark">◇</span>
+  <h2>No switch connected yet</h2>
+  <p class="actions"><a class="btn btn-primary" href="/switch">Set up the switch</a></p>
+</div>
+{% else %}
+<section class="card">
+  <h2 class="card-title">Find a command</h2>
+  <form method="get" action="/commands" class="row-form search-form">
+    <input type="hidden" name="line" value="{{ line }}">
+    <input name="q" aria-label="Words of the command" type="text" value="{{ query }}" maxlength="60" spellcheck="false" autocomplete="off" placeholder="ntp, spanning-tree, logging level">
+    <button type="submit" class="btn btn-quiet">Find</button>
+    {% if query %}<a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}">Clear</a>{% endif %}
+  </form>
+  {% if query %}
+    {% if found %}
+    <p class="note">Commands that hold every word{% if more %} (the first {{ found|length }}; add a word to narrow them){% endif %}. Pick one, then add the rest of it below.</p>
+    <div class="word-list">{% for head, url in found %}<a href="{{ url }}">{{ head }}</a>{% endfor %}</div>
+    {% else %}
+    <p class="note">The switch lists no command with all of those words.</p>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">The command</h2>
+  <p class="builder-line mono">{% for word, url in crumbs %}<a href="{{ url }}" title="Go back to here">{{ word }}</a>{% if not loop.last %} {% endif %}{% endfor %}</p>
+  {% if words|length > 1 %}<p class="note"><a href="{{ start_url }}">Start over</a></p>{% endif %}
+
+  {% if not confirm %}
+  {% if reached.complete %}
+  <form method="post" action="/commands/run" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="line" value="{{ line }}">
+    <button type="submit" class="btn btn-primary">Run on the switch</button>
+  </form>
+  {% if heavy %}<p class="note">This one can run for minutes or print a great deal while the switch works harder: NXray asks once more first.</p>{% endif %}
+  {% else %}
+  <p class="note">Not a whole command yet: add what comes next.</p>
+  {% endif %}
+  {% if not reached.literals and not reached.slots %}
+  <p class="note">Nothing more can be added to it.</p>
+  {% endif %}
+  {% endif %}
+
+  {% if confirm %}
+  <div class="alert alert-warn" role="alert">
+    <p><strong>Run {{ line }}?</strong> It can take several minutes and print a great deal, and the switch works harder while it runs. It changes nothing.</p>
+    <form method="post" action="/commands/run" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="line" value="{{ line }}">
+      <input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="btn btn-primary">Yes, run it</button>
+      <a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}">Cancel</a>
+    </form>
+  </div>
+  {% endif %}
+
+  {% for slot in reached.slots %}
+  <form method="get" action="/commands" class="row-form value-form">
+    <input type="hidden" name="line" value="{{ line }}">
+    <label for="value-{{ loop.index }}">Add {{ slot.hint }}</label>
+    <input id="value-{{ loop.index }}" name="value" type="text" maxlength="255" spellcheck="false" autocomplete="off" required>
+    <button type="submit" class="btn btn-quiet">Add</button>
+  </form>
+  {% endfor %}
+
+  {% if reached.literals %}
+  <h3>{% if reached.slots %}Or pick the next word{% else %}Next word{% endif %}</h3>
+  {% if keyword_total >= filter_from %}
+  <form method="get" action="/commands" class="row-form search-form">
+    <input type="hidden" name="line" value="{{ line }}">
+    <input name="find" aria-label="Narrow the words" type="text" value="{{ find }}" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Narrow the {{ keyword_total }} words">
+    <button type="submit" class="btn btn-quiet">Narrow</button>
+    {% if find %}<a class="btn btn-quiet" href="/commands?line={{ line|urlencode }}">Show all</a>{% endif %}
+  </form>
+  {% endif %}
+  {% if keywords %}
+  <div class="word-list">{% for word, url in keywords %}<a href="{{ url }}">{{ word }}</a>{% endfor %}</div>
+  {% else %}
+  <p class="note">None of the {{ keyword_total }} words has “{{ find }}” in it.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if result %}
+<section class="card">
+  <h2 class="card-title">What the switch printed</h2>
+  <p class="builder-line mono">{{ result.line }}</p>
+  {% if result.text is none %}
+  <p class="note">The switch gave no answer; the reason is at the top of the page.</p>
+  {% elif result.empty %}
+  <p class="note">The switch printed nothing: the command ran, and there is nothing to show.</p>
+  {% else %}
+  <pre class="mono tool-output">{{ result.text }}</pre>
+  {% if result.cut %}<p class="note">The answer is longer than the page shows: the last {{ result.cut }} characters are left out.</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

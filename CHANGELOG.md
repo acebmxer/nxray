@@ -11,6 +11,24 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Commands page: every show command the switch lists (#168).** A new **Commands** page
+  (under Switch, for NXray admins) builds a show command a word at a time from the switch's own
+  list of 17 815 forms (`show cli list` in exec mode, NX-OS 9.3(16)), which holds all 963 show
+  commands the issue names: it shows the words and values that may come next, takes a value in a
+  field that says what it accepts (a number in its range, an address, an interface, a name),
+  offers a search over the commands' openings and, once the words make a whole command, a Run
+  button. What the switch printed appears under the command (the first million characters of a
+  longer answer), and a command the switch refuses is shown with the switch's reason. A command is
+  never typed whole: every word is one of the list's, every value passes its slot's check, and a
+  word is never shortened, so only a listed form is sent. A command that can run for minutes or
+  print a great deal (`tech-support`, `internal`, `consistency-checker`, `forwarding`, `routing`,
+  `logging onboard`, `running-config all`) asks once more first. NXray's own account runs it, or
+  the stored admin login in the stored mode; a command the role refuses shows the refusal. Each
+  run is written to the Activity log. Tried on cisco-25gb with a read-only login (2026-12-14):
+  one bare form of each of 657 commands: 552 printed, 104 were refused with the switch's reason
+  (feature off, not supported on this model, the saved configuration busy), 68 need a value, 238
+  heavy ones were not sent, and one `show startup-config` read timed out. The pages themselves
+  were not driven with every command.
 - **Route-map, ACL, time-range, QoS and control-plane policing options (#167).** The
   **Routing policy** page's route-map entries gained the match lines `as-number` (also from an AS
   path list), `evpn route-type`, `extcommunity`, `ip` and `ipv6 multicast` (rendezvous point and
