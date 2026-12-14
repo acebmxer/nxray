@@ -1253,7 +1253,8 @@ off with the limited role. It reads `show interface brief`, `show vrf`, `show tr
 `show running-config` (as text), and types `track <1-512> interface <interface>
 line-protocol|ip routing|ipv6 routing`, `track <n> ip|ipv6 route <prefix> reachability`,
 `track <n> ip sla <entry> state|reachability`, `track <n> list boolean and|or` and `track <n>
-list threshold weight|percentage`, and inside one `delay [up <0-180>] [down <0-180>]`,
+list threshold weight|percentage`, and inside one `delay [up [milliseconds] <n>] [down
+[milliseconds] <n>]` (seconds 0 to 180, milliseconds 100 to 60000),
 `vrf member <vrf>` (route objects), `object <n> [not|weight <1-255>]` and `threshold
 weight|percentage [up <n>] [down <n>]` (lists), each with its `no` form, and `no track <n>`.
 Tried on cisco-25gb (NX-OS 9.3(16)) with throwaway objects.
@@ -1445,6 +1446,28 @@ NX-API lines can cut NXray off (it reaches the switch over NX-API), and an acces
 `line vty` that does not permit NXray's address stops its SSH sessions; the confirm page warns
 of both. Built from `show cli list recurse`; none of these lines was tried on a switch.
 
+The same page has the monitoring lines: `logging level <facility> <0-7>` for each of the 121
+facilities the switch lists, `logging event link-status|trunk-status`, `logging history [size]`,
+`logging ip access-list ...`, `logging module`, `logging origin-id hostname|ip|string`,
+`logging rate-limit`, `logging rfc-strict 5424`, `logging secure ocsp strict` and the shared
+`logging distribute|commit|abort`; `ntp access-group`, `allow control|private`, `authenticate`,
+`authentication-key`, `trusted-key`, `logging`, `master`, `passive`, `peer`, `source` and
+`source-interface`; `snmp-server` user, traps, context, counter cache, packet size, source
+interfaces, TCP sessions and the other switch-wide lines; `sflow counter-poll-interval`,
+`extended switch`, `max-datagram-size` and `max-sampled-size`; `diagnostic bootup level` and
+`diagnostic monitor`; `icam monitor ...` (80 scale limits, TCAMs, entries, system and the alarm
+levels); `archive` with `time-period`, `write-memory` and `archive config`; `analytics
+cluster`; `event manager policy`; `private-vlan synchronize`; the lines of `vrf context <vrf>`
+(`permit vrf`, `vpn id`, and the same lines as the whole-switch settings: `ip auto-discard`,
+`ip domain-list`, SSM translation, multicast RPF, service reflection) and its `address-family
+ipv4|ipv6 unicast` `maximum routes`; a port profile's `max-ports` and `state enabled`; and
+`hardware profile packet-drop` with its `drop-trigger`, `sampling-rate` and `source` lines. The
+`event manager` line goes only with the stored admin login (the broad role denies it). Left out
+because the switch's list gives no way to reach them: the `profile` mode's `start-threshold`
+and `stop-threshold` and the `param-inst` mode's `verify profile`. `show current` and `show
+pending` are show commands with nothing to set. Built from `show cli list recurse`; none of
+these lines was tried on a switch.
+
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
 and are off with the limited role. TWAMP reads `show feature`, `show ip sla twamp session`,
@@ -1455,7 +1478,9 @@ twamp`. RMON reads `show rmon events|alarms|hcalarms|info` as text and types `rm
 hcalarm` with their `no` forms; the switch keeps an event's description and owner when it is
 entered again. Flow analytics reads `show running-config analytics all` and types the `flow
 exporter|record|monitor|profile|filter|event <name>` objects and `flow system config` with
-their lines. Maintenance mode reads `show system mode`, `show maintenance timeout|maint-delay|
+their lines, including a record's `collect counter packets [long]` and `collect transport tcp
+flags` and an event's `group drop-events` and `group latency-events` captures (not tried on a
+switch). Maintenance mode reads `show system mode`, `show maintenance timeout|maint-delay|
 snapshot-delay|profile`, `show maintenance on-reload reset-reasons` and `show snapshots`, and
 types `system mode maintenance timeout|snapshot-delay|maint-delay|always-use-custom-profile|
 on-reload reset-reason`, and, outside configuration mode (rules 41 and 42, below),
@@ -1506,7 +1531,12 @@ same fixed menu as the scheduler's, one `action <label> cli <command>` line each
 of several lines takes the labels `<n>.1`, `<n>.2`, ...). Tried on cisco-25gb: an applet with
 a description, an `event cli match`, `syslog`, `cli` and `event-default` actions, and an
 environment variable (its value must be quoted). The other event and action lines are from
-Cisco's NX-OS 9.3 guide and were not tried; timers and `event none` need `feature evmed`.
+Cisco's NX-OS 9.3 guide and were not tried; timers and `event none` need `feature evmed`. The
+`event syslog` line takes a tag, a period and a priority, and `event counter` a tag; the page
+also has the events `event module` (one module, with a tag), `module-failure`, `gold module`,
+`internal-link-flap`, `neighbor-discovery interface`, `poweroverbudget`, `snmp oid`, `sysmgr
+memory`, `sysmgr switchover`, `temperature module|sensor` and `test match`, built from the
+switch's own command list (`show cli list recurse`) and not tried on a switch.
 
 **Call Home.** The **Call Home** page needs no rule of its own, so it works with the broad
 role and with a stored admin login, and is off with the limited role. It reads `show vrf`,
@@ -1516,8 +1546,12 @@ running-config callhome` (all as text), and types, inside `callhome`: `email-con
 its bare `no` form), `switch-priority`, `duplicate-message throttle`, `periodic-inventory
 notification`, `enable`, `callhome test`, `destination-profile <name>` with `format`,
 `transport-method`, `index <n> email-addr`, `index <n> http`, `message-level`,
-`message-size` and `alert-group`, `no destination-profile <name>`, and the `transport email
-mail-server|from|reply-to` and `transport http use-vrf|proxy server|proxy enable` lines.
+`message-size` and `alert-group`, `no destination-profile <name>`, the `transport email
+mail-server|smtp-server|from|reply-to` and `transport http use-vrf|proxy server|proxy enable`
+lines, `alert-group <group> [index <1-5>] user-def-cmd <show command>`, `destination-profile
+<name> email-addr|http <address>` without a number (the form of the switch's own profiles)
+and, inside `email`, `smtp-host` and `smtp-port`. The lines in this last sentence are from the
+switch's command list and were not tried on a switch.
 Tried on cisco-25gb with throwaway values: the contact, profile and transport lines and
 their `no` forms (the switch wants an index on every email or web address, and
 `transport-method` adds a method). Not tried: `enable` (it starts sending), the test
@@ -1661,7 +1695,13 @@ types `monitor session <n>` (`monitor session <n> type erspan-source` for ERSPAN
 the switch needs every time) with its `source interface`, `source vlan`, `filter vlan`,
 `destination interface` or `destination ip`, `erspan-id`, `vrf`, `ip ttl`, `ip dscp`,
 `mtu` and `shut` / `no shut`, `switchport monitor` on a destination port, and `monitor
-erspan origin ip-address <address> global`, each with its `no` form. Tried on
+erspan origin ip-address <address> global`, each with its `no` form. It also types `filter
+access-group|ipv6 access-group <acl> [allow-sharing]`, `filter ip <four addresses>`, `filter
+tx control-packets`, `rate-limit auto`, `source forward-drops rx [priority-low]`, `source vsan`,
+an ERSPAN source's `header-type 2|3 [rfc-compliant]` and `marker-packet [seconds|milliseconds
+<n>]`, and `monitor erspan granularity`, built from the switch's command list and not tried
+on a switch (an earlier try of `header-type` was refused, and the switch refuses what it cannot
+do). Tried on
 cisco-25gb (NX-OS 9.3(16)) with throwaway sessions: sessions are numbered 1 to 32, the
 switch refuses `tx` and `both` on a port source while sFlow is on, a description is at
 most 32 characters, and `header-type` was refused. A session did not leave "Session

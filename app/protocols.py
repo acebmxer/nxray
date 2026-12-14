@@ -1315,6 +1315,17 @@ def find_setting_lines(settings: Iterable[Setting], config: str) -> list[FoundLi
     return found
 
 
+def found_values(settings: Iterable[Setting], lines: Iterable[str]) -> dict[str, dict[str, str]]:
+    """The settings of one place that its ``lines`` (the indented lines under its header,
+    stripped) set, as values by setting key: what an instance of a place shows. A ``no`` line
+    is not a value."""
+    return {
+        found.setting.key: found.values
+        for found in find_setting_lines(settings, "\n".join(lines))
+        if not found.off
+    }
+
+
 # ---- helpers for the protocol modules ------------------------------------------
 
 

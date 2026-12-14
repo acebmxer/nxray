@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from app.config_tools import config_sections
-from app.protocols import Field, Instance, Scope, Setting, find_setting_lines
+from app.protocols import Field, Instance, Scope, Setting, found_values
 from app.switch_admin import BANNER_DELIMITER
 
 # ---- fields ----------------------------------------------------------------------
@@ -948,15 +948,6 @@ ACCESS_SCOPES = (_LINE_VTY, _LINE_CONSOLE, _MGMT0, _DA_RADIUS, _ROLE, *FABRIC_SC
 # ---- reading the places back --------------------------------------------------------------
 
 
-def _found(scope: Scope, lines: list[str]) -> dict[str, dict[str, str]]:
-    """The settings of ``scope`` that ``lines`` (one place's indented lines, stripped) set."""
-    return {
-        found.setting.key: found.values
-        for found in find_setting_lines(scope.settings, "\n".join(lines))
-        if not found.off
-    }
-
-
 def access_instances(config: str | None) -> tuple[Instance, ...]:
     """The fixed places (terminal lines, mgmt0, dynamic authorization) that ``config``
     (``show running-config`` text; None: not read) has lines for, with the settings they have,
@@ -968,12 +959,16 @@ def access_instances(config: str | None) -> tuple[Instance, ...]:
             continue
         for header, kids in sections:
             if header == scope.enter[0]:
-                instances.append(Instance(scope.key, {}, scope.label, (), _found(scope, kids)))
+                instances.append(
+                    Instance(scope.key, {}, scope.label, (), found_values(scope.settings, kids))
+                )
     for header, kids in sections:
         if header.startswith("role name "):
             name = header.removeprefix("role name ").strip()
             instances.append(
-                Instance("role", {"name": name}, f"Role {name}", (), _found(_ROLE, kids))
+                Instance(
+                    "role", {"name": name}, f"Role {name}", (), found_values(_ROLE.settings, kids)
+                )
             )
     return tuple(instances)
 
@@ -1010,7 +1005,7 @@ def fabric_instances(config: str | None) -> tuple[Instance, ...]:
                     ident,
                     f"{scope.label} ({dbtype}) {' '.join(parts[3:])}",
                     (),
-                    _found(scope, below),
+                    found_values(scope.settings, below),
                 )
             )
     return tuple(instances)

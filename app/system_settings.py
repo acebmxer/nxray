@@ -1,7 +1,9 @@
 """Switch-wide settings: the logging source, the TCP, DNS and HTTP client settings, the XML
 server limits, the ACL log level, the power mode and fan lines, and every other switch-wide
 command the switch lists that no other NXray page sends (``app/system_settings_more.py``), and
-the management access and sign-in security lines (``app/system_settings_access.py``).
+the management access and sign-in security lines (``app/system_settings_access.py``), and the
+logging, NTP, SNMP, sFlow, diagnostic, ICAM, archive, VRF and port profile lines
+(``app/system_settings_monitor.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
@@ -73,6 +75,7 @@ from app.system_settings_access import (
     check_fabric_server,
     fabric_instances,
 )
+from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
 from app.track import track_interfaces
 
@@ -449,6 +452,7 @@ _SYSTEM = Scope(
         ),
         *MORE_SETTINGS,
         *ACCESS_SETTINGS,
+        *MONITOR_SETTINGS,
     ),
 )
 
@@ -495,7 +499,7 @@ _TIME_RANGE = Scope(
     ),
 )
 
-SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES)
+SCOPES = (_SYSTEM, _TIME_RANGE, *ACCESS_SCOPES, *MONITOR_SCOPES)
 
 # (setting key, the line as show running-config prints it, the field names in order)
 _LINES = (
@@ -663,15 +667,24 @@ def parse_system_settings(config: str | None) -> ProtocolView:
         for name, entries, periodic in parse_time_ranges(config or "")
     )
     return ProtocolView(
-        (instance, *ranges, *access_instances(config), *fabric_instances(config)), tables, notes
+        (
+            instance,
+            *ranges,
+            *access_instances(config),
+            *fabric_instances(config),
+            *monitor_instances(config),
+        ),
+        tables,
+        notes,
     )
 
 
 SYSTEM_SETTINGS = Protocol(
     key="system-settings",
     name="Switch-wide settings",
-    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging, SSH, "
-    "NX-API, password rules, sign-in security and the other settings for the whole switch",
+    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging, NTP, "
+    "SNMP, SSH, NX-API, password rules, sign-in security and the other settings for the whole "
+    "switch",
     features=(),
     commands=(),
     parse=lambda bodies: parse_system_settings(None),

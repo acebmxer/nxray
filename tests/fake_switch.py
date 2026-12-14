@@ -1749,6 +1749,12 @@ class FakeSwitch:
         # A management access line (#162) the broad role allows; the ``aaa`` lines it refuses
         # land in ``aaa_lines`` like the AAA page's.
         (r"ssh login-attempts \d+", "ssh login-attempts", True),
+        # A few monitoring lines (#163): a facility's level (kept per facility), an NTP line with
+        # a value, one without, and an SNMP value.
+        (r"logging level aaa \d", "logging level aaa", False),
+        (r"ntp authenticate", "ntp authenticate", False),
+        (r"snmp-server packetsize \d+", "snmp-server packetsize", False),
+        (r"event manager policy \S+", None, False),
     )
 
     def _time_range(
@@ -3341,16 +3347,34 @@ class FakeSwitch:
             obj[1:] = lines
             return _ok(ident, None), context
 
-        if delay := re.fullmatch(r"delay(?: up (\d+))?(?: down (\d+))?", line):
+        delay_line = r"delay(?: up (milliseconds )?(\d+))?(?: down (milliseconds )?(\d+))?"
+        if delay := re.fullmatch(delay_line, line):
             if undo:
                 return keep([i for i in inner if not i.startswith("delay")])
-            if any(v is not None and int(v) > 180 for v in delay.groups()):
+            up_unit, up, down_unit, down = delay.groups()
+            if any(
+                v is not None and int(v) > 180
+                for v, unit in ((up, up_unit), (down, down_unit))
+                if not unit
+            ):
                 return _error(ident, "% Invalid number, range is (0:180)\n"), context
+            if any(
+                v is not None and not 100 <= int(v) <= 60000
+                for v, unit in ((up, up_unit), (down, down_unit))
+                if unit
+            ):
+                return _error(ident, "% Invalid number, range is (100:60000)\n"), context
             old = next((i for i in inner if i.startswith("delay")), "")
-            was = re.fullmatch(r"delay(?: up (\d+))?(?: down (\d+))?", old) if old else None
-            up = delay.group(1) or (was.group(1) if was else None)
-            down = delay.group(2) or (was.group(2) if was else None)
-            merged = "delay" + (f" up {up}" if up else "") + (f" down {down}" if down else "")
+            was = re.fullmatch(delay_line, old) if old else None
+            if was and not up:
+                up_unit, up = was.group(1), was.group(2)
+            if was and not down:
+                down_unit, down = was.group(3), was.group(4)
+            merged = (
+                "delay"
+                + (f" up {up_unit or ''}{up}" if up else "")
+                + (f" down {down_unit or ''}{down}" if down else "")
+            )
             return keep([i for i in inner if not i.startswith("delay")] + [merged])
         if line.startswith("vrf member "):
             if kind != "route":

@@ -298,8 +298,8 @@ default: *(built)*.
     on an interface not, since the switch refuses them while its NAT TCAM region is
     0, as on cisco-25gb)* **Tracked objects**: objects that follow an interface, a
     route, an IP SLA entry or a list of others (all, any, by weight or percentage),
-    with their wait, VRF and state, for HSRP, VRRP and EEM. *(built; needs the broad
-    role or a stored admin login)* **Enhanced policy-based routing (ePBR)**: services
+    with their wait (in seconds or milliseconds), VRF and state, for HSRP, VRRP and EEM.
+    *(built; needs the broad role or a stored admin login)* **Enhanced policy-based routing (ePBR)**: services
     of appliances with their end-points, reverse end-points and probes, policies whose
     ACL matches send traffic through a chain of services, spread over the end-points,
     where they apply, each end-point's state and the counters; services and policies in
@@ -355,8 +355,10 @@ default: *(built)*.
     VSIs servers announce. *(built; needs the broad role or a stored admin login; the page
     read on a switch, the settings not tried, since they are settings the switch already
     has)*
-    **Monitor sessions**: SPAN and ERSPAN source sessions. *(built; needs the
-    broad role or a stored admin login)*
+    **Monitor sessions**: SPAN and ERSPAN source sessions, with their ACL, IP and VSAN filters,
+    drop sources, the ERSPAN header type and marker packets. *(built; needs the broad role or a
+    stored admin login; the later filter, drop, header and marker lines not tried on a
+    switch)*
     **QoS**: class-maps, policy-maps (classification, network-qos, queuing),
     where they are applied and the queue counters. *(built; needs the broad
     role or a stored admin login)*
@@ -387,8 +389,8 @@ default: *(built)*.
     a stored admin login)* **EEM**: applets with their events and actions,
     environment variables, the system policies. *(built; needs the stored admin
     login)* **Smart Call Home**: contact details, destination profiles, the
-    transport, a test message. *(built; needs the broad role or a stored admin
-    login)* **PTP**: the clock's source, domain, priorities and notifications,
+    transport, the alert groups' own show commands, a test message. *(built; needs the broad
+    role or a stored admin login)* **PTP**: the clock's source, domain, priorities and notifications,
     and PTP per port with its role, transmission and intervals, with the
     clock's and ports' state. *(built; needs the broad role or a stored admin
     login)* **Telemetry**: destination groups, sensor groups and subscriptions,
@@ -412,10 +414,13 @@ default: *(built)*.
     timers, port-channel hashing, host names, boot lines, hardware profiles and checks, ARP,
     IPv6 neighbour discovery and first-hop security, multicast, the MAC address table,
     community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates,
-    event-history sizes), and the management access and sign-in security lines (SSH and Telnet,
+    event-history sizes), the management access and sign-in security lines (SSH and Telnet,
     NX-API, password rules, sign-in logs, AAA and RADIUS lines, the terminal lines, RADIUS
-    dynamic authorization, role policies, the fabric database servers), with a table of the
-    lines set. *(built; needs the broad role or a stored admin login, boot lines and the `aaa`,
+    dynamic authorization, role policies, the fabric database servers) and the monitoring lines
+    (logging levels and options, NTP peers, keys and access groups, SNMP users, traps and
+    sources, sFlow limits, diagnostics, ICAM, the configuration archive, the lines of a VRF,
+    port profiles, the packet-drop profile), with a table of the lines set. *(built; needs the
+    broad role or a stored admin login, boot lines, `event manager` lines and the `aaa`,
     `radius-server` and `role` lines the stored admin login; the safe lines tried on a switch,
     the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)* **TWAMP server**: its state, port, idle time and responder line. *(built; needs the

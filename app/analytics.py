@@ -149,6 +149,30 @@ _RECORD = _objects(
             Setting(key, label, line, group="Match" if line.startswith("match") else "Collect")
             for key, label, line in _RECORD_LINES
         ),
+        Setting(
+            "count_packets",
+            "Count packets",
+            "collect counter packets[ {long}]",
+            (
+                Field(
+                    "long",
+                    "Long counter",
+                    "flag",
+                    choices=("long",),
+                    hint="Tick for a counter that does not wrap",
+                ),
+            ),
+            no_line="no collect counter packets[ {long}]",
+            group="Collect",
+            help="Remove needs the same choice. Not tried on a switch.",
+        ),
+        Setting(
+            "tcp_flags",
+            "Note the TCP flags",
+            "collect transport tcp flags",
+            group="Collect",
+            help="Not tried on a switch.",
+        ),
     ),
     "What the switch matches in a flow and counts. Set puts a line in the record, Remove takes "
     "it out.",
@@ -240,6 +264,53 @@ _EVENT = _objects(
     "What the hardware reports on: dropped packets, latency.",
 )
 
+# The two groups inside an event: ``group drop-events`` and ``group latency-events`` are made by
+# the event's settings above; the lines below are typed inside them. Not tried on a switch.
+_EVENT_DROPS = Scope(
+    key="event_drops",
+    label="Event: dropped packets",
+    ident=(_name("Event"),),
+    enter=("flow event {name}", "group drop-events"),
+    help="What a drop event reports. Turn on Report drops in the event first.",
+    settings=(
+        Setting("capture_acl", "Packets dropped by an ACL", "capture acl-drops", group="Drops"),
+        Setting(
+            "capture_buffer",
+            "Packets dropped for lack of buffer",
+            "capture buffer-drops",
+            group="Drops",
+        ),
+        Setting(
+            "capture_forwarding",
+            "Packets dropped in forwarding",
+            "capture fwd-drops",
+            group="Drops",
+        ),
+    ),
+)
+
+_EVENT_LATENCY = Scope(
+    key="event_latency",
+    label="Event: latency",
+    ident=(_name("Event"),),
+    enter=("flow event {name}", "group latency-events"),
+    help="What a latency event reports. Turn on Report latency in the event first.",
+    settings=(
+        Setting(
+            "capture_latency",
+            "Latency over a limit",
+            "capture latency exceeding-threshold {limit} {unit}",
+            (
+                Field("limit", "Limit", "int", 1, 4294967295),
+                Field("unit", "Unit", "choice", choices=("micro-sec", "milli-sec")),
+            ),
+            no_line="no capture latency exceeding-threshold {limit} {unit}",
+            group="Latency",
+            help="Remove needs the same limit and unit.",
+        ),
+    ),
+)
+
 _SYSTEM = Scope(
     key="system",
     label="System",
@@ -278,7 +349,17 @@ _SYSTEM = Scope(
     ),
 )
 
-SCOPES = (_EXPORTER, _RECORD, _MONITOR, _PROFILE, _FILTER, _EVENT, _SYSTEM)
+SCOPES = (
+    _EXPORTER,
+    _RECORD,
+    _MONITOR,
+    _PROFILE,
+    _FILTER,
+    _EVENT,
+    _EVENT_DROPS,
+    _EVENT_LATENCY,
+    _SYSTEM,
+)
 
 # ---- reading ---------------------------------------------------------------------
 
@@ -301,6 +382,8 @@ _LINES = {
     "record": (
         (re.compile(r"description (.*)"), "description", ("text",)),
         *((re.compile(re.escape(line)), key, ()) for key, _, line in _RECORD_LINES),
+        (re.compile(r"collect counter packets(?: (long))?"), "count_packets", ("long",)),
+        (re.compile(r"collect transport tcp flags"), "tcp_flags", ()),
     ),
     "monitor": (
         (re.compile(r"description (.*)"), "description", ("text",)),
@@ -323,6 +406,14 @@ _LINES = {
         (re.compile(r"description (.*)"), "description", ("text",)),
         (re.compile(r"group drop-events"), "drops", ()),
         (re.compile(r"group latency-events"), "latency", ()),
+        (re.compile(r"capture acl-drops"), "capture_acl", ()),
+        (re.compile(r"capture buffer-drops"), "capture_buffer", ()),
+        (re.compile(r"capture fwd-drops"), "capture_forwarding", ()),
+        (
+            re.compile(r"capture latency exceeding-threshold (\d+) (micro-sec|milli-sec)"),
+            "capture_latency",
+            ("limit", "unit"),
+        ),
     ),
     "system": (
         (re.compile(r"exporter-id (\d+)"), "exporter_id", ("id",)),
@@ -382,19 +473,34 @@ def parse_analytics(config: str | None) -> ProtocolView:
             ),
         )
     found = parse_analytics_config(config)
+    # The two groups inside an event are read from the event's own lines.
+    found["event_drops"] = found["event_latency"] = []
     instances = []
     for scope in SCOPES:
-        for name, values in found[scope.key]:
+        keys = {setting.key for setting in scope.settings}
+        for name, values in found.get(scope.key) or _nested(found["event"], scope):
             instances.append(
                 Instance(
                     scope.key,
                     {"name": name} if scope.ident else {},
                     f"{scope.label} {name}" if name else scope.label,
                     (),
-                    values,
+                    {key: value for key, value in values.items() if key in keys},
                 )
             )
     return ProtocolView(tuple(instances))
+
+
+_GROUP_OF = {"event_drops": "drops", "event_latency": "latency"}
+
+
+def _nested(
+    events: list[tuple[str, dict[str, dict[str, str]]]], scope: Scope
+) -> list[tuple[str, dict[str, dict[str, str]]]]:
+    """The events that have the group ``scope`` is typed in, for the nested event scopes (the
+    others have none)."""
+    group = _GROUP_OF.get(scope.key)
+    return [(name, values) for name, values in events if group and group in values]
 
 
 ANALYTICS = Protocol(

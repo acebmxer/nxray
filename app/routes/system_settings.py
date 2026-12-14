@@ -25,6 +25,7 @@ from app.system_settings import (
     load_system_settings_page,
 )
 from app.system_settings_access import SIGN_IN_KEYS, SIGN_IN_SCOPES
+from app.system_settings_monitor import EVENT_MANAGER_KEYS
 from app.system_settings_more import BOOT_KEYS
 
 router = APIRouter()
@@ -51,15 +52,24 @@ SIGN_IN_NEEDS_STORED_LOGIN = (
 )
 
 
+EVENT_MANAGER_NEEDS_STORED_LOGIN = (
+    "Not changed: lines starting event manager need the stored admin login. NXray's broad role "
+    "refuses them, because an EEM policy runs commands as the switch's admin. An NXray admin "
+    "picks Limited role, and stores the switch admin login, on the Switch page."
+)
+
+
 def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
-    """Why a line cannot be sent: a boot line, or one of aaa, radius-server and role, needs the
-    stored admin login, as the broad role refuses them ("" when it may)."""
+    """Why a line cannot be sent: a boot line, one of aaa, radius-server and role, or an event
+    manager line needs the stored admin login, as the broad role refuses them ("" when it may)."""
     if connection.role_mode == ROLE_STORED:
         return ""
     if setting in BOOT_KEYS:
         return BOOT_NEEDS_STORED_LOGIN
     if setting in SIGN_IN_KEYS or scope in SIGN_IN_SCOPES:
         return SIGN_IN_NEEDS_STORED_LOGIN
+    if setting in EVENT_MANAGER_KEYS:
+        return EVENT_MANAGER_NEEDS_STORED_LOGIN
     return ""
 
 

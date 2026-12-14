@@ -101,14 +101,17 @@ def _number() -> Field:
 
 
 def _check_delay(values: dict[str, str]) -> None:
-    if not values["up"] and not values["down"]:
+    if not any(values[name] for name in ("up", "up_ms", "down", "down_ms")):
         raise ValueError("give the wait going up, going down, or both")
+    for way, label in (("up", "going up"), ("down", "going down")):
+        if values[way] and values[f"{way}_ms"]:
+            raise ValueError(f"give the wait {label} in seconds or in milliseconds, not both")
 
 
 _DELAY = Setting(
     key="delay",
     label="Wait before changing state",
-    line="delay[ up {up}][ down {down}]",
+    line="delay[ up {up}][ up milliseconds {up_ms}][ down {down}][ down milliseconds {down_ms}]",
     no_line="no delay",
     fields=(
         Field(
@@ -130,6 +133,24 @@ _DELAY = Setting(
             optional=True,
             hint=f"Seconds, 0 to {DELAY_MAX}",
             placeholder="10",
+        ),
+        Field(
+            "up_ms",
+            "Going up, in milliseconds",
+            "int",
+            minimum=100,
+            maximum=60000,
+            optional=True,
+            hint="Milliseconds, 100 to 60000, instead of seconds",
+        ),
+        Field(
+            "down_ms",
+            "Going down, in milliseconds",
+            "int",
+            minimum=100,
+            maximum=60000,
+            optional=True,
+            hint="Milliseconds, 100 to 60000, instead of seconds",
         ),
     ),
     check=_check_delay,
@@ -512,13 +533,22 @@ def parse_track_config(config: str) -> list[TrackConfig]:
     return found
 
 
+# ``delay up 10 down milliseconds 500``: each wait in seconds, or after the word milliseconds.
+_DELAY_LINE = re.compile(r"delay(?: up (milliseconds )?(\d+))?(?: down (milliseconds )?(\d+))?")
+
+
 def _values(lines: tuple[str, ...]) -> dict[str, dict[str, str]]:
     values: dict[str, dict[str, str]] = {}
     for line in lines:
-        if match := re.fullmatch(r"delay(?: up (\d+))?(?: down (\d+))?", line):
-            up, down = match.groups()
+        if match := _DELAY_LINE.fullmatch(line):
+            up_unit, up, down_unit, down = match.groups()
             if up or down:
-                values["delay"] = {"up": up or "", "down": down or ""}
+                waits = {"up": "" if up_unit else up or "", "down": "" if down_unit else down or ""}
+                if up_unit:
+                    waits["up_ms"] = up
+                if down_unit:
+                    waits["down_ms"] = down
+                values["delay"] = waits
         elif match := re.fullmatch(r"vrf member (\S+)", line):
             values["vrf"] = {"vrf": match.group(1)}
         elif match := re.fullmatch(
@@ -549,7 +579,10 @@ def _facts(state: TrackState | None, block: TrackConfig) -> tuple[tuple[str, str
     if "delay" in values:
         delay = values["delay"]
         parts = [
-            f"{word} {delay[key]} s" for key, word in (("up", "up"), ("down", "down")) if delay[key]
+            f"{word} {delay[key]} {unit}"
+            for word in ("up", "down")
+            for key, unit in ((word, "s"), (f"{word}_ms", "ms"))
+            if delay.get(key)
         ]
         facts.append(("Waits", ", ".join(parts)))
     if block.scope in ("boolean", "weight", "percentage"):

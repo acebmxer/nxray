@@ -11,6 +11,38 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Monitoring commands on the Switch-wide settings page and the Call Home, EEM, Tracked
+  objects, Monitor sessions and Flow analytics pages (#163).** New groups on the Switch-wide
+  settings page: **Logging** (the level of each of the 121 facilities the switch lists, link and
+  trunk status events, the history, the ACL log cache, module messages, the origin of a message,
+  rate limit, strict RFC 5424, secure logging with OCSP, and sharing logging settings over CFS),
+  **NTP** (access groups, control and private queries, authentication keys and trusted keys,
+  logging, master, passive, peers, the source address and interface), **SNMP** (users, traps,
+  contexts, the counter cache, packet size, engine ID, source interfaces, TCP sessions and the
+  other switch-wide lines), **sFlow** (counter interval, datagram and sampled sizes, extended
+  switch data), **Diagnostics and ICAM** (boot-up level, health monitoring tests, intervals and
+  syslog; ICAM's entries, interval, TCAMs, system alarms and 80 scale limits) and **Other
+  monitoring** (the configuration archive, the analytics cluster, an EEM policy file and
+  applying private VLAN changes). New places on the page: the configuration archive
+  (`time-period`, `write-memory`, `archive config`), each VRF (permitted VRFs, VPN ID and the
+  whole-switch lines of IP auto-discard, domain list, SSM translation, multicast RPF and service
+  reflection typed inside the VRF) with its IPv4 and IPv6 `maximum routes`, port profiles
+  (`max-ports`, `state enabled`) and the packet-drop profile. The `event manager` line goes only
+  with the stored admin login; the page says so before sending. **Call Home** gains an alert
+  group's own show commands (up to five a group), the SMTP server form, the web and email
+  addresses of the switch's own profiles without a number, and the `email` mail server.
+  **EEM** applets gain the tag, period and priority of a syslog event, a tag for a counter event
+  and the events for one module, a module failure, a GOLD test, internal link flaps, CDP
+  neighbours, power over budget, an SNMP value, the system manager's memory and switchover,
+  module and sensor temperature, and a test match. **Tracked objects** take a wait in
+  milliseconds. **Monitor sessions** gain filters (IPv4 and IPv6 ACLs, two networks, control
+  packets), automatic rate limit, forwarding drops and VSAN sources, the ERSPAN header type and
+  marker packets, and the ERSPAN time-stamp precision. **Flow analytics** records can count
+  packets and note the TCP flags, and an event can capture ACL, buffer and forwarding drops and
+  latency over a limit. Left out, because the switch's list gives no way to reach them: the
+  `profile` mode's `start-threshold` and `stop-threshold` and the `param-inst` mode's `verify
+  profile`; `show current` and `show pending` are show commands with nothing to set. None of
+  these lines was tried on a switch.
 - **Management access and sign-in security on the Switch-wide settings page and the SSH and
   certificates page (#162).** New groups on the Switch-wide settings page: **SSH and Telnet**
   (weak ciphers, the ciphers, key exchange algorithms, host key types and message codes the SSH

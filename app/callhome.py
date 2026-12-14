@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app.command_menu import SHOW_COMMANDS
 from app.nxapi import NxapiClient, NxapiCommandError
 from app.protocols import (
     Field,
@@ -67,6 +68,21 @@ ALERT_GROUPS = (
     "system",
     "test",
 )
+# The alert groups that can take a show command of their own (``alert-group <group>
+# user-def-cmd``), up to five per group: the switch lists ten.
+COMMAND_GROUPS = (
+    "configuration",
+    "diagnostic",
+    "environmental",
+    "inventory",
+    "license",
+    "linecard-hardware",
+    "supervisor-hardware",
+    "syslog-group-port",
+    "system",
+    "test",
+)
+COMMAND_INDEX_MAX = 5
 INDEX_MAX = 50  # Cisco's guide: up to 50 addresses per profile
 LEVELS = (
     "0 debugging, 1 normal, 2 notification, 3 warning, 4 minor, 5 major, 6 critical, "
@@ -163,6 +179,33 @@ _CALLHOME = Scope(
             help="On from the start, every 7 days at 08:00.",
         ),
         Setting(
+            key="group_command",
+            label="Show command added to an alert group",
+            line="alert-group {group} user-def-cmd {command}",
+            fields=(
+                Field("group", "Alert group", "choice", choices=COMMAND_GROUPS),
+                Field("command", "Show command", "choice", choices=SHOW_COMMANDS),
+            ),
+            removable=False,
+            group="Messages",
+            help="The group's messages also carry this command's output. The switch takes "
+            "one this way; use the numbered form below for up to five. Not tried on a switch.",
+        ),
+        Setting(
+            key="group_command_index",
+            label="Numbered show command added to an alert group",
+            line="alert-group {group} index {index} user-def-cmd {command}",
+            no_line="no alert-group {group} index {index}",
+            fields=(
+                Field("group", "Alert group", "choice", choices=COMMAND_GROUPS),
+                Field("index", "Number", "int", 1, COMMAND_INDEX_MAX, hint="1 to 5"),
+                Field("command", "Show command", "choice", choices=SHOW_COMMANDS),
+            ),
+            group="Messages",
+            help="The group's messages also carry this command's output. Remove needs the "
+            "group and the number. Not tried on a switch.",
+        ),
+        Setting(
             key="enable",
             label="Call Home on",
             line="enable",
@@ -218,6 +261,20 @@ _TRANSPORT = Scope(
                 Field("vrf", "Reached in VRF", "usevrf", optional=True),
             ),
             help="Remove needs only the address.",
+        ),
+        Setting(
+            key="smtp_server",
+            label="Mail server (SMTP server form)",
+            line="transport email smtp-server {server}[ port {port}][ use-vrf {vrf}]",
+            no_line="no transport email smtp-server",
+            group="Email",
+            fields=(
+                Field("server", "Server", "host", placeholder="mail.example.net"),
+                Field("port", "Port", "int", 1, 65535, optional=True, hint="Default 25"),
+                Field("vrf", "Reached in VRF", "usevrf", optional=True),
+            ),
+            help="The switch's older way of naming its one mail server, by address or name. "
+            "Remove takes it away. Not tried on a switch.",
         ),
         Setting(
             key="from",
@@ -341,6 +398,36 @@ _PROFILE = Scope(
             ),
         ),
         Setting(
+            key="email_plain",
+            label="Email address (without a number)",
+            line="destination-profile {profile} email-addr {email}",
+            no_line="no destination-profile {profile} email-addr {email}",
+            ident=("profile",),
+            group="Addresses",
+            fields=(Field("email", "Email", "email"),),
+            help="The form for the switch's own profiles. Remove needs the same address. A "
+            "profile of your own takes the numbered form above. Not tried on a switch.",
+        ),
+        Setting(
+            key="url_plain",
+            label="Web address (without a number)",
+            line="destination-profile {profile} http {url}",
+            no_line="no destination-profile {profile} http {url}",
+            ident=("profile",),
+            group="Addresses",
+            fields=(
+                Field(
+                    "url",
+                    "Web address",
+                    "weburl",
+                    hint="http:// or https://; a ? cannot be sent",
+                    placeholder="https://example.net/callhome",
+                ),
+            ),
+            help="The form for the switch's own profiles. Remove needs the same address. A "
+            "profile of your own takes the numbered form above. Not tried on a switch.",
+        ),
+        Setting(
             key="level",
             label="Lowest level sent",
             line="destination-profile {profile} message-level {level}",
@@ -371,6 +458,35 @@ _PROFILE = Scope(
     ),
 )
 
+
+_EMAIL = Scope(
+    key="email",
+    label="Mail server of the email settings",
+    ident=(),
+    enter=("email",),
+    help="The mail server the switch's email settings use. Not tried on a switch.",
+    settings=(
+        Setting(
+            key="smtp_host",
+            label="SMTP host",
+            line="smtp-host {host}[ smtp-port {port}]",
+            no_line="no smtp-host",
+            group="Mail server",
+            fields=(
+                Field("host", "Host", "host", placeholder="mail.example.net"),
+                Field("port", "Port", "int", 1, 65535, optional=True),
+            ),
+        ),
+        Setting(
+            key="smtp_port",
+            label="SMTP port",
+            line="smtp-port {port}",
+            no_line="no smtp-port",
+            group="Mail server",
+            fields=(Field("port", "Port", "int", 1, 65535),),
+        ),
+    ),
+)
 
 # The switch's own profiles: shown as ``full_txt`` and ``short_txt``, named
 # ``full-txt-destination`` and ``short-txt-destination`` in their lines (Cisco's guide;
@@ -601,7 +717,7 @@ CALLHOME = Protocol(
     features=(),
     commands=(),
     parse=lambda bodies: ProtocolView(),
-    scopes=(_CALLHOME, _TRANSPORT, _PROFILE, _BUILT_IN),
+    scopes=(_CALLHOME, _TRANSPORT, _PROFILE, _BUILT_IN, _EMAIL),
     about=(
         "Smart Call Home sends the switch's own messages (hardware faults, the inventory, "
         "syslog, the configuration) to email or web addresses, such as Cisco's support "
