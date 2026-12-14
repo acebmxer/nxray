@@ -1,5 +1,5 @@
 """Switch-wide settings: the logging source, the TCP, DNS and HTTP client settings, the XML
-server limits and the ACL log level.
+server limits, the ACL log level, and the power mode and fan lines.
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
@@ -34,7 +34,10 @@ production, so nothing that changes forwarding, queues or needs a restart was tr
 ``as-format asdot``, ``ip load-sharing``, ``switching-mode``, the ``hardware`` lines,
 ``hw-module logging onboard``, ``congestion-control random-detect forward-nonecn``,
 ``link-level-flow-control watch-dog-interval``, ``sockets local-port-range``,
-``ttag-marker-interval`` and ``fips mode enable``. Each carries a warning where it can cut
+``ttag-marker-interval``, ``fips mode enable``, and ``power redundancy-mode``, ``hardware
+fan-zone N raise-speed N``, ``hardware fan-sprom`` and ``poweroff module N`` (read from ``show
+cli syntax`` on cisco-25gb, 2026-12-13; ``power redundancy-mode ps-redundant`` is the default
+and is printed only by ``show running-config all``). Each carries a warning where it can cut
 traffic or needs a restart.
 """
 
@@ -360,6 +363,63 @@ _SYSTEM = Scope(
             group="Hardware and queues",
         ),
         Setting(
+            "power_mode",
+            "Power redundancy mode",
+            "power redundancy-mode {mode}",
+            (
+                Field(
+                    "mode",
+                    "Mode",
+                    "choice",
+                    choices=("ps-redundant", "combined", "insrc-redundant"),
+                    hint="Default ps-redundant",
+                ),
+            ),
+            removable=False,
+            group="Power and fans",
+            help="ps-redundant: one supply is kept as a backup, so the switch counts on one "
+            "supply's worth and warns when a supply has no power. combined: the supplies are "
+            "used together and no backup is expected, for a switch run on one supply on "
+            "purpose; the Dashboard then shows an unplugged supply without turning red, as long "
+            "as the others can carry the switch. insrc-redundant: the supplies are fed from two "
+            "separate mains circuits (grid A and grid B) and one circuit is kept as a backup.",
+            warning="If the supplies in use cannot carry what the switch draws in the new "
+            "mode, the switch can turn off parts of itself.",
+        ),
+        Setting(
+            "fan_raise",
+            "Extra fan speed",
+            "hardware fan-zone {zone} raise-speed {speed}",
+            (
+                Field("zone", "Fan zone", "int", 1, 1, hint="This switch has zone 1"),
+                Field("speed", "Speed to add", "int", 0, 255, hint="0 to 255"),
+            ),
+            no_line="no hardware fan-zone {zone} raise-speed {speed}",
+            group="Power and fans",
+            help="Adds speed on top of the speed the switch picks for its fans. It can only "
+            "make the fans faster and louder: no setting makes them slower. Remove needs the "
+            "same values.",
+        ),
+        Setting(
+            "fan_sprom",
+            "Fan SPROM line",
+            "hardware fan-sprom",
+            group="Power and fans",
+            help="A hardware line the switch lists for its fan modules. Remove takes it out.",
+        ),
+        Setting(
+            "poweroff_module",
+            "Power off a module",
+            "poweroff module {module}",
+            (Field("module", "Module", "int", 1, 32),),
+            no_line="no poweroff module {module}",
+            group="Power and fans",
+            help="Remove powers the module back on.",
+            warning="Every port on the module stops. On a switch with one module (module 1) "
+            "that is every front port, and NXray itself loses the switch if it reaches it "
+            "through those ports.",
+        ),
+        Setting(
             "fips",
             "FIPS mode",
             "fips mode enable",
@@ -467,6 +527,10 @@ _LINES = (
     ("forward_nonecn", r"congestion-control random-detect forward-nonecn", ()),
     ("llfc_watchdog", r"link-level-flow-control watch-dog-interval (on|off)", ("state",)),
     ("fips", r"fips mode enable", ()),
+    ("power_mode", r"power redundancy-mode (ps-redundant|combined|insrc-redundant)", ("mode",)),
+    ("fan_raise", r"hardware fan-zone (\d+) raise-speed (\d+)", ("zone", "speed")),
+    ("fan_sprom", r"hardware fan-sprom", ()),
+    ("poweroff_module", r"poweroff module (\d+)", ("module",)),
     ("onboard_logging", r"hw-module logging onboard(?: (\S+))?", ("kind",)),
 )
 
@@ -537,7 +601,7 @@ def parse_system_settings(config: str | None) -> ProtocolView:
 SYSTEM_SETTINGS = Protocol(
     key="system-settings",
     name="Switch-wide settings",
-    summary="Logging source, TCP, DNS, HTTP and XML server settings, ACL log level",
+    summary="Logging source, TCP, DNS, HTTP and XML server settings, ACL log level, power and fans",
     features=(),
     commands=(),
     parse=lambda bodies: parse_system_settings(None),

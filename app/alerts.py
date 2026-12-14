@@ -594,7 +594,8 @@ def find_problems(
     """Every problem the rules ask about in one reading of the switch: {key: words}.
 
     Temperatures, fans and power supplies use the switch's own judgement, as
-    the dashboard does. A watched port is a problem once it goes down from up
+    the dashboard does, leaving out a supply unplugged on purpose in combined
+    power mode and its fan (#160). A watched port is a problem once it goes down from up
     (``was_up``, the ports up in the previous reading; None just after NXray
     started) while it is still turned on; it stays one, also across a
     restart (``open_keys``), until it is up again or turned off.
@@ -613,15 +614,13 @@ def find_problems(
                     f"major limit of {sensor.major_c}°C."
                 )
     if rules.fans:
-        for fan in environment.fans:
-            if not fan.ok:
-                found[f"fan:{fan.name}"] = f"Fan {fan.name} reports {fan.status or 'no status'}."
+        for fan in environment.fans_failing():
+            found[f"fan:{fan.name}"] = f"Fan {fan.name} reports {fan.status or 'no status'}."
     if rules.power:
-        for supply in environment.power_supplies:
-            if not supply.ok:
-                found[f"power:{supply.number}"] = (
-                    f"Power supply {supply.number} reports {supply.status or 'no status'}."
-                )
+        for supply in environment.supplies_failing():
+            found[f"power:{supply.number}"] = (
+                f"Power supply {supply.number} reports {supply.status or 'no status'}."
+            )
     cpu = resources.cpu_used_percent
     if rules.cpu_percent and cpu is not None and cpu >= rules.cpu_percent:
         found["cpu"] = f"CPU use is {cpu:g}%, at or above the limit of {rules.cpu_percent}%."

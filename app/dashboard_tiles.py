@@ -198,14 +198,23 @@ def health_tiles(
 
     supplies = environment.power_supplies
     working = sum(1 for supply in supplies if supply.ok)
+    # In combined mode a supply unplugged on purpose is no fault (#160).
+    unplugged = sum(1 for supply in supplies if environment.unplugged_by_choice(supply))
+    if not supplies:
+        power_words, power_level = "No supplies reported", "unknown"
+    else:
+        power_words = f"{working} of {len(supplies)} supplies OK"
+        if unplugged:
+            power_words = f"{working} of {len(supplies)} supplies in use, combined mode"
+        power_level = "crit" if environment.supplies_failing() else "ok"
     tiles.append(
         tile(
             "power",
             "Power draw",
             environment.total_draw_w,
             watts_text,
-            f"{working} of {len(supplies)} supplies OK" if supplies else "No supplies reported",
-            ("crit" if working < len(supplies) else "ok") if supplies else "unknown",
+            power_words,
+            power_level,
             stored(POWER).get("", []),
             health_points(health, lambda f: f.power),
             health,

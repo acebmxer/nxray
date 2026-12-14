@@ -145,7 +145,7 @@
         <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W from the mains{% else %}unknown{% endif %}</dd>
         <dt>Total output</dt><dd>{% if env.total_output_w is not none %}{{ env.total_output_w }} W{% else %}unknown{% endif %}</dd>
         <dt>Usable capacity</dt><dd>{% if env.total_capacity_w is not none %}{{ env.total_capacity_w }} W{% else %}unknown{% endif %}</dd>
-        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
+        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}{% if env.configured_mode and env.configured_mode != env.redundancy_mode %} (set to {{ env.configured_mode }}){% endif %}</dd>
       </dl>
     </details>
     {% endif %}

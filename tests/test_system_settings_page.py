@@ -280,3 +280,30 @@ def test_a_time_range_is_made_filled_and_deleted(
         },
     )  # fmt: skip
     assert removed.status_code == 200 and switch.time_ranges == {"work": []}
+
+
+def test_the_power_and_fan_lines() -> None:
+    """#160: the power mode and fan lines, as ``show cli syntax`` lists them."""
+    assert _lines("power_mode", mode="combined") == ["power redundancy-mode combined"]
+    assert _lines("power_mode", mode="ps-redundant") == ["power redundancy-mode ps-redundant"]
+    assert _lines("fan_raise", zone="1", speed="40") == ["hardware fan-zone 1 raise-speed 40"]
+    assert _lines("fan_raise", "remove", zone="1", speed="40") == [
+        "no hardware fan-zone 1 raise-speed 40"
+    ]
+    assert _lines("fan_sprom") == ["hardware fan-sprom"]
+    assert _lines("poweroff_module", "remove", module="1") == ["no poweroff module 1"]
+    for values in ({"mode": "off"}, {"mode": "combined force"}):
+        with pytest.raises(ValueError):
+            build_system_settings_change("system", "power_mode", "set", {}, values)
+    with pytest.raises(ValueError):
+        build_system_settings_change(
+            "system", "fan_raise", "set", {}, {"zone": "1", "speed": "256"}
+        )
+    # The mode always has a value: there is nothing to remove.
+    with pytest.raises(ValueError):
+        build_system_settings_change("system", "power_mode", "remove", {}, {"mode": "combined"})
+    values = parse_system_config(
+        "power redundancy-mode combined\nhardware fan-zone 1 raise-speed 40\n"
+    )
+    assert values["power_mode"] == {"mode": "combined"}
+    assert values["fan_raise"] == {"zone": "1", "speed": "40"}

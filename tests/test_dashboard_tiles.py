@@ -178,6 +178,48 @@ def test_a_failed_supply_or_hot_sensor_turns_its_tile_red(db: sqlite3.Connection
     assert 'class="chart-dot spark-crit"' in str(found["temperature"].svg)
 
 
+def _one_supply_unplugged(mode: str, output: str = "  97.00 W") -> Dashboard:
+    """The switch as read live on cisco-25gb with supply 2's cord out (#160)."""
+    body = copy.deepcopy(load_fixture("show_environment"))
+    rows = body["powersup"]["TABLE_psinfo"]["ROW_psinfo"]
+    rows[1].update(actual_out="    0 W", actual_input="    0 W", tot_capa="    0 W")
+    rows[1]["ps_status"] = "Shutdown"
+    body["powersup"]["power_summary"].update(
+        ps_redun_mode=mode, ps_oper_mode="Non-Redundant", tot_pow_out_actual_draw=output
+    )
+    return replace(_dashboard(), environment=parse_environment(body))
+
+
+def test_an_unplugged_supply_is_no_fault_in_combined_mode(db: sqlite3.Connection) -> None:
+    data = _one_supply_unplugged("Combined")
+    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+    assert (found["power"].level, found["power"].detail) == (
+        "ok",
+        "1 of 2 supplies in use, combined mode",
+    )
+
+
+def test_an_unplugged_supply_is_red_when_a_backup_is_expected(db: sqlite3.Connection) -> None:
+    for mode in ("PS-Redundant", "InSrc-Redundant"):
+        data = _one_supply_unplugged(mode)
+        found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+        assert (found["power"].level, found["power"].detail) == ("crit", "1 of 2 supplies OK")
+
+
+def test_combined_mode_still_shows_a_failure_or_too_little_power(db: sqlite3.Connection) -> None:
+    # More drawn than the supply left can give.
+    data = _one_supply_unplugged("Combined", output=" 700.00 W")
+    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+    assert found["power"].level == "crit"
+    # A supply that failed is no unplugged one.
+    data = _one_supply_unplugged("Combined")
+    failed = replace(data.environment.power_supplies[1], status="Fail/Shutdown")
+    env = replace(data.environment, power_supplies=[data.environment.power_supplies[0], failed])
+    data = replace(data, environment=env)
+    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+    assert (found["power"].level, found["power"].detail) == ("crit", "1 of 2 supplies OK")
+
+
 def test_a_figure_the_switch_did_not_give_is_unknown(db: sqlite3.Connection) -> None:
     data = _dashboard()
     data = replace(data, resources=replace(data.resources, cpu_used_percent=None))

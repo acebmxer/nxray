@@ -9,6 +9,19 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+### Added
+
+- **Power mode on the Dashboard and the Switch-wide settings page (#160).** When the switch is
+  set to combined power mode, a supply left without power on purpose no longer turns the
+  Dashboard's Power draw tile red: the tile reads "1 of 2 supplies in use, combined mode" and
+  stays green as long as the supplies in use can carry the switch, and neither the Needs
+  attention box nor the alert e-mails and webhooks report that supply or the fan inside it. A
+  supply that has failed, or supplies that cannot cover the draw, are still reported, and in the
+  backup modes (ps-redundant, insrc-redundant) all three work as before. The Power card's **All
+  figures** shows the mode the switch is set to next to the mode it runs in. The Switch-wide
+  settings page has a new **Power and fans** section to set the power redundancy mode (with what
+  each choice means), add extra fan speed, and set the fan SPROM and module power-off lines.
+
 ## [0.4.3] - 2026-12-13
 
 ### Added

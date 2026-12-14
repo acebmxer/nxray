@@ -146,6 +146,23 @@ def test_temperature_fans_and_power_use_the_switchs_own_judgement() -> None:
     assert _find(off, (environment, resources, ports)) == {}
 
 
+def test_a_supply_unplugged_on_purpose_in_combined_mode_is_no_problem() -> None:
+    """#160: supply 2 and its fan shut down with no power, supply 1 carries the switch."""
+    environment, resources, ports = _reading()
+    supplies = [
+        PowerSupply("1", "m", 97, 114, 650, "Ok"),
+        PowerSupply("2", "m", 0, 0, 0, "Shutdown"),
+    ]
+    fans = [Fan("Fan_in_PS1", "m", "back-to-front", "Ok")]
+    fans.append(Fan("Fan_in_PS2", "m", "back-to-front", "Shutdown"))
+    environment = replace(environment, power_supplies=supplies, fans=fans, total_output_w=97)
+    combined = replace(environment, configured_mode="Combined")
+    assert _find(AlertRules(), (combined, resources, ports)) == {}
+    # With a backup expected both are still problems.
+    redundant = replace(environment, configured_mode="PS-Redundant")
+    assert set(_find(AlertRules(), (redundant, resources, ports))) == {"fan:Fan_in_PS2", "power:2"}
+
+
 def test_cpu_memory_and_errors_have_limits() -> None:
     environment, resources, ports = _reading()
     busy = replace(resources, cpu_used_percent=97.5, memory_used_percent=40.0)
