@@ -86,10 +86,7 @@ FORMS = _forms()
 
 def _has(command: str, option: str) -> bool:
     words = command.split()
-    return any(
-        form[: len(words)] == words and option in form[len(words) :]
-        for form in FORMS
-    )
+    return any(form[: len(words)] == words and option in form[len(words) :] for form in FORMS)
 
 
 @pytest.mark.parametrize(
