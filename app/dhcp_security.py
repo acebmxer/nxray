@@ -536,7 +536,7 @@ class DhcpConfig:
     bindings: list[tuple[str, str, str, str]] = field(default_factory=list)  # ip, mac, vlan, port
     ports: dict[str, PortDhcp] = field(default_factory=dict)
     servers: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)  # family, ip, vrf
-    relay_lines: dict[str, list[str]] = field(default_factory=dict)  # other relay lines per interface
+    relay_lines: dict[str, list[str]] = field(default_factory=dict)  # other relay lines per port
     arp_acls: dict[str, list[str]] = field(default_factory=dict)
     arp_options: dict[str, list[str]] = field(default_factory=dict)  # the lines that are no entry
 

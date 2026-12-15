@@ -162,7 +162,8 @@ DHCP_NEEDS_MORE_THAN_LIMITED = (
 
 def dhcp_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
     """Why a DHCP line cannot be sent yet: the IPv6 relay options and the subnet selection
-    address have no rule in the limited role ("" when the broad role or the stored login is in use)."""
+    address have no rule in the limited role ("" when the broad role or the stored login is in
+    use)."""
     if setting in NEEDS_MORE_THAN_LIMITED and connection.role_mode == ROLE_LIMITED:
         return DHCP_NEEDS_MORE_THAN_LIMITED
     return ""
