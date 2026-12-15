@@ -291,6 +291,42 @@ _SWITCH = Scope(
     ),
 )
 
+_PROFILE = Scope(
+    key="ptp_profile",
+    label="PTP profile",
+    ident=(
+        Field(
+            "profile",
+            "Profile",
+            "choice",
+            choices=("8275-1", "default"),
+            hint="8275-1: the telecom profile; default: the standard one",
+        ),
+    ),
+    enter=("ptp profile {profile}",),
+    help="How the clock follows a profile: whether a boundary clock mixes PTP with another "
+    "time source on the same port (hybrid) or not.",
+    settings=(
+        Setting(
+            key="profile_mode",
+            label="Mode",
+            line="mode {mode}",
+            no_line="no mode",
+            group="Profile",
+            fields=(
+                Field(
+                    "mode",
+                    "Mode",
+                    "choice",
+                    choices=("hybrid", "non-hybrid", "none"),
+                    hint="hybrid: PTP for time, another source for frequency; non-hybrid: "
+                    "PTP for both",
+                ),
+            ),
+        ),
+    ),
+)
+
 _PORT = Scope(
     key="ptp_port",
     label="Port",
@@ -669,7 +705,7 @@ PTP = Protocol(
     features=(FEATURE,),
     commands=COMMANDS,
     parse=lambda bodies: parse_ptp_view(*(bodies + [None] * 5)[:5], None),
-    scopes=(_SWITCH, _PORT),
+    scopes=(_SWITCH, _PROFILE, _PORT),
     about=(
         "The switch runs as a PTP boundary clock: it takes the time from the best master "
         "it hears and gives it to the devices on its other PTP ports. Set the clock's "

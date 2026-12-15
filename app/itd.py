@@ -53,7 +53,7 @@ needs Update the port list first.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.features import feature_states
@@ -162,6 +162,41 @@ _GROUP = Scope(
     settings=_probes("Health probe", "each node"),
 )
 
+
+def _node_settings(family: str) -> tuple[Setting, ...]:
+    """The settings of a node: ``ip`` for an IPv4 node, ``ipv6`` for an IPv6 one (its standby
+    node is typed ``standby ipv6``)."""
+    kind = "ip" if family == "ip" else "ipv6"
+    example = "198.51.100.20" if family == "ip" else "2001:db8::20"
+    return (
+        Setting(
+            key="weight",
+            label="Weight",
+            line="weight {weight}",
+            group="Node",
+            fields=(Field("weight", "Weight", "int", minimum=1, placeholder="2"),),
+            help="How many buckets it gets compared with the others.",
+        ),
+        Setting(
+            key="standby",
+            label="Standby node",
+            line=f"standby {family} {{standby}}",
+            group="Node",
+            fields=(Field("standby", "Address", kind, placeholder=example),),
+            help="A node that takes this one's traffic when it is down.",
+        ),
+        Setting(
+            key="hot_standby",
+            label="Hot standby",
+            line="mode hot-standby",
+            group="Node",
+            help="This node gets traffic only when another node is down. Not with a weight "
+            "or a standby node.",
+        ),
+        *_probes("Health probe", "this node"),
+    )
+
+
 _NODE = Scope(
     key="node",
     label="Node",
@@ -181,32 +216,84 @@ _NODE = Scope(
     delete=("itd device-group {group}", "no node ip {address}"),
     delete_warning="Its buckets go to the other nodes of the group.",
     help="One server or appliance in a device group.",
+    settings=_node_settings("ip"),
+)
+
+_NODE6 = Scope(
+    key="node6",
+    label="IPv6 node",
+    ident=(
+        _name("group", "Device group", "web-servers"),
+        Field(
+            "address",
+            "Address",
+            "ipv6",
+            hint="IPv4 and IPv6 nodes cannot share a group",
+            placeholder="2001:db8::10",
+        ),
+    ),
+    enter=("itd device-group {group}", "node ipv6 {address}"),
+    create=True,
+    create_label="Add an IPv6 node",
+    delete=("itd device-group {group}", "no node ipv6 {address}"),
+    delete_warning="Its buckets go to the other nodes of the group.",
+    help="One IPv6 server or appliance in a device group.",
+    settings=_node_settings("ipv6"),
+)
+
+# A session's device group: the copy of a device group an ITD session switches over to, so a
+# change of nodes does not move every flow (``itd session device-group``).
+_SESSION_GROUP = Scope(
+    key="session_group",
+    label="Session device group",
+    ident=(_name("name", "Device group", "web-servers"),),
+    enter=("itd session device-group {name}",),
+    create=True,
+    create_label="Make a session device group",
+    delete=("no itd session device-group {name}",),
+    delete_warning="The session's copy of the group goes; the group itself stays.",
+    help="The nodes of a device group, kept as a session so they change together.",
     settings=(
         Setting(
-            key="weight",
-            label="Weight",
-            line="weight {weight}",
-            group="Node",
-            fields=(Field("weight", "Weight", "int", minimum=1, placeholder="2"),),
-            help="How many buckets it gets compared with the others.",
+            key="node_ip",
+            label="IPv4 node",
+            line="node ip {address}",
+            group="Nodes",
+            fields=(Field("address", "Address", "ipv4", placeholder="198.51.100.10"),),
+            help="Add an IPv4 node. Remove takes it out.",
         ),
         Setting(
-            key="standby",
-            label="Standby node",
-            line="standby ip {standby}",
-            group="Node",
-            fields=(Field("standby", "Address", "ip", placeholder="198.51.100.20"),),
-            help="A node that takes this one's traffic when it is down.",
+            key="node_ipv6",
+            label="IPv6 node",
+            line="node ipv6 {address}",
+            group="Nodes",
+            fields=(Field("address", "Address", "ipv6", placeholder="2001:db8::10"),),
+            help="Add an IPv6 node. Remove takes it out.",
         ),
+        *_probes("Health probe", "each node"),
+    ),
+)
+
+_PORT_GROUP = Scope(
+    key="port_group",
+    label="Port group",
+    ident=(_name("name", "Port group", "web-ports"),),
+    enter=("itd port-group {name}",),
+    create=True,
+    create_label="Make a port group",
+    delete=("no itd port-group {name}",),
+    delete_warning="A service that names the group loses it.",
+    help="A set of ports a service can spread traffic by (its Port group setting).",
+    settings=(
         Setting(
-            key="hot_standby",
-            label="Hot standby",
-            line="mode hot-standby",
-            group="Node",
-            help="This node gets traffic only when another node is down. Not with a weight "
-            "or a standby node.",
+            key="port_group_interface",
+            label="Ports",
+            line="interface {ports}",
+            no_line="no interface {ports}",
+            group="Ports",
+            fields=(Field("ports", "Ports", "ifrange", placeholder="Ethernet1/1-4"),),
+            help="Add ports to the group. Remove needs the same ports.",
         ),
-        *_probes("Health probe", "this node"),
     ),
 )
 
@@ -306,6 +393,22 @@ _SERVICE = Scope(
             help="Spread only the traffic an ACL permits. Not with a virtual address.",
         ),
         Setting(
+            key="access_list6",
+            label="Only this IPv6 traffic",
+            line="access-list ipv6 {acl}",
+            group="Traffic",
+            fields=(_name("acl", "IPv6 ACL", "web-acl6"),),
+            help="Spread only the traffic an IPv6 ACL permits.",
+        ),
+        Setting(
+            key="port_group",
+            label="Port group",
+            line="port-group {group}",
+            group="Traffic",
+            fields=(_name("group", "Port group", "web-ports"),),
+            help="Spread by the ports of a port group (made with itd port-group on the switch).",
+        ),
+        Setting(
             key="exclude",
             label="Leave out this traffic",
             line="exclude access-list {acl}",
@@ -396,6 +499,10 @@ class ItdConfig:
     groups: dict[str, list[str]]
     nodes: dict[str, dict[str, list[str]]]
     services: dict[str, list[str]]
+    # The IPv6 nodes by group (``node ipv6``) and the session device groups (name -> lines).
+    nodes6: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    session_groups: dict[str, list[str]] = field(default_factory=dict)
+    port_groups: dict[str, list[str]] = field(default_factory=dict)
 
 
 def parse_itd_config(config: str) -> ItdConfig:
@@ -403,18 +510,28 @@ def parse_itd_config(config: str) -> ItdConfig:
     tree = parse_vxlan_config(config)
     groups: dict[str, list[str]] = {}
     nodes: dict[str, dict[str, list[str]]] = {}
+    nodes6: dict[str, dict[str, list[str]]] = {}
     services: dict[str, list[str]] = {}
+    session_groups: dict[str, list[str]] = {}
+    port_groups: dict[str, list[str]] = {}
     for line in tree.children():
         words = line.split()
         if len(words) == 3 and words[:2] == ["itd", "device-group"]:
             inner = tree.children(line)
             groups[words[2]] = [i for i in inner if not i.startswith("node ")]
             nodes[words[2]] = {
-                i.split()[-1]: tree.children(line, i) for i in inner if i.startswith("node ")
+                i.split()[-1]: tree.children(line, i) for i in inner if i.startswith("node ip ")
             }
+            nodes6[words[2]] = {
+                i.split()[-1]: tree.children(line, i) for i in inner if i.startswith("node ipv6 ")
+            }
+        elif len(words) == 3 and words[:2] == ["itd", "port-group"]:
+            port_groups[words[2]] = tree.children(line)
+        elif len(words) == 4 and words[:3] == ["itd", "session", "device-group"]:
+            session_groups[words[3]] = tree.children(line)
         elif len(words) == 2 and words[0] == "itd" and words[1] != "statistics":
             services[words[1]] = tree.children(line)
-    return ItdConfig(groups, nodes, services)
+    return ItdConfig(groups, nodes, services, nodes6, session_groups, port_groups)
 
 
 def _service_values(lines: list[str]) -> dict[str, dict[str, str]]:
@@ -428,8 +545,12 @@ def _service_values(lines: list[str]) -> dict[str, dict[str, str]]:
         values["failaction"] = {"mode": mode}
     if peer := _value_of(lines, "peer local service "):
         values["peer"] = {"peer": peer}
-    if acl := _value_of(lines, "access-list "):
+    if acl := _value_of(lines, "access-list ipv6 "):
+        values["access_list6"] = {"acl": acl}
+    elif acl := _value_of(lines, "access-list "):
         values["access_list"] = {"acl": acl}
+    if group := _value_of(lines, "port-group "):
+        values["port_group"] = {"group": group}
     if acl := _value_of(lines, "exclude access-list "):
         values["exclude"] = {"acl": acl}
     if vip := _value_of(lines, "virtual ip "):
@@ -448,7 +569,7 @@ def _node_values(lines: list[str]) -> dict[str, dict[str, str]]:
     values = _probe_values(lines)
     if weight := _value_of(lines, "weight "):
         values["weight"] = {"weight": weight}
-    if standby := _value_of(lines, "standby ip "):
+    if standby := _value_of(lines, "standby ip ") or _value_of(lines, "standby ipv6 "):
         values["standby"] = {"standby": standby}
     if "mode hot-standby" in lines:
         values["hot_standby"] = {"on": "yes"}
@@ -488,7 +609,11 @@ def parse_itd(
             name,
             (
                 ("Probe", next((x for x in lines if x.startswith("probe ")), "none")),
-                ("Nodes", ", ".join(parsed.nodes.get(name, {})) or "none"),
+                (
+                    "Nodes",
+                    ", ".join([*parsed.nodes.get(name, {}), *parsed.nodes6.get(name, {})])
+                    or "none",
+                ),
             ),
             _probe_values(lines),
         )
@@ -504,6 +629,45 @@ def parse_itd(
         )
         for group, found in parsed.nodes.items()
         for address, lines in found.items()
+    ]
+    nodes6 = [
+        Instance(
+            "node6",
+            {"group": group, "address": address},
+            f"{address} in {group}",
+            tuple(("Line", line) for line in lines) or (("Settings", "none"),),
+            _node_values(lines),
+        )
+        for group, found in parsed.nodes6.items()
+        for address, lines in found.items()
+    ]
+    session_groups = [
+        Instance(
+            "session_group",
+            {"name": name},
+            name,
+            (("Lines", "; ".join(lines) or "none"),),
+            {
+                **_probe_values(lines),
+                **({"node_ip": {"address": a}} if (a := _value_of(lines, "node ip ")) else {}),
+                **({"node_ipv6": {"address": a}} if (a := _value_of(lines, "node ipv6 ")) else {}),
+            },
+        )
+        for name, lines in parsed.session_groups.items()
+    ]
+    port_groups = [
+        Instance(
+            "port_group",
+            {"name": name},
+            name,
+            (("Lines", "; ".join(lines) or "none"),),
+            (
+                {"port_group_interface": {"ports": _value_of(lines, "interface ")}}
+                if _value_of(lines, "interface ")
+                else {}
+            ),
+        )
+        for name, lines in parsed.port_groups.items()
     ]
     names = list(dict.fromkeys([*parsed.services, *summaries]))
     services = []
@@ -565,7 +729,11 @@ def parse_itd(
         notes = (
             "The switch did not show ITD's settings to NXray's account: only the state is shown.",
         )
-    return ProtocolView((*groups, *nodes, *services, *counters), tables, notes)
+    return ProtocolView(
+        (*groups, *nodes, *nodes6, *session_groups, *port_groups, *services, *counters),
+        tables,
+        notes,
+    )
 
 
 ITD = Protocol(
@@ -575,7 +743,7 @@ ITD = Protocol(
     features=FEATURES,
     commands=COMMANDS,
     parse=lambda bodies: parse_itd(bodies[0] if bodies else None, None),
-    scopes=(_GROUP, _NODE, _SERVICE, _COUNTERS),
+    scopes=(_GROUP, _NODE, _NODE6, _SESSION_GROUP, _PORT_GROUP, _SERVICE, _COUNTERS),
     about=(
         "Make a device group with its nodes and a health probe, then a service that names "
         "the group, the ingress interface and how traffic is spread, and turn it on."

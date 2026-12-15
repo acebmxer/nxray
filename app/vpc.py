@@ -234,6 +234,24 @@ _DOMAIN = Scope(
             help="How long to wait after the peer link comes up before the vPC ports follow.",
         ),
         Setting(
+            key="dual_active_exclude",
+            label="Keep VLAN interfaces up when both switches are active",
+            line="dual-active exclude interface-vlan {vlans}",
+            group="Recovery",
+            fields=(
+                Field(
+                    "vlans",
+                    "VLAN interfaces",
+                    "numlist",
+                    1,
+                    4094,
+                    hint="VLAN numbers and ranges, such as 10,20-30",
+                ),
+            ),
+            help="After the peer link and the keepalive both fail, the secondary switch "
+            "shuts its VLAN interfaces except these. Remove needs the same list.",
+        ),
+        Setting(
             key="fabricpath_multicast",
             label="FabricPath multicast load balancing",
             line="fabricpath multicast load-balance",

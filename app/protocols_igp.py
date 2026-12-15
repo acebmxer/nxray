@@ -1855,6 +1855,14 @@ _ISIS_INTERFACE = (
         help="On by default: pad hellos to the full MTU, to catch MTU mismatches.",
         group="Timers",
     ),
+    _simple(
+        "hello_padding_always",
+        "Pad hellos always",
+        "isis hello-padding always",
+        help="Pad every hello, also once the adjacency is up. The switch lists the form "
+        "`no isis hello-padding always` for it.",
+        group="Timers",
+    ),
     Setting(
         "auth_type",
         "Authentication type",
@@ -1892,6 +1900,13 @@ _ISIS_INTERFACE = (
         group="Advanced",
     ),
     _simple("bfd", "BFD (IPv4)", "isis bfd", group="Advanced"),
+    _simple(
+        "bfd_disable",
+        "Turn BFD off here",
+        "isis bfd disable",
+        help="Keep BFD off on this interface although IS-IS runs BFD on every interface.",
+        group="Advanced",
+    ),
     _simple("bfd6", "BFD (IPv6)", "isis ipv6 bfd", group="Advanced"),
     _simple(
         "shutdown",

@@ -559,8 +559,77 @@ _LDAP_GROUP = _group_scope(
             no_line="no enable user-server-group",
             group="Settings",
         ),
+        Setting(
+            key="auth_mechanism",
+            label="Plain sign-in",
+            line="auth-mechanism plain",
+            group="Settings",
+            help="Send the user's name and password in the clear to the server: use it with TLS.",
+        ),
+        Setting(
+            key="bind_first",
+            label="Sign in to the server first",
+            line="authentication bind-first[ append-with-basedn {basedn}]",
+            no_line="no authentication bind-first[ append-with-basedn {basedn}]",
+            group="How the user is checked",
+            fields=(
+                Field(
+                    "basedn",
+                    "Add this base DN",
+                    "text",
+                    optional=True,
+                    hint="Appended to the user's name, such as dc=example,dc=net",
+                ),
+            ),
+            help="Bind as the user to check the password. Remove needs the same base DN.",
+        ),
+        Setting(
+            key="compare",
+            label="Compare the password",
+            line="authentication compare[ password-attribute {attribute}]",
+            no_line="no authentication compare[ password-attribute {attribute}]",
+            group="How the user is checked",
+            fields=(
+                Field(
+                    "attribute",
+                    "Password attribute",
+                    "name",
+                    optional=True,
+                    hint="The attribute that holds the password, such as userPassword",
+                ),
+            ),
+            help="Read the user's entry and compare the password. Remove needs the same attribute.",
+        ),
     ),
 )
+
+
+def _search_line(key: str, label: str, word: str, attribute: bool, help: str) -> Setting:
+    """One lookup of a search map: where in the directory, and what to match."""
+    fields = [
+        Field(
+            "filter",
+            "Search filter",
+            "text",
+            maximum=128,
+            hint="Such as (&(objectClass=person)(sAMAccountName=$userid))",
+        ),
+        Field("basedn", "Base DN", "text", hint="Where the search starts: dc=example,dc=net"),
+    ]
+    if attribute:
+        required = word == "userprofile"
+        fields.insert(0, Field("attribute", "Attribute name", "name", optional=not required))
+    return Setting(
+        key,
+        label,
+        f"{word}[ attribute-name {{attribute}}] search-filter {{filter}} base-DN {{basedn}}",
+        tuple(fields),
+        no_line=f"no {word}",
+        group="Lookups",
+        help=help + " Remove takes the lookup out.",
+    )
+
+
 _LDAP_MAP = Scope(
     key="ldap_map",
     label="LDAP search map",
@@ -570,7 +639,52 @@ _LDAP_MAP = Scope(
     create_label="Make an LDAP search map",
     delete=("no ldap search-map {map}",),
     delete_warning="A group that names this map stops using it.",
-    help="Names how a group looks users up. Its attribute lines are set on the switch.",
+    help="Names how a group looks users up: each lookup says where in the directory to "
+    "search and what to match.",
+    settings=(
+        _search_line(
+            "userprofile",
+            "User profile",
+            "userprofile",
+            True,
+            "Finds the user's entry and the attribute that holds the role.",
+        ),
+        _search_line(
+            "trustedcert",
+            "Trusted certificate",
+            "trustedcert",
+            True,
+            "Finds the certificate a signing-in user must have.",
+        ),
+        _search_line(
+            "crllookup",
+            "Revocation list",
+            "crllookup",
+            True,
+            "Finds the certificate revocation list.",
+        ),
+        _search_line(
+            "certdn",
+            "Certificate DN match",
+            "user-certdn-match",
+            True,
+            "Matches the DN of the user's certificate.",
+        ),
+        _search_line(
+            "pubkey",
+            "Public key match",
+            "user-pubkey-match",
+            True,
+            "Matches the user's SSH public key.",
+        ),
+        _search_line(
+            "switch_bind",
+            "Switch group lookup",
+            "user-switch-bind",
+            True,
+            "Finds which switch roles the user belongs to.",
+        ),
+    ),
 )
 
 

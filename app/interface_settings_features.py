@@ -390,4 +390,41 @@ ROWS: tuple[Row, ...] = (
     ),
 )
 
-ROWS = (*ROWS, *ROWS_EVPN)
+FHRP = "First-hop redundancy"
+
+ROWS_FHRP: tuple[Row, ...] = (
+    row(
+        _ROUTING_PORTS,
+        "fhrp_delay_minimum",
+        "First-hop redundancy: delay after the interface comes up",
+        "fhrp delay minimum {seconds}",
+        num("seconds", "Seconds", 0, 3600, "Default 0"),
+        no="no fhrp delay minimum",
+        group=FHRP,
+        help="How long HSRP and VRRP wait after this interface comes up before they start.",
+    ),
+    row(
+        _ROUTING_PORTS,
+        "fhrp_delay_reload",
+        "First-hop redundancy: delay after a restart",
+        "fhrp delay reload {seconds}",
+        num("seconds", "Seconds", 0, 3600, "Default 0"),
+        no="no fhrp delay reload",
+        group=FHRP,
+        help="How long HSRP and VRRP wait after the switch restarts before they start here.",
+    ),
+)
+
+ROWS_RIP: tuple[Row, ...] = (
+    row(
+        _ROUTING_PORTS,
+        "rip_shutdown",
+        "Shut down RIP here",
+        "rip shutdown",
+        group="RIP",
+        help="Keep RIP from running on this interface without removing its other RIP lines. "
+        "Needs the rip feature.",
+    ),
+)
+
+ROWS = (*ROWS, *ROWS_EVPN, *ROWS_FHRP, *ROWS_RIP)

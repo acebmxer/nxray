@@ -24,7 +24,9 @@ step-by-step command builder from them.
   switch's list: a head the exec list has a form for is read from there; a head only the
   configuration mode's list has a form for (``bloggerd log-dump all``, ``l2rib event-history
   mac size medium``) is read from there and written to its own file, so the page knows which
-  forms came from which list.
+  forms came from which list. The exec forms the switch lists only while a feature is on
+  (``test imp ...`` with ``feature imp``) are in ``scripts/feature_exec_commands.txt`` and are
+  added to the exec file.
 
 The list is read from the switch, so it is a copy of what NX-OS 9.3(16) printed, not
 something the build can fetch; the input is a JSON file of ``{mode: [command, ...]}`` as
@@ -64,6 +66,8 @@ DEFAULT_EXTRA_HEADS = Path(__file__).resolve().parent / "other_hardware_commands
 DEFAULT_TROUBLE_OUT = _ROOT / "app" / "troubleshooting_commands.txt.gz"
 DEFAULT_TROUBLE_CONFIG_OUT = _ROOT / "app" / "troubleshooting_config_commands.txt.gz"
 DEFAULT_TROUBLE_HEADS = Path(__file__).resolve().parent / "troubleshooting_commands_heads.txt"
+# Exec forms the switch lists only while a feature is on (``feature imp``), read separately.
+DEFAULT_FEATURE_FORMS = Path(__file__).resolve().parent / "feature_exec_commands.txt"
 
 # Forms of an action the Commands page does not offer, and why: the opening the form starts
 # with (matched in any case), the value of the list the form must hold to be dropped (the
@@ -202,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trouble-out", type=Path, default=DEFAULT_TROUBLE_OUT)
     parser.add_argument("--trouble-config-out", type=Path, default=DEFAULT_TROUBLE_CONFIG_OUT)
     parser.add_argument("--trouble-heads", type=Path, default=DEFAULT_TROUBLE_HEADS)
+    parser.add_argument("--feature-forms", type=Path, default=DEFAULT_FEATURE_FORMS)
     args = parser.parse_args(argv)
     modes = json.loads(args.source.read_text(encoding="utf-8"))
     lines = show_lines(modes["exec"])
@@ -218,6 +223,10 @@ def main(argv: list[str] | None = None) -> int:
     in_exec, in_configuration, unopened = troubleshooting_lines(
         modes, [head for head in trouble_heads if head]
     )
+    feature_forms = [
+        tidy(line) for line in args.feature_forms.read_text().splitlines() if line.strip()
+    ]
+    in_exec = sorted({*in_exec, *feature_forms})
     write_catalog(in_exec, args.trouble_out)
     write_catalog(in_configuration, args.trouble_config_out)
     print(f"{len(in_exec)} troubleshooting forms written to {args.trouble_out}")

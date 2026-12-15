@@ -460,7 +460,13 @@ _APPLET = Scope(
             ),
             "For an applet that overrides a system policy.",
         ),
-        _event("none", "No event (run by hand)", "event none", (), "Needs evmed."),
+        _event(
+            "none",
+            "No event (run by hand)",
+            "event none[ tag {tag}]",
+            (_TAG,),
+            "Needs evmed. A tag lets other lines of the applet refer to the event.",
+        ),
         *_MORE_EVENTS,
         _action(
             "log",

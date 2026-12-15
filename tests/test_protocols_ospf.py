@@ -15,6 +15,7 @@ from app.protocols_ospf import OSPF, OSPFV3, PROTOCOLS, parse_ospf, parse_ospfv3
 from tests.conftest import load_fixture
 from tests.stage6a_cases import OSPF_MORE, OSPFV3_AF_MORE, OSPFV3_MORE
 from tests.stage6b_cases import OSPF_INTERFACE_MORE, OSPFV3_INTERFACE_MORE
+from tests.stage6c_cases import OSPF_VRF_MORE
 
 
 def _ospf_bodies() -> list[dict]:
@@ -541,7 +542,7 @@ OSPFV3_INTERFACE = {
     "instance": ({"instance": "1"}, "ospfv3 instance 1", "no ospfv3 instance 1"),
 }
 
-OSPF_ROUTER = {**OSPF_ROUTER, **OSPF_MORE}
+OSPF_ROUTER = {**OSPF_ROUTER, **OSPF_MORE, **OSPF_VRF_MORE}
 OSPFV3_ROUTER = {**OSPFV3_ROUTER, **OSPFV3_MORE}
 OSPFV3_AF = {**OSPFV3_AF, **OSPFV3_AF_MORE}
 OSPF_INTERFACE = {**OSPF_INTERFACE, **OSPF_INTERFACE_MORE}

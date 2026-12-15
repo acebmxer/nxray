@@ -379,6 +379,7 @@ CASES = [
         None,
     ),
     (VRRP, "group", "preempt", _VRRP, {}, "preempt", None),
+    (VRRP, "group", "bfd", _VRRP, {"peer": "192.0.2.2"}, "vrrp bfd 192.0.2.2", None),
     (
         VRRP,
         "group",
@@ -448,6 +449,16 @@ CASES = [
     (VRRPV3, "group", "timers", _V3_4, {"msec": "200"}, "timers advertise 200", None),
     (VRRPV3, "group", "match_address", _V3_4, {}, "match-address", None),
     (VRRPV3, "group", "vrrp2", _V3_4, {}, "vrrp2", None),
+    (VRRPV3, "group", "vrrpv2", _V3_4, {}, "vrrpv2", None),
+    (
+        VRRPV3,
+        "group",
+        "vrrs_leader",
+        _V3_4,
+        {"name": "lead"},
+        "vrrs leader lead",
+        "no vrrs leader lead",
+    ),
     (
         VRRPV3,
         "group",

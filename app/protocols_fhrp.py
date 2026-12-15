@@ -673,6 +673,15 @@ _VRRP_GROUP = Scope(
             help="How often the master says it is there. 1 second if not set.",
         ),
         Setting(
+            key="bfd",
+            label="BFD to a peer",
+            line="vrrp bfd {peer}",
+            fields=(Field("peer", "Peer address", "ipv4", placeholder="192.0.2.2"),),
+            group="Other",
+            help="Follow the other switch of the group with BFD, so a failure is seen in "
+            "milliseconds. Needs the bfd feature. Remove needs the same address.",
+        ),
+        Setting(
             key="auth_text",
             label="Plain-text password",
             line="authentication text {password}",
@@ -879,6 +888,24 @@ _VRRPV3_GROUP = Scope(
             line="vrrp2",
             group="Other",
             help="Only while moving from VRRP version 2 to version 3.",
+        ),
+        Setting(
+            key="vrrpv2",
+            label="Also talk VRRP version 2 (as the switch spells it)",
+            line="vrrpv2",
+            group="Other",
+            help="The switch's own list names this line vrrpv2. Only while moving from VRRP "
+            "version 2 to version 3.",
+        ),
+        Setting(
+            key="vrrs_leader",
+            label="Lead a VRRS group",
+            line="vrrs leader {name}",
+            no_line="no vrrs leader {name}",
+            fields=(Field("name", "VRRS name", "name"),),
+            group="Other",
+            help="Make this group the leader other virtual router redundancy services follow. "
+            "Remove needs the same name.",
         ),
         Setting(
             key="description",

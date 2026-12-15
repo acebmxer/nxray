@@ -28,12 +28,46 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   port, fabric forwarding and fabric database lines, PIM isolate and extranet, and the Kubernetes
   server. The NVE interface and the EVPN lines of ports gain `host-reachability`, `overlay-
   encapsulation`, `redundancy-group`, `suppress mac-route`, `ethernet-segment`, `evpn
-  multihoming|multisite ... tracking` and `fabric forwarding mode`. **Not built yet:** 137 of the
-  375 commands of #174, the ones inside sub-modes with no page (sensor groups, OpenFlow switches,
-  LDAP search maps, fabric profile maps, VNI, ITD port groups, VRF OSPF lines and more), and
-  `rip shutdown`, `isis bfd disable`, `isis hello-padding always`, `ip mfwd mstatic register`
-  and `test imp`; the tests name each with its reason. Nothing was tried on a switch except
-  reading its command list with each feature turned on and off again.
+  multihoming|multisite ... tracking` and `fabric forwarding mode`. **New places for the sub-modes of #174:** **Switch-wide settings**
+  gains the HSRP
+  anycast group (`switch-id`), the EVPN multisite border gateway (`delay-restore`,
+  `df-election`, `split-horizon per-site`), EVPN Ethernet-segment multihoming and EVPN
+  instances (`evi`, `rd auto`), NGOAM connectivity checks, 802.1X sign-in profiles
+  (`anonymous-id`), a VRF's multicast VPN lines (`mdt default|data|source|mtu|pim ...`),
+  `evi auto` on a VLAN, `mpls ip propagate-ttl` and `ttl-expiration`, and logging levels of NBM,
+  VRRPv3, MPLS, segment routing and NX-SDK. **ITD** gains IPv6 nodes (`node ipv6`, `standby
+  ipv6`), session device groups, `access-list ipv6` and `port-group`. **Telemetry** gains
+  `use-chunking`, `batch-dme-events` and the switch's own sensor paths (`path environment`,
+  `interface`, `vxlan`, `resources`, `adjacency`, `mac`, `mac-all`, `rib`, with alias, depth and
+  conditions). **Programmability** gains OpenFlow logical switches and sub-switches
+  (controller, datapath ID, protocol version, `default-miss`, ports, TLS trust point, rate limit),
+  NX-SDK profiles and `remote port`, and `grpc use-vrf`. **AAA** gains the LDAP group's
+  `auth-mechanism`, `authentication bind-first|compare` and the six lookups of an LDAP search map
+  (`userprofile`, `trustedcert`, `crllookup`, `user-certdn-match`, `user-pubkey-match`,
+  `user-switch-bind`). The VXLAN page gains the VNI lines (`suppress-arp disable`, static ingress
+  replication, `peer-vtep`, multisite ingress replication, `overwrite-vlan`,
+  `spine-anycast-gateway`) and a VRF's `import|export map` and `import|export vrf default map`;
+  OSPF gains `capability vrf-lite`, `domain-id`, `domain-tag` and `down-bit-ignore`; vPC gains
+  `dual-active exclude interface-vlan`; EEM gains `event none tag`; PTP gains the profile `mode`;
+  VM Tracker gains `allowed-vlans remove`; segment routing gains `timers srgb cleanup|retry`; the
+  Interface settings page gains `fhrp delay minimum|reload`; VRRPv3 gains
+  `vrrpv2` and `vrrs leader`. **Switch-wide settings** also gains the fabric database profile
+  maps and global profile map (`ethernet-tag encapsulation`, `vdp`, `dot1q|vni default dynamic`,
+  `vrf`), the static host, VRRS pathways (`address`, `mac address`, `mac advert interval`),
+  and **segment-routing traffic engineering** (colors, policies, segment lists, candidate
+  paths with their dynamic, metric, constraint, disjoint-path and affinity lines, the PCC, the
+  affinity map, interface affinities), the **Kubernetes server** with `watch service`, and
+  `ip mfwd mstatic register` and `ipv6 mfwd mstatic register`; **ITD** gains port groups;
+  **IS-IS** gains `isis bfd disable` and `isis hello-padding always`; the **Interface settings**
+  page gains `rip shutdown`; **VRRP** gains `vrrp bfd`; and the **Commands page**'s
+  Troubleshooting group gains the eight `test imp` forms. **Left out, with the reason in the
+  tests:** the NBM controller (the switch lists its mode, but no line enters it: `nbm
+  controller`, `nbm mode controller`, `nbm flow-controller` and `nbm controller-profile` are
+  syntax errors there). The lines and value ranges of these sub-modes were read on the switch
+  with the feature turned on and off again; the lines that enter a mode that the list does not
+  name were typed from Cisco's guides, with wide value ranges so the switch has the last word.
+  Nothing was tried on a switch except reading its command list with each feature turned on
+  and off again.
 
 - **Settings of routing features this switch has switched off (#172).** Every command the
   switch lists for BGP, OSPF, OSPFv3, EIGRP, IS-IS and RIP once they are on (277 different

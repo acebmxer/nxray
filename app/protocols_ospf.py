@@ -621,6 +621,79 @@ def _max_metric(version: int) -> Setting:
     )
 
 
+def _ospf_vrf_settings() -> tuple[Setting, ...]:
+    """The lines of a VRF's part of an OSPF process (#174): the VRF-lite and L3VPN domain
+    lines the switch lists inside ``router ospf`` > ``vrf``. The two scopes share their
+    settings, so the process's own form shows them too; the switch refuses them there."""
+    domain = "Domain"
+    return (
+        Setting(
+            "capability_vrf_lite",
+            "VRF-lite capability",
+            "capability vrf-lite[ {evpn}]",
+            (_flag("evpn", "Also for EVPN", "evpn"),),
+            group=domain,
+            help="Let this VRF's part of the process work as a provider edge on its own "
+            "(PE-CE routing without MPLS). Remove needs the same box ticked.",
+        ),
+        Setting(
+            "down_bit_ignore",
+            "Ignore the down bit",
+            "down-bit-ignore",
+            group=domain,
+            help="Accept routes marked down by another provider edge router.",
+        ),
+        Setting(
+            "domain_tag",
+            "Domain tag",
+            "domain-tag {tag_value}",
+            (_number("tag_value", "Tag", 0, 4294967295),),
+            no_line="no domain-tag",
+            group=domain,
+            help="The tag put on external routes this VRF sends into the VPN.",
+        ),
+        Setting(
+            "domain_id",
+            "Domain ID",
+            "domain-id {domain}[ {secondary}]",
+            (
+                Field("domain", "Domain ID", "ipv4", hint="An IPv4 address"),
+                _flag("secondary", "Secondary", "secondary"),
+            ),
+            group=domain,
+            help="The OSPF domain this VRF belongs to, so routes between its sites stay "
+            "inter-area. Remove needs the same ID.",
+        ),
+        Setting(
+            "domain_id_null",
+            "Domain ID: null",
+            "domain-id null[ {secondary}]",
+            (_flag("secondary", "Secondary", "secondary"),),
+            group=domain,
+            help="Use the null domain ID. Remove needs the same box ticked.",
+        ),
+        Setting(
+            "domain_id_type",
+            "Domain ID: type and value",
+            "domain-id type {id_type} value {value}[ {secondary}]",
+            (
+                Field(
+                    "id_type",
+                    "Type",
+                    "choice",
+                    choices=("0005", "0105", "0205", "8005"),
+                    hint="The BGP extended community type",
+                ),
+                Field("value", "Value", "name", hint="Hexadecimal digits, such as 0a000001"),
+                _flag("secondary", "Secondary", "secondary"),
+            ),
+            group=domain,
+            help="Write the domain ID as a BGP extended community of a given type. Remove "
+            "needs the same type and value.",
+        ),
+    )
+
+
 def _ospf_router_settings() -> tuple[Setting, ...]:
     return (
         _router_id(),
@@ -641,6 +714,7 @@ def _ospf_router_settings() -> tuple[Setting, ...]:
         _max_metric(4),
         _max_lsa(),
         *_ospf_more(),
+        *_ospf_vrf_settings(),
     )
 
 

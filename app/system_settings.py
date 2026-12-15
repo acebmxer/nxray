@@ -80,8 +80,10 @@ from app.system_settings_access import (
 )
 from app.system_settings_features import FEATURE_SETTINGS
 from app.system_settings_hardware import HARDWARE_SCOPES, HARDWARE_SETTINGS, hardware_instances
+from app.system_settings_modes import MODE_SCOPES, mode_instances
 from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
+from app.system_settings_srte import SRTE_SCOPES, srte_instances
 from app.system_settings_vlan import VLAN_SCOPES, vlan_instances
 from app.track import track_interfaces
 
@@ -613,6 +615,8 @@ SCOPES = (
     *MONITOR_SCOPES,
     *VLAN_SCOPES,
     *HARDWARE_SCOPES,
+    *MODE_SCOPES,
+    *SRTE_SCOPES,
 )
 
 # (setting key, the line as show running-config prints it, the field names in order)
@@ -789,6 +793,8 @@ def parse_system_settings(config: str | None) -> ProtocolView:
             *monitor_instances(config),
             *vlan_instances(config),
             *hardware_instances(config),
+            *mode_instances(config),
+            *srte_instances(config),
         ),
         tables,
         notes,

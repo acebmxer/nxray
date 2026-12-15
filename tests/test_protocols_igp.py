@@ -574,6 +574,8 @@ _ISIS_CASES = [
     ("interface", "lsp_interval", {"ms": "33"}, "isis lsp-interval 33"),
     ("interface", "retransmit_interval", {"seconds": "5"}, "isis retransmit-interval 5"),
     ("interface", "hello_padding", {}, "isis hello-padding"),
+    ("interface", "hello_padding_always", {}, "isis hello-padding always"),
+    ("interface", "bfd_disable", {}, "isis bfd disable"),
     (
         "interface",
         "auth_type",

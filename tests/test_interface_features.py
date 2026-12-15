@@ -59,12 +59,10 @@ def test_the_issue_has_128_commands() -> None:
     assert len(COMMANDS) == 128 == len(set(COMMANDS))
 
 
-# Commands left out, with the reason.
-LEFT_OUT = {
-    "isis bfd disable": "the switch's list has no such line with IS-IS on",
-    "isis hello-padding always": "the switch lists only `no isis hello-padding always`",
-    "rip shutdown": "NXray's limited role has no rule for it (only `ip rip *` and `ipv6 rip *`)",
-}
+# Commands left out, with the reason: none now. `isis bfd disable` is listed once the bfd feature
+# is on too, `isis hello-padding always` as the form `no isis hello-padding always`, and
+# `rip shutdown` is on the Interface settings page, which the broad role covers.
+LEFT_OUT: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("command", [c for c in COMMANDS if c not in LEFT_OUT])

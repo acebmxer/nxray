@@ -6,6 +6,8 @@ off again; nothing else was tried there."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import tests.test_routing_features as routing
@@ -122,50 +124,30 @@ import vrf default; vrrp bfd;
 """
 
 # Commands left out, each group with its reason.
-LEFT_OUT_MODE = """
-switch-id; delay-restore time; df-election time; split-horizon per-site; data-pattern pad;
-dest ip; dest ip unknown; dest mac; evpn esi multihoming; fabric database profile-map;
-fabric database static-host; itd port-group; itd session device-group; use-chunking;
-use-chunking size; anonymous-id; dot1x show credential; lshow; event none tag; rd auto; evi;
-ethernet-segment delay-restore time; vlan-consistency-check; priority forwarding-threshold;
-access-list ipv6; port-group; node ipv6; standby ipv6; watch service; auth-mechanism plain;
-authentication bind-first; authentication bind-first append-with-basedn;
-authentication compare; authentication compare password-attribute; dot1q default;
-dot1q default dynamic; ethernet-tag encapsulation dot1q; ethernet-tag encapsulation vni;
-vdp dot1q; vdp dot1q default; vdp vni; vdp vni default; vni default; vni default dynamic;
-vrf default dynamic; vrf default static; mode hybrid; mode non-hybrid; mode none; crllookup;
-crllookup attribute-name; trustedcert; trustedcert attribute-name; user-certdn-match;
-user-certdn-match attribute-name; user-pubkey-match; user-pubkey-match attribute-name;
-user-switch-bind; user-switch-bind attribute-name; userprofile attribute-name; path adjacency;
-path environment; path environment alias; path environment depth;
-path environment filter-condition; path environment query-condition; path interface;
-path interface alias; path interface depth; path interface filter-condition;
-path interface query-condition; path mac; path mac-all; path resources; path resources depth;
-path rib; path vxlan; path vxlan alias; path vxlan depth; path vxlan filter-condition;
-path vxlan query-condition; controller ipv4; datapath-id; logging flow-mod; max-backoff;
-probe-interval; protocol-version; protocol-version 1.0; protocol-version 1.3;
-protocol-version negotiate; rate-limit packet_in; tls trust-point; tls trust-point local;
-default-miss; default-miss continue-controller; default-miss continue-drop;
-default-miss continue-normal; default-miss controller; default-miss drop; default-miss normal;
-of-port interface; statistics collection-interval; sub-switch; batch-dme-events; evi auto;
-allowed-vlans remove; ingress-replication protocol static; multisite ingress-replication;
-multisite ingress-replication optimized; overwrite-vlan; peer-vtep; spine-anycast-gateway;
-suppress-arp disable; dual-active exclude interface-vlan; capability vrf-lite;
-capability vrf-lite evpn; domain-id null; domain-id null secondary; domain-id secondary;
-domain-id type; domain-tag; down-bit-ignore; mdt asm-use-shared-tree; mdt data; mdt default;
-mdt enforce-bgp-mdt-safi; mdt mtu; mdt pim hello-interval; mdt pim jp-interval; mdt source;
-export map; export vrf allow-vpn; export vrf default; import map; import vrf advertise-vpn;
-import vrf default; vrrp bfd;
-"""
-
-LEFT_OUT_IMP = """
+# Commands that enter a mode: a page makes the place (a scope's enter line), as the second pass
+# test reads them.
+# Exec commands: forms of the Commands page's Troubleshooting catalog (read with feature imp on).
+CATALOGUED = """
 test imp client; test imp delete; test imp display; test imp pib; test imp populate;
-test imp type; test imp uuid;
+test imp type; test imp uuid
 """
 
-LEFT_OUT_ROLE = """
-ip mfwd mstatic; ipv6 mfwd mstatic;
+ENTERED = """
+fabric database profile-map; fabric database static-host; itd port-group
 """
+
+LEFT_OUT_NOT_CONFIG = """
+dot1x show credential; lshow;
+"""
+
+# Commands a page sends inside a longer line (the words are not next to each other there): the
+# line the page builds, with the values filled in, and where.
+INSIDE = {
+    "priority forwarding-threshold": "priority 100 forwarding-threshold lower 10 upper 90",
+    "domain-id secondary": "domain-id 192.0.2.1 secondary",
+    "import vrf advertise-vpn": "import vrf default map m advertise-vpn",
+    "export vrf allow-vpn": "export vrf default map m allow-vpn",
+}
 
 LEFT_OUT_BRACE = """
 overload };
@@ -174,16 +156,8 @@ overload };
 COMMANDS = _split(ISSUE_COMMANDS)
 LEFT_OUT = {
     **{
-        c: "it lives in a sub-mode or object list that has no page yet"
-        for c in _split(LEFT_OUT_MODE)
-    },
-    **{
-        c: "an exec `test` form; the Troubleshooting catalog was built with the feature off"
-        for c in _split(LEFT_OUT_IMP)
-    },
-    **{
-        c: "NXray's limited role has no rule for `ip mfwd` and `ipv6 mfwd` lines"
-        for c in _split(LEFT_OUT_ROLE)
+        c: "a show command or an artifact of the switch's list, not a setting"
+        for c in _split(LEFT_OUT_NOT_CONFIG)
     },
     **{c: "not a command: a stray brace in the issue's text" for c in _split(LEFT_OUT_BRACE)},
 }
@@ -198,7 +172,45 @@ def _is_sent(command: str) -> bool:
     return any(line.split()[: len(words)] == words for line in routing.SENT)
 
 
-@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in LEFT_OUT])
+@pytest.mark.parametrize("command", _split(CATALOGUED))
+def test_an_exec_command_is_a_form_of_the_troubleshooting_catalog(command: str) -> None:
+    import gzip
+
+    from app.show_commands import TROUBLESHOOT_FILE
+
+    assert command in COMMANDS
+    with gzip.open(TROUBLESHOOT_FILE, "rt", encoding="utf-8") as handle:
+        forms = handle.read().splitlines()
+    assert any(form == command or form.startswith(command + " ") for form in forms), command
+
+
+@pytest.mark.parametrize("command", _split(ENTERED))
+def test_a_command_that_enters_a_mode_is_made_as_a_place(command: str) -> None:
+    from tests.test_feature_coverage_174_second import _enter_lines
+
+    assert command in COMMANDS
+    assert command in _enter_lines(), command
+
+
+@pytest.mark.parametrize("command", sorted(INSIDE))
+def test_a_command_sent_inside_a_longer_line_is_built_by_a_page(command: str) -> None:
+    """Its words are in a line some page can send, with the other words between them."""
+    words = command.split()
+    pattern = " .*".join(re.escape(w) for w in words)
+    assert any(re.search(pattern, line) for line in routing.SENT), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        c
+        for c in COMMANDS
+        if c not in LEFT_OUT
+        and c not in INSIDE
+        and c not in _split(ENTERED)
+        and c not in _split(CATALOGUED)
+    ],
+)
 def test_every_command_of_the_issue_is_sent_by_a_page_or_left_out(command: str) -> None:
     assert _is_sent(command), command
 

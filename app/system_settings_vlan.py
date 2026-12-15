@@ -101,6 +101,15 @@ _VLAN_MODE = Scope(
             help="Set makes the VLAN carry a monitor session's traffic between switches.",
         ),
         Setting(
+            "vlan_evi_auto",
+            "EVPN instance (EVI) worked out from the VLAN",
+            "evi auto",
+            group="VLAN",
+            warning=_MAKES,
+            help="For EVPN over MPLS or segment routing: the VLAN gets an EVI of its own, "
+            "numbered from the VLAN, with its route distinguisher and route-targets automatic.",
+        ),
+        Setting(
             "vlan_permit",
             "Permit VLANs (cross-connect)",
             "permit vlan {vlans}",
