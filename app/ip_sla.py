@@ -126,6 +126,16 @@ _SOURCE = Field(
 )
 
 
+_CONTROL = Field(
+    "control",
+    "Control messages",
+    "choice",
+    choices=("enable", "disable"),
+    optional=True,
+    hint="Whether the switch first asks the responder to open the port; default enable",
+)
+
+
 def _target(hint: str = "The address to measure to") -> Field:
     return Field("target", "Target address", "ipv4", hint=hint, placeholder="192.0.2.1")
 
@@ -284,14 +294,23 @@ _ENTRY = Scope(
         _measure(
             "udp_echo",
             "UDP echo",
-            "udp-echo {target} {port}[ source-ip {source}]",
-            (_target(), _port(), _SOURCE),
+            "udp-echo {target} {port}[ control {control}][ source-ip {source}]"
+            "[ source-port {source_port}]",
+            (
+                _target(),
+                _port(),
+                _CONTROL,
+                _SOURCE,
+                _port("source_port", "Source port", optional=True),
+            ),
             "The round-trip time of a UDP packet echoed back by the target.",
         ),
         _measure(
             "udp_jitter",
             "UDP jitter",
-            "udp-jitter {target} {port}[ codec {codec}][ source-ip {source}]"
+            "udp-jitter {target} {port}[ codec {codec}][ advantage-factor {advantage}]"
+            "[ codec-interval {codec_interval}][ codec-numpackets {codec_packets}]"
+            "[ codec-size {codec_size}][ control {control}][ source-ip {source}]"
             "[ source-port {source_port}][ num-packets {packets}][ interval {interval}]",
             (
                 _target("A device that answers IP SLA (an IP SLA responder)"),
@@ -304,6 +323,20 @@ _ENTRY = Scope(
                     optional=True,
                     hint="Send like a voice call with this codec (gives a MOS score)",
                 ),
+                Field(
+                    "advantage",
+                    "Advantage factor",
+                    "int",
+                    0,
+                    20,
+                    optional=True,
+                    hint="With a codec: how much better than normal a user rates the call "
+                    "for the line's trouble",
+                ),
+                Field("codec_interval", "Codec interval (ms)", "int", 4, 60000, optional=True),
+                Field("codec_packets", "Codec packets", "int", 1, 60000, optional=True),
+                Field("codec_size", "Codec packet size", "int", 16, 16384, optional=True),
+                _CONTROL,
                 _SOURCE,
                 _port("source_port", "Source port", optional=True),
                 Field("packets", "Packets", "int", 1, 60000, optional=True, hint="Default 10"),
@@ -737,12 +770,20 @@ _MEASURES = (
     ("icmp_echo", re.compile(r"icmp-echo (?P<target>\S+)(?: source-ip (?P<source>\S+))?")),
     (
         "udp_echo",
-        re.compile(r"udp-echo (?P<target>\S+) (?P<port>\d+)(?: source-ip (?P<source>\S+))?"),
+        re.compile(
+            r"udp-echo (?P<target>\S+) (?P<port>\d+)(?: control (?P<control>enable|disable))?"
+            r"(?: source-ip (?P<source>\S+))?(?: source-port (?P<source_port>\d+))?"
+        ),
     ),
     (
         "udp_jitter",
         re.compile(
             r"udp-jitter (?P<target>\S+) (?P<port>\d+)(?: codec (?P<codec>\S+))?"
+            r"(?: advantage-factor (?P<advantage>\d+))?"
+            r"(?: codec-interval (?P<codec_interval>\d+))?"
+            r"(?: codec-numpackets (?P<codec_packets>\d+))?"
+            r"(?: codec-size (?P<codec_size>\d+))?"
+            r"(?: control (?P<control>enable|disable))?"
             r"(?: source-ip (?P<source>\S+))?(?: source-port (?P<source_port>\d+))?"
             r"(?: num-packets (?P<packets>\d+))?(?: interval (?P<interval>\d+))?"
         ),

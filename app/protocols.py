@@ -612,7 +612,11 @@ def _url(value: str, label: str) -> str:
 # The longest life and the largest number of seconds an IP SLA line takes.
 SLA_SECONDS_MAX = 2147483647
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-_SLA_AT = re.compile(r"^([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)(?:\s+([A-Za-z]{3})\s+([0-9]{1,2}))?$")
+_MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+)  # fmt: skip
+_SLA_AT = re.compile(r"^([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)(?:\s+([A-Za-z]{3,9})\s+([0-9]{1,2}))?$")
 
 
 def _sla_life(value: str, label: str) -> str:
@@ -640,7 +644,7 @@ def _sla_start(value: str, label: str) -> str:
         return when
     month = match.group(2).capitalize()
     day = int(match.group(3))
-    if month not in _MONTHS or not 1 <= day <= 31:
+    if month not in _MONTHS and month not in _MONTH_NAMES or not 1 <= day <= 31:
         raise ValueError(f"{label}: the date is a month and a day, such as Nov 12")
     return f"{when} {month} {day}"
 

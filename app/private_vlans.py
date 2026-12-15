@@ -67,6 +67,14 @@ PORT_MODES = ("host", "promiscuous", "trunk promiscuous", "trunk secondary")
 _ADDS = "Set adds the VLANs you list to those already there; Remove takes the ones you list off."
 
 
+def _check_allowed(values: dict[str, str]) -> None:
+    listed = bool(values.get("vlans"))
+    if values["how"] in ("all", "none") and listed:
+        raise ValueError(f"{values['how']} takes no list of VLANs")
+    if values["how"] not in ("all", "none") and not listed:
+        raise ValueError(f"{values['how']} needs the VLANs to {values['how']}")
+
+
 def _vlan(name: str, label: str, hint: str) -> Field:
     return Field(name, label, "vlan", hint=hint)
 
@@ -201,6 +209,18 @@ _PORT = Scope(
             help=f"The secondary VLANs a promiscuous port reaches. {_ADDS}",
         ),
         Setting(
+            key="mapping_add",
+            label="Mapping, add VLANs",
+            line="switchport private-vlan mapping {primary} add {secondary}",
+            no_line="switchport private-vlan mapping {primary} remove {secondary}",
+            group="Promiscuous port",
+            fields=(
+                _vlan("primary", "Primary VLAN", "The primary VLAN"),
+                _vlans("secondary", "Secondary VLANs", "Added to the ones already mapped"),
+            ),
+            help="Adds secondary VLANs to the port's mapping and keeps the ones it has.",
+        ),
+        Setting(
             key="mapping_all",
             label="The whole mapping",
             line="switchport private-vlan mapping",
@@ -225,6 +245,18 @@ _PORT = Scope(
             ),
         ),
         Setting(
+            key="trunk_mapping_add",
+            label="Trunk mapping, add VLANs",
+            line="switchport private-vlan mapping trunk {primary} add {secondary}",
+            no_line="switchport private-vlan mapping trunk {primary} remove {secondary}",
+            group="Private VLAN trunk",
+            fields=(
+                _vlan("primary", "Primary VLAN", "The primary VLAN"),
+                _vlans("secondary", "Secondary VLANs", "Added to the ones already mapped"),
+            ),
+            help="Adds secondary VLANs to a primary VLAN's trunk mapping and keeps the others.",
+        ),
+        Setting(
             key="trunk_association",
             label="Trunk association",
             line="switchport private-vlan association trunk {primary} {secondary}",
@@ -247,6 +279,32 @@ _PORT = Scope(
             group="Private VLAN trunk",
             fields=(_vlans("vlans", "VLANs", "Ordinary VLANs the trunk also carries"),),
             help=f"Ordinary (not private) VLANs a private VLAN trunk carries too. {_ADDS}",
+        ),
+        Setting(
+            key="trunk_allowed_how",
+            label="Plain VLANs on the trunk: add, remove, all or none",
+            line="switchport private-vlan trunk allowed vlan {how}[ {vlans}]",
+            no_line="no switchport private-vlan trunk allowed vlan",
+            check=_check_allowed,
+            group="Private VLAN trunk",
+            fields=(
+                Field(
+                    "how",
+                    "What to do",
+                    "choice",
+                    choices=("add", "remove", "except", "all", "none"),
+                    hint="except: every VLAN but the ones listed; all and none take no list",
+                ),
+                Field(
+                    "vlans",
+                    "VLANs",
+                    "vlans",
+                    optional=True,
+                    hint="Not for all or none",
+                    placeholder="101,102-105",
+                ),
+            ),
+            help="The same list of ordinary VLANs, changed another way than by replacing it.",
         ),
         Setting(
             key="trunk_native",

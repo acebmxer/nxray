@@ -326,14 +326,29 @@ _SERVICE = Scope(
         Setting(
             key="vip",
             label="Virtual address",
-            line="virtual ip {address} {mask}[ {protocol} {port}][ {advertise}]",
+            line="virtual ip {address} {mask}[ {protocol} {port}][ {advertise}]"
+            "[ device-group {device_group}]",
             group="Service",
             fields=(
                 Field("address", "Address", "ipv4", placeholder="198.51.100.100"),
                 Field("mask", "Mask", "ipv4", placeholder="255.255.255.255"),
                 Field("protocol", "Only", "choice", choices=("tcp", "udp"), optional=True),
                 Field("port", "Port", "int", minimum=0, maximum=65535, optional=True),
-                Field("advertise", "Advertise it", "flag", choices=("advertise enable",)),
+                Field(
+                    "advertise",
+                    "Advertise it",
+                    "choice",
+                    choices=("advertise enable", "advertise disable"),
+                    optional=True,
+                    hint="Whether the address is announced to the routing protocols",
+                ),
+                Field(
+                    "device_group",
+                    "Device group",
+                    "name",
+                    optional=True,
+                    hint="Only for this address: a device group other than the service's",
+                ),
             ),
             help="Spread only the traffic for this address. A service with a virtual "
             "address cannot spread by destination or use an access list.",
@@ -343,7 +358,7 @@ _SERVICE = Scope(
             label="Spread by",
             line=(
                 "load-balance method {method}[ {range_protocol} range {low} {high}]"
-                "[ buckets {buckets}][ mask-position {mask}]"
+                "[ buckets {buckets}][ mask-position {mask}][ {least_bit}]"
             ),
             group="Spreading",
             fields=(
@@ -359,6 +374,13 @@ _SERVICE = Scope(
                 Field("high", "To port", "int", minimum=1, maximum=65535, optional=True),
                 Field("buckets", "Buckets", "int", minimum=1, optional=True),
                 Field("mask", "Mask position", "int", minimum=0, optional=True),
+                Field(
+                    "least_bit",
+                    "Use the least significant bits",
+                    "flag",
+                    choices=("least-bit",),
+                    hint="Pick the node by the lowest bits of the address instead of the highest",
+                ),
             ),
             help="Which address of the traffic picks the node.",
         ),
@@ -559,7 +581,9 @@ def _service_values(lines: list[str]) -> dict[str, dict[str, str]]:
         if len(words) > 3 and words[2] in ("tcp", "udp"):
             values["vip"] |= {"protocol": words[2], "port": words[3]}
         if "advertise" in words:
-            values["vip"]["advertise"] = "advertise enable"
+            values["vip"]["advertise"] = " ".join(words[words.index("advertise") :][:2])
+        if "device-group" in words[:-1]:
+            values["vip"]["device_group"] = words[words.index("device-group") + 1]
     if "nat destination" in lines:
         values["nat"] = {"on": "yes"}
     return values

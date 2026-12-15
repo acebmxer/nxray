@@ -96,7 +96,7 @@ def test_the_list_is_the_exec_forms_and_the_configuration_only_forms() -> None:
 
     exec_forms = _file_forms(TROUBLESHOOT_FILE)
     config_forms = _file_forms(TROUBLESHOOT_CONFIG_FILE)
-    assert 23000 < len(exec_forms) < 24000
+    assert 23000 < len(exec_forms) < 27000
     assert 100 < len(config_forms) < 200
     assert catalog(TROUBLESHOOT) == exec_forms + config_forms
     openings = {form[0].words[0] for form in catalog(TROUBLESHOOT) if isinstance(form[0], Keywords)}

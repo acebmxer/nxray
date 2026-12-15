@@ -470,6 +470,9 @@ _CASES: list[tuple[str, str, str, dict[str, str], str, str | None]] = [
     ("bfd", "interface", "echo", {}, "bfd echo", "no bfd echo"),
     ("bfd", "interface", "authentication", {"key_id": "1", "key": "bfdkey1"},
      "bfd authentication keyed-sha1 key-id 1 key bfdkey1", "no bfd authentication"),
+    ("bfd", "interface", "authentication_hex",
+     {"algorithm": "Meticulous-Keyed-SHA1", "key_id": "2", "key": "0a1b2c"},
+     "bfd authentication Meticulous-Keyed-SHA1 key-id 2 hex-key 0a1b2c", "no bfd authentication"),
     *MULTICAST_CASES,
 ]  # fmt: skip
 

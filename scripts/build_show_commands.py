@@ -33,6 +33,15 @@ step-by-step command builder from them.
   (``test imp ...`` with ``feature imp``) are in ``scripts/feature_exec_commands.txt`` and are
   added to the exec file.
 
+* The forms of the show, clear and other exec commands of the features that are off on the
+  switch (#176), and the debugging commands of those features (#170's second comment), are
+  listed only while their feature is on. ``--feature-listing`` reads them from a text file of
+  the forms the switch printed with each feature on, keeps the ones the heads in
+  ``scripts/feature_commands_heads.txt`` (#176's 450 commands) and
+  ``scripts/feature_debug_heads.txt`` open and writes them to
+  ``scripts/feature_exec_forms.txt.gz``; the build then adds the show forms to the show list,
+  the others to the actions, and the debugging ones to the troubleshooting list.
+
 The list is read from the switch, so it is a copy of what NX-OS 9.3(16) printed, not
 something the build can fetch; the input is a JSON file of ``{mode: [command, ...]}`` as
 saved from that listing (the ``exec`` entry is used). Only lines the switch prints from
@@ -74,6 +83,11 @@ DEFAULT_TROUBLE_CONFIG_OUT = _ROOT / "app" / "troubleshooting_config_commands.tx
 DEFAULT_TROUBLE_HEADS = Path(__file__).resolve().parent / "troubleshooting_commands_heads.txt"
 # Exec forms the switch lists only while a feature is on (``feature imp``), read separately.
 DEFAULT_FEATURE_FORMS = Path(__file__).resolve().parent / "feature_exec_commands.txt"
+# The exec forms of the features that are off (#176): what the switch printed, what the heads
+# open, and the heads.
+DEFAULT_FEATURE_EXEC = Path(__file__).resolve().parent / "feature_exec_forms.txt.gz"
+DEFAULT_FEATURE_HEADS = Path(__file__).resolve().parent / "feature_commands_heads.txt"
+DEFAULT_FEATURE_DEBUG_HEADS = Path(__file__).resolve().parent / "feature_debug_heads.txt"
 
 # Forms of an action the Commands page does not offer, and why: the opening the form starts
 # with (matched in any case), the value of the list the form must hold to be dropped (the
@@ -202,6 +216,30 @@ def write_catalog(lines: list[str], out: Path) -> None:
         raise
 
 
+def _read_heads(path: Path) -> list[str]:
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def read_feature_listing(listing: Path, heads: list[str]) -> list[str]:
+    """The forms of ``listing`` (one command the switch printed per line, with the features
+    on) that ``heads`` open, tidied and sorted."""
+    printed = [line.rstrip("\n") for line in listing.read_text(encoding="utf-8").splitlines()]
+    forms, _unopened = action_lines([line for line in printed if line.strip()], heads)
+    return forms
+
+
+def feature_lines(
+    forms: list[str], heads: list[str], debug_heads: list[str]
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """What the exec forms of the switched-off features add: show forms, other forms (the
+    actions), debugging forms, and the heads of both lists no form opens."""
+    opened, missing = action_lines(forms, heads)
+    debug, missing_debug = action_lines(forms, debug_heads)
+    shown = [form for form in opened if form.lower().startswith("show ")]
+    acts = [form for form in opened if not form.lower().startswith("show ")]
+    return shown, acts, debug, missing + missing_debug
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("source", type=Path, help="JSON file of {mode: [command, ...]}")
@@ -214,15 +252,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trouble-config-out", type=Path, default=DEFAULT_TROUBLE_CONFIG_OUT)
     parser.add_argument("--trouble-heads", type=Path, default=DEFAULT_TROUBLE_HEADS)
     parser.add_argument("--feature-forms", type=Path, default=DEFAULT_FEATURE_FORMS)
+    parser.add_argument("--feature-exec", type=Path, default=DEFAULT_FEATURE_EXEC)
+    parser.add_argument("--feature-heads", type=Path, default=DEFAULT_FEATURE_HEADS)
+    parser.add_argument("--feature-debug-heads", type=Path, default=DEFAULT_FEATURE_DEBUG_HEADS)
+    parser.add_argument(
+        "--feature-listing",
+        type=Path,
+        help="text file of the exec commands the switch printed with its features on: "
+        "writes --feature-exec from it first",
+    )
     args = parser.parse_args(argv)
     modes = json.loads(args.source.read_text(encoding="utf-8"))
-    lines = show_lines(modes["exec"])
+    feature_heads = _read_heads(args.feature_heads)
+    feature_debug_heads = _read_heads(args.feature_debug_heads)
+    if args.feature_listing is not None:
+        forms = read_feature_listing(args.feature_listing, feature_heads + feature_debug_heads)
+        write_catalog(forms, args.feature_exec)
+        print(f"{len(forms)} forms of switched-off features written to {args.feature_exec}")
+    with gzip.open(args.feature_exec, "rt", encoding="utf-8") as handle:
+        feature_forms_listed = [line.rstrip("\n") for line in handle if line.strip()]
+    feature_show, feature_actions, feature_debug, feature_missing = feature_lines(
+        feature_forms_listed, feature_heads, feature_debug_heads
+    )
+    for head in feature_missing:
+        print(f"no form (feature off, or only a help text names it): {head}")
+    lines = sorted({*show_lines(modes["exec"]), *feature_show})
     write_catalog(lines, args.out)
     print(f"{len(lines)} show commands written to {args.out}")
     heads = [line.strip() for line in args.heads.read_text(encoding="utf-8").splitlines()]
     heads += [line.strip() for line in args.extra_heads.read_text(encoding="utf-8").splitlines()]
     heads += [line.strip() for line in args.option_heads.read_text(encoding="utf-8").splitlines()]
     actions, unopened = action_lines(modes["exec"], [head for head in heads if head])
+    actions = sorted({*actions, *feature_actions})
     write_catalog(actions, args.actions_out)
     print(f"{len(actions)} action forms written to {args.actions_out}")
     for head in unopened:
@@ -234,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     feature_forms = [
         tidy(line) for line in args.feature_forms.read_text().splitlines() if line.strip()
     ]
-    in_exec = sorted({*in_exec, *feature_forms})
+    in_exec = sorted({*in_exec, *feature_forms, *feature_debug})
     write_catalog(in_exec, args.trouble_out)
     write_catalog(in_configuration, args.trouble_config_out)
     print(f"{len(in_exec)} troubleshooting forms written to {args.trouble_out}")

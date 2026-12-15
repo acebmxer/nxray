@@ -187,7 +187,7 @@ _NXSDK = Scope(
         Setting(
             "service",
             "Application service",
-            "nxsdk service-name {name}",
+            "nxsdk service-name {name}[ profile {profile}]",
             (
                 Field(
                     "name",
@@ -195,7 +195,15 @@ _NXSDK = Scope(
                     "name",
                     hint=f"At most {NXSDK_NAME_MAX} characters; the application must be installed",
                 ),
+                Field(
+                    "profile",
+                    "Profile",
+                    "name",
+                    optional=True,
+                    hint="A NX-SDK profile made on the switch; empty: none",
+                ),
             ),
+            no_line="no nxsdk service-name {name}",
             group="Applications",
             check=_service_name,
             help="Starts an application the switch has installed. NXray cannot install one.",
@@ -506,8 +514,11 @@ def parse_programmability_config(config: str) -> dict[str, dict[str, dict[str, s
             values["netconf"]["sessions"] = {"sessions": match.group(1)}
         elif match := re.fullmatch(r"netconf idle-timeout (\d+)", line):
             values["netconf"]["idle_timeout"] = {"minutes": match.group(1)}
-        elif match := re.fullmatch(r"nxsdk service-name (\S+)", line):
-            values["nxsdk"]["service"] = {"name": match.group(1)}
+        elif match := re.fullmatch(r"nxsdk service-name (\S+)(?: profile (\S+))?", line):
+            values["nxsdk"]["service"] = {
+                "name": match.group(1),
+                **({"profile": match.group(2)} if match.group(2) else {}),
+            }
     return values
 
 

@@ -46,6 +46,7 @@ an empty port, all removed afterwards:
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -91,6 +92,59 @@ DEVICE_TYPES = {"bc": "boundary clock"}
 _LOG_HINT = "Written as a power of 2 in seconds: -1 is twice a second, 0 once a second, 1 every 2 s"
 
 
+# The message timing of a media profile: the command, the profile, and the range the switch
+# gives each profile (the plain command's ranges are the settings above).
+_PROFILES = ("aes67", "smpte-2059-2")
+_PROFILE_RANGES = {
+    "announce interval": {"aes67": (-3, 4), "smpte-2059-2": (-3, 1)},
+    "announce timeout": {"aes67": (2, 10), "smpte-2059-2": (2, 10)},
+    "sync interval": {"aes67": (-4, 1), "smpte-2059-2": (-7, 0)},
+    "delay-request minimum interval": {"aes67": (-4, 5), "smpte-2059-2": (-4, 5)},
+}
+
+
+def _profile_check(command: str) -> Callable[[dict[str, str]], None]:
+    def check(values: dict[str, str]) -> None:
+        low, high = _PROFILE_RANGES[command][values["profile"]]
+        if not low <= int(values["value"]) <= high:
+            raise ValueError(f"{values['profile']} takes {low} to {high} here")
+
+    return check
+
+
+def _profile_setting(key: str, label: str, command: str) -> Setting:
+    return Setting(
+        key=key,
+        label=label,
+        line=f"ptp {command} {{profile}} {{value}}",
+        no_line=f"no ptp {command} {{profile}} {{value}}",
+        group="Message timing",
+        fields=(
+            Field("profile", "Profile", "choice", choices=_PROFILES),
+            Field("value", "Value", "choice", choices=tuple(str(n) for n in range(-7, 11))),
+        ),
+        check=_profile_check(command),
+        help="The same setting for a media profile, which allows other values: aes67 or "
+        "smpte-2059-2.",
+    )
+
+
+_PROFILE_TIMING = (
+    _profile_setting(
+        "announce_interval_profile", "Announce interval, media profile", "announce interval"
+    ),
+    _profile_setting(
+        "announce_timeout_profile", "Announce timeout, media profile", "announce timeout"
+    ),
+    _profile_setting("sync_interval_profile", "Sync interval, media profile", "sync interval"),
+    _profile_setting(
+        "delay_request_profile",
+        "Delay request interval, media profile",
+        "delay-request minimum interval",
+    ),
+)
+
+
 def _notify(key: str, label: str, kind: str, timed: bool, category: bool = False) -> Setting:
     """A notification line: sent at once (``interval immediate``) or at most every N s."""
     fields: tuple[Field, ...] = ()
@@ -116,7 +170,19 @@ def _notify(key: str, label: str, kind: str, timed: bool, category: bool = False
                 hint=f"1 to {NOTIFY_MAX}",
             ),
         )
-    when = "interval {seconds}" if timed else "interval immediate"
+        fields += (
+            Field(
+                "periodic",
+                "Repeat while it lasts",
+                "choice",
+                choices=("enable", "disable"),
+                optional=True,
+                hint="periodic-notification: keep sending while the problem lasts",
+            ),
+        )
+    when = (
+        "interval {seconds}[ periodic-notification {periodic}]" if timed else "interval immediate"
+    )
     return Setting(
         key=key,
         label=label,
@@ -187,6 +253,42 @@ _SWITCH = Scope(
             ),
             help="Clocks only take the time from clocks in the same domain.",
             warning="Ports stop taking the time from clocks in the old domain.",
+        ),
+        Setting(
+            key="domain_class_threshold",
+            label="Domain: clock class threshold",
+            line="ptp domain {domain} clock-class-threshold {threshold}",
+            no_line="no ptp domain {domain} clock-class-threshold",
+            group="Clock",
+            fields=(
+                Field("domain", "Domain", "int", minimum=0, maximum=127),
+                Field("threshold", "Class", "int", minimum=0, maximum=255),
+            ),
+            help="Clocks worse than this class are not followed in that domain.",
+        ),
+        Setting(
+            key="domain_accuracy_threshold",
+            label="Domain: clock accuracy threshold",
+            line="ptp domain {domain} clock-accuracy-threshold {threshold}",
+            no_line="no ptp domain {domain} clock-accuracy-threshold",
+            group="Clock",
+            fields=(
+                Field("domain", "Domain", "int", minimum=0, maximum=127),
+                Field("threshold", "Accuracy", "int", minimum=0, maximum=255),
+            ),
+            help="Clocks less accurate than this are not followed in that domain.",
+        ),
+        Setting(
+            key="domain_priority",
+            label="Domain: priority",
+            line="ptp domain {domain} priority {priority}",
+            no_line="no ptp domain {domain} priority",
+            group="Clock",
+            fields=(
+                Field("domain", "Domain", "int", minimum=0, maximum=127),
+                Field("priority", "Priority", "int", minimum=0, maximum=255),
+            ),
+            help="The priority this switch uses in that domain.",
         ),
         Setting(
             key="priority1",
@@ -448,6 +550,7 @@ _PORT = Scope(
             fields=(Field("log", "Interval", "choice", choices=DELAY_INTERVALS, hint=_LOG_HINT),),
             help="The shortest time between delay requests; -1 to 6.",
         ),
+        *_PROFILE_TIMING,
         Setting(
             key="ucast_source",
             label="Unicast source address",
@@ -547,7 +650,12 @@ def _switch_values(lines: list[str]) -> dict[str, dict[str, str]]:
         chosen = {"category": category.group(1)} if category else {}
         interval = re.search(r"interval (\S+)", rest)
         if interval and interval.group(1).isdigit():
-            values[every] = {**chosen, "seconds": interval.group(1)}
+            periodic = re.search(r"periodic-notification (\S+)", rest)
+            values[every] = {
+                **chosen,
+                "seconds": interval.group(1),
+                **({"periodic": periodic.group(1)} if periodic else {}),
+            }
         elif any(line.startswith(f"ptp notification type {kind}") for line in lines):
             values[now] = chosen
     return values

@@ -942,6 +942,20 @@ ISSUE_EXEC = {
 # Words of the switch's list that are no option of the command (the list's help text, a note, a
 # value that is written like a word), and why the issue's check found them.
 ARTIFACTS = {
+    **{
+        (command, month): "the start field takes every month's name (a test below), so the "
+        "word is part of a value"
+        for command in ("ip sla group", "ip sla schedule")
+        for month in (
+            "january february march april may june july august september october november "
+            "december".split()
+        )
+    },
+    ("ip nat inside", "no-alias"): "a flag of the static translation's key, built by the NAT "
+    "page's own test",
+    ("ip nat outside", "no-alias"): "a flag of the static translation's key, built by the NAT "
+    "page's own test",
+    ("ip nat pool", "no-alias"): "a flag of the pool's key, built by the NAT page's own test",
     ("entry-op", "ent_gt"): "the list's help text spells the operators ent_gt and so on; the "
     "switch takes gt, which the event has (OPS)",
     ("exit-op", "ex_gt"): "the list's help text spells the operators ex_gt and so on; the switch "
@@ -956,6 +970,20 @@ ARTIFACTS = {
 
 # Not built, with the reason (also written in the CHANGELOG).
 LEFT_OUT = {
+    ("ip dhcp relay", "subnet-selection"): "an interface line, and the limited role has no rule "
+    "for it (rule 203 covers only ip dhcp relay address)",
+    ("ipv6 dhcp relay", "cisco"): "the limited role has no rule for the IPv6 relay options "
+    "(rule 199 is the bare line only)",
+    ("ipv6 dhcp relay", "option79"): "the limited role has no rule for the IPv6 relay options "
+    "(rule 199 is the bare line only)",
+    ("ipv6 dhcp relay", "source-interface"): "the limited role has no rule for the IPv6 relay "
+    "options (rule 199 is the bare line only)",
+    ("ip eigrp", "disable"): "the switch's list has no ip eigrp line with disable; the word is "
+    "from the issue's help text",
+    ("isis ipv6 bfd", "disable"): "the switch's list has no isis ipv6 bfd line; the word is from "
+    "the issue's help text",
+    ("virtual ipv6", "device-group"): "the switch's ITD list has no virtual ipv6 line",
+    ("virtual ipv6", "disable"): "the switch's ITD list has no virtual ipv6 line",
     ("system mode maintenance", "dont-generate-profile"): "it starts maintenance mode",
     ("system mode maintenance", "shutdown"): "it starts maintenance mode",
     ("system mode maintenance", "non-interactive"): "it starts maintenance mode",
@@ -968,175 +996,6 @@ LEFT_OUT = {
 # Not built yet: the switch lists these only while their feature is on (BGP, OSPF, HSRP, IP SLA,
 # NAT, PTP, DHCP, ITD, vPC, TACACS+, LDAP and others), and the command list of those modes has not
 # been read since. Each goes when its feature's list has been read and the option is built.
-PENDING = {
-    "address": ("port-number",),
-    "area": ("supress-fa",),
-    "authentication md5 key-string": ("compatibility",),
-    "bfd authentication": ("hex-key",),
-    "event timer cron": ("cron-entry",),
-    "event timer tag": (
-        "absolute",
-        "cron",
-        "cron-entry",
-    ),
-    "ip arp inspection": (
-        "all",
-        "dhcp-bindings",
-    ),
-    "ip delay eigrp": ("picoseconds",),
-    "ip dhcp relay": (
-        "circuit-id",
-        "cisco",
-        "customized",
-        "format",
-        "format-type",
-        "server-id-override-disable",
-        "source-interface",
-        "string",
-        "sub-option",
-        "subnet-selection",
-        "trust-all",
-    ),
-    "ip dhcp snooping": (
-        "circuit-id",
-        "format",
-        "format-type",
-        "ipsg-excluded",
-        "string",
-        "sub-option",
-    ),
-    "ip eigrp": ("disable",),
-    "ip nat inside": (
-        "group",
-        "no-alias",
-    ),
-    "ip nat outside": (
-        "group",
-        "no-alias",
-    ),
-    "ip nat pool": ("no-alias",),
-    "ip nat translation": (
-        "creation-delay",
-        "sampling-timeout",
-    ),
-    "ip sla group": (
-        "april",
-        "august",
-        "december",
-        "february",
-        "january",
-        "july",
-        "june",
-        "march",
-        "may",
-        "november",
-        "october",
-        "schedule-period",
-        "september",
-    ),
-    "ip sla logging": ("traps",),
-    "ip sla responder": ("ipaddress",),
-    "ip sla schedule": (
-        "april",
-        "august",
-        "december",
-        "february",
-        "january",
-        "july",
-        "june",
-        "march",
-        "may",
-        "november",
-        "october",
-        "september",
-    ),
-    "ipv6 dhcp relay": (
-        "cisco",
-        "option79",
-        "source-interface",
-    ),
-    "isis ipv6 bfd": ("disable",),
-    "ldap-server host": (
-        "idle-time",
-        "referral-disable",
-        "test",
-        "username",
-    ),
-    "load-balance": ("least-bit",),
-    "max-lsa": (
-        "ignore-count",
-        "ignore-time",
-        "reset-time",
-    ),
-    "nbm flow bandwidth": ("immediate-recovery",),
-    "nxsdk service-name": ("profile",),
-    "peer-keepalive destination": (
-        "hold-timeout",
-        "interval",
-        "timeout",
-        "tos-byte",
-        "udp-port",
-    ),
-    "ptp announce interval": (
-        "aes67",
-        "smpte-2059-2",
-    ),
-    "ptp announce timeout": (
-        "aes67",
-        "smpte-2059-2",
-    ),
-    "ptp delay-request minimum": (
-        "aes67",
-        "smpte-2059-2",
-    ),
-    "ptp domain": (
-        "clock-accuracy-threshold",
-        "clock-class-threshold",
-    ),
-    "ptp notification type": (
-        "disable",
-        "enable",
-        "periodic-notification",
-    ),
-    "ptp sync interval": (
-        "aes67",
-        "smpte-2059-2",
-    ),
-    "service-name": ("profile",),
-    "switchport private-vlan mapping": ("add",),
-    "switchport private-vlan trunk": (
-        "add",
-        "all",
-        "except",
-    ),
-    "tacacs-server host": (
-        "idle-time",
-        "single-connection",
-        "test",
-        "username",
-    ),
-    "udp-echo": (
-        "control",
-        "disable",
-        "enable",
-    ),
-    "udp-jitter": (
-        "advantage-factor",
-        "codec-interval",
-        "codec-numpackets",
-        "codec-size",
-        "control",
-        "disable",
-        "enable",
-    ),
-    "virtual ip": ("disable",),
-    "virtual ipv6": (
-        "device-group",
-        "disable",
-    ),
-}
-
-
 def _forms() -> list[list[str]]:
     forms = []
     for files in DATA_FILES.values():
@@ -1165,8 +1024,6 @@ def _cases(table: dict[str, tuple[str, ...]]) -> list[tuple[str, str]]:
 
 def _check(lines: list[list[str]], command: str, option: str) -> None:
     key = (command, option)
-    if option in PENDING.get(command, ()):
-        return
     if key in ARTIFACTS or key in LEFT_OUT:
         assert not _has(lines, command, option) or key in ARTIFACTS
         return
@@ -1198,7 +1055,15 @@ def test_a_command_left_out_is_not_sent() -> None:
     assert all(reason for reason in {**ARTIFACTS, **LEFT_OUT}.values())
 
 
-@pytest.mark.parametrize(("command", "option"), _cases(PENDING))
-def test_a_pending_option_is_not_sent_yet(command: str, option: str) -> None:
-    """When a page sends it, it leaves ``PENDING``."""
-    assert not _has([*SENT, *FORMS], command, option), (command, option)
+def test_the_start_field_of_an_ip_sla_schedule_takes_every_month_name() -> None:
+    """The twelve month names the switch's list gives ``ip sla schedule`` and ``ip sla group
+    schedule`` (``ARTIFACTS``) are values of the start field, spelled out or short."""
+    from app.protocols import Field, check_value
+
+    start = Field("start", "Start", "slastart")
+    months = (
+        "January February March April May June July August September October November December"
+    ).split()
+    for month in months:
+        assert check_value(start, f"14:30:00 {month.lower()} 5") == f"14:30:00 {month} 5"
+        assert check_value(start, f"14:30:00 {month[:3]} 5") == f"14:30:00 {month[:3]} 5"

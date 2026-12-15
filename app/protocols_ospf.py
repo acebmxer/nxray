@@ -177,6 +177,13 @@ def _basics() -> tuple[Setting, ...]:
     )
 
 
+def _check_translate(values: dict[str, str]) -> None:
+    if not values.get("translate") and not values.get("suppress_fa"):
+        raise ValueError("choose always or never, or tick the forwarding address")
+    if values.get("translate") == "never" and values.get("suppress_fa"):
+        raise ValueError("a router that never translates has no forwarding address to leave out")
+
+
 def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
     """Area types and virtual links (both protocols, router level)."""
     found = [
@@ -223,7 +230,7 @@ def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
         Setting(
             "area_nssa_translate",
             "NSSA translation",
-            "area {area} nssa translate type7 {translate}",
+            "area {area} nssa translate type7[ {translate}][ {suppress_fa}]",
             (
                 _area(),
                 Field(
@@ -231,10 +238,18 @@ def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
                     "Translate",
                     "choice",
                     choices=("always", "never"),
+                    optional=True,
                     hint="Whether this border router turns the NSSA's routes into normal ones",
+                ),
+                _flag(
+                    "suppress_fa",
+                    "Leave out the forwarding address",
+                    "supress-fa",
+                    "The switch spells it supress-fa. Not with never",
                 ),
             ),
             no_line="no area {area} nssa translate type7",
+            check=_check_translate,
             group="Areas",
         ),
         Setting(
@@ -568,16 +583,49 @@ def _restart_settings() -> tuple[Setting, ...]:
     )
 
 
+def _check_max_lsa(values: dict[str, str]) -> None:
+    ignoring = any(values.get(name) for name in ("ignore_time", "ignore_count", "reset_time"))
+    if values.get("lsa_warning") and ignoring:
+        raise ValueError("only warn goes without the ignore settings")
+
+
 def _max_lsa() -> Setting:
     return Setting(
         "max_lsa",
         "Update limit",
-        "max-lsa {max_lsa} [{lsa_threshold}] [{lsa_warning}]",
+        "max-lsa {max_lsa}[ {lsa_threshold}][ ignore-time {ignore_time}]"
+        "[ ignore-count {ignore_count}][ reset-time {reset_time}][ {lsa_warning}]",
         (
             _number("max_lsa", "Most updates", 1, 4294967295),
             Field("lsa_threshold", "Warn at percent", "int", minimum=1, maximum=100, optional=True),
+            Field(
+                "ignore_time",
+                "Ignore neighbors for (minutes)",
+                "int",
+                minimum=1,
+                maximum=1440,
+                optional=True,
+                hint="How long the process ignores the router that sent too many",
+            ),
+            Field(
+                "ignore_count",
+                "Ignore this many times",
+                "int",
+                minimum=1,
+                maximum=4294967295,
+                optional=True,
+            ),
+            Field(
+                "reset_time",
+                "Count again after (minutes)",
+                "int",
+                minimum=1,
+                maximum=1440,
+                optional=True,
+            ),
             _flag("lsa_warning", "Only warn", "warning-only"),
         ),
+        check=_check_max_lsa,
         help="Cap how many updates from other routers this process keeps",
         group="Stub router",
     )

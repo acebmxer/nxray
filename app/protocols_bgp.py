@@ -578,6 +578,52 @@ _AF_OTHER_SETTINGS = (
 
 _BMP_SETTINGS = (
     Setting(
+        "address",
+        "Server address and port",
+        "address {address} port-number {port}",
+        (
+            Field("address", "Address", "ip", hint="The monitoring server's IPv4 or IPv6 address"),
+            _seconds("port", "Port", 1, 65535),
+        ),
+        no_line="no address",
+        help="Where the monitoring server listens",
+        group="Server",
+    ),
+    Setting(
+        "bmp_update_source",
+        "Update source",
+        "update-source {source}",
+        (source_field("source", "Interface"),),
+        no_line="no update-source",
+        help="Talk to the monitoring server from this interface's address",
+        group="Server",
+    ),
+    Setting(
+        "bmp_vrf",
+        "VRF of the server",
+        "vrf {vrf}",
+        (Field("vrf", "VRF", "name"),),
+        no_line="no vrf {vrf}",
+        help="The VRF the monitoring server is reached through",
+        group="Server",
+    ),
+    Setting(
+        "bmp_description",
+        "Description",
+        "description {description}",
+        (Field("description", "Description", "text", maximum=80),),
+        no_line="no description",
+        help="A note for people: what this server is",
+        group="Server",
+    ),
+    _flag_setting(
+        "bmp_shutdown",
+        "Turned off",
+        "shutdown",
+        "Stop sending to this server without deleting it",
+        "Server",
+    ),
+    Setting(
         "initial_delay",
         "Start delay",
         "initial-delay {seconds}",

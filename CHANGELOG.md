@@ -47,9 +47,37 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   Built from the switch's own command list; nothing was tried on a switch. Not built: `system
   mode maintenance shutdown|non-interactive|dont-generate-profile` (they start maintenance
   mode), `slot <n> quoted <command>` and the two-value `collect` and `eem test` actions (the
-  list names their values with no word to label them). Options of the commands of switched-off
-  features (BGP, OSPF, HSRP, IP SLA, NAT, PTP, DHCP, ITD, vPC, TACACS+, LDAP and others) are not
-  built yet: the switch lists them only while the feature is on.
+  list names their values with no word to label them). The options of the commands of switched-off
+  features were read on the switch with each feature turned on for a moment and off again, and
+  are built too: BGP's BMP server (address and port, update source, VRF, description, shutdown),
+  OSPF's NSSA `supress-fa` and `max-lsa` ignore and reset times, EIGRP delay in picoseconds, BFD
+  keys in hexadecimal, HSRP's `compatibility`, DHCP snooping and relay (IP Source Guard
+  exclusion, circuit ID as text, relay source interface, trust, `server-id-override-disable`),
+  ARP inspection logging by DHCP bindings, NAT (static translations with a group, `dynamic` and
+  `no-alias`, pools with `no-alias`, `sampling-timeout`, `creation-delay`), IP SLA (UDP echo and
+  jitter control, source port and codec options, full month names in a start time, a group
+  schedule, `logging traps`, the responder's addresses), LDAP and TACACS+ server tests, TACACS+
+  `single-connection`, private VLAN mapping and trunk `add`, `remove`, `all`, `none` and
+  `except`, ITD's `least-bit` and a virtual address's device group and `advertise disable`,
+  NBM's immediate recovery, an NX-SDK service's profile, PTP's media profiles (aes67,
+  smpte-2059-2), domain thresholds and periodic notifications, the vPC peer keepalive's UDP
+  port, timers and ToS byte, and EEM timers by time of day, cron entry and tag. Not built (the
+  test names each with its reason): `ip dhcp relay subnet-selection` and the IPv6 relay options
+  (the limited role has no rule for them), and options the switch's list does not have
+  (`ip eigrp ... disable`, `isis ipv6 bfd disable`, `virtual ipv6`).
+
+- **Show, clear and debugging commands of the switched-off features (#176).** The Commands
+  page now lists the forms the switch prints only while a feature is on (BGP, OSPF, OSPFv3,
+  EIGRP, IS-IS, RIP, HSRP, VRRP, BFD, PIM, MSDP, NVE and EVPN, NAT, ITD, ePBR, IP SLA, PTP,
+  telemetry, 802.1X, port security, DHCP, LDAP, TACACS+, NGOAM, NBM, NETCONF, RESTCONF, gRPC
+  and others): 6 669 more show forms, 2 300 more actions (`clear`, `dot1x initialize`, `hsrp
+  force state`, `vpc role preempt`, `pathtrace nve mac` and the like, each asking first) and 2 190
+  more debugging forms (the ones #170's second comment lists). Read on the switch with each
+  feature on and off again; the switch's running configuration was the same afterwards. Not
+  built: `license smart` and `show license` (turning on smart licensing writes a Call Home block
+  that sends to Cisco's servers into the switch's configuration, so it was not read), and four
+  names the switch's list has no command for (`ipv6 redistribute route`, `peer-id`, `policy
+  statistics`, `unicast policy statistics`).
 
 - **Settings of other features this switch has switched off (#173, #174).** The Interface
   settings page gains the port and interface lines of features that are off here: 802.1X

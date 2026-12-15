@@ -840,8 +840,18 @@ _EIGRP_INTERFACE = (
     *_per_family(
         "delay",
         "Delay for the metric",
-        "ip delay eigrp {tag} {delay}",
-        (_EIGRP_TAG, _number("delay", "Tens of microseconds", 1, 16777215)),
+        "ip delay eigrp {tag} {delay}[ {picoseconds}]",
+        (
+            _EIGRP_TAG,
+            _number("delay", "Tens of microseconds", 1, 16777215),
+            Field(
+                "picoseconds",
+                "Count in picoseconds",
+                "flag",
+                choices=("picoseconds",),
+                hint="Tick it and the number above is in picoseconds, not tens of microseconds",
+            ),
+        ),
         group="Metric",
     ),
     *_per_family(

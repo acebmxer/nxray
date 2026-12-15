@@ -23,8 +23,8 @@ switch accepts ``sh int br``, NXray only sends whole words. The one slot that ta
 words is ``text`` (a description, the value of a CLI variable): each of its words is a
 plain word, and the list's forms whose text is a whole command line are not in the files.
 
-Not tried on a switch for every line (there are 17 815 show forms, 3 361 action forms and
-23 643 troubleshooting forms):
+Not tried on a switch for every line (there are 24 484 show forms, 5 661 action forms and
+25 841 troubleshooting forms):
 the lines are the switch's own list, and a line the switch refuses is shown with its reason.
 """
 
@@ -217,6 +217,14 @@ _PLAIN_SLOTS = {
     "str": Slot("str"),
     "userdef": Slot("str"),
     "lun": Slot("str"),
+    # The names the features that are off give their values (#176): an AS number written 65001 or
+    # 1.10, an IS-IS system, LSP and node ID, a BGP community (65001:100) and a hex string.
+    "as-nb": Slot("str"),
+    "sid": Slot("str"),
+    "lid": Slot("str"),
+    "nid": Slot("str"),
+    "community": Slot("str"),
+    "hex-string": Slot("str"),
     "ip": Slot("ip"),
     "ipv6": Slot("ipv6"),
     "ip/len": Slot("prefix4"),

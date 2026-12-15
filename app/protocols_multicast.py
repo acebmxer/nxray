@@ -1808,6 +1808,26 @@ BFD = Protocol(
                     warning="The neighbor must use the same key ID and key, or the session "
                     "goes down.",
                 ),
+                Setting(
+                    "authentication_hex",
+                    "Authentication, key in hexadecimal",
+                    "bfd authentication {algorithm} key-id {key_id} hex-key {key}",
+                    (
+                        Field(
+                            "algorithm",
+                            "Algorithm",
+                            "choice",
+                            choices=("Keyed-SHA1", "Meticulous-Keyed-SHA1"),
+                        ),
+                        _int("key_id", "Key ID", 1, 255),
+                        Field("key", "Key", "secret", hint="Hexadecimal digits"),
+                    ),
+                    no_line="no bfd authentication",
+                    group="Authentication",
+                    help="SHA-1 keyed authentication, the key written in hexadecimal.",
+                    warning="The neighbor must use the same key ID and key, or the session "
+                    "goes down.",
+                ),
                 *_bfd_interface_more(),
             ),
             help="BFD settings for one interface.",

@@ -417,13 +417,54 @@ _TACACS = Scope(
         Setting(
             key="host",
             label="Server",
-            line="tacacs-server host {host}[ key 0 {key}][ port {port}][ timeout {timeout}]",
+            line="tacacs-server host {host}[ key 0 {key}][ port {port}][ timeout {timeout}]"
+            "[ {single}]",
             no_line="no tacacs-server host {host}",
             group="Servers",
-            fields=_server_fields(
-                (Field("port", "Port", "int", 1, 65535, optional=True, hint="Default 49"),)
+            fields=(
+                *_server_fields(
+                    (Field("port", "Port", "int", 1, 65535, optional=True, hint="Default 49"),)
+                ),
+                Field(
+                    "single",
+                    "One connection for every request",
+                    "flag",
+                    choices=("single-connection",),
+                    hint="Keep one TCP connection open instead of one for each request",
+                ),
             ),
             help="Set adds a server or changes one. Remove needs only the address.",
+        ),
+        Setting(
+            key="test_idle",
+            label="Server test: how often",
+            line="tacacs-server host {host} test idle-time {minutes}",
+            no_line="no tacacs-server host {host} test idle-time",
+            group="Server tests",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("minutes", "Minutes", "int", 1, 1440, hint="Between test requests"),
+            ),
+            help="Ask the server now and then whether it still answers, so a dead one is skipped.",
+        ),
+        Setting(
+            key="test_username",
+            label="Server test: user name",
+            line="tacacs-server host {host} test username {username}",
+            no_line="no tacacs-server host {host} test username",
+            group="Server tests",
+            fields=(Field("host", "Server", "host"), Field("username", "User name", "name")),
+        ),
+        Setting(
+            key="test_password",
+            label="Server test: password",
+            line="tacacs-server host {host} test password 0 {password}",
+            no_line="no tacacs-server host {host} test password",
+            group="Server tests",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("password", "Password", "secret", hint="Never shown back"),
+            ),
         ),
         Setting(
             key="key",
@@ -573,6 +614,30 @@ _LDAP = Scope(
             ),
             group="Servers",
             help="The account the switch signs in to the directory with to look users up.",
+        ),
+        Setting(
+            key="referral",
+            label="Do not follow referrals",
+            line=_LDAP_SERVER + " referral-disable",
+            fields=(Field("host", "Server", "host"),),
+            group="Servers",
+            help="Do not follow a referral to another directory server.",
+        ),
+        Setting(
+            key="probe",
+            label="Server test",
+            line=_LDAP_SERVER + ' test rootDN "{dn}"[ username {username}][ password {password}]'
+            "[ idle-time {minutes}]",
+            no_line="no " + _LDAP_SERVER + " test",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("dn", "Bind DN", "quoted", maximum=128),
+                Field("username", "User name", "name", optional=True),
+                Field("password", "Password", "secret", optional=True, hint="Never shown back"),
+                Field("minutes", "How often (minutes)", "int", 1, 1440, optional=True),
+            ),
+            group="Servers",
+            help="Ask the server now and then whether it still answers, so a dead one is skipped.",
         ),
         Setting(
             key="timeout_all",

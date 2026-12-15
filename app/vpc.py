@@ -70,6 +70,12 @@ def _int(name: str, label: str, low: int, high: int, **kw: Any) -> Field:
 
 # ---- settings -------------------------------------------------------------------------
 
+
+def _check_keepalive(values: dict[str, str]) -> None:
+    if bool(values.get("interval")) != bool(values.get("timeout")):
+        raise ValueError("the send interval and the timeout go together")
+
+
 _DOMAIN = Scope(
     key="domain",
     label="vPC domain",
@@ -96,7 +102,10 @@ _DOMAIN = Scope(
         Setting(
             key="keepalive",
             label="Peer keepalive",
-            line="peer-keepalive destination {destination}[ source {source}][ vrf {vrf}]",
+            line="peer-keepalive destination {destination}[ source {source}]"
+            "[ udp-port {udp_port}][ interval {interval}][ timeout {timeout}]"
+            "[ hold-timeout {hold}][ tos-byte {tos}][ vrf {vrf}]",
+            check=_check_keepalive,
             no_line="no peer-keepalive destination {destination}",
             group="Peer keepalive",
             fields=(
@@ -114,6 +123,27 @@ _DOMAIN = Scope(
                     optional=True,
                     hint="Leave empty to use the address of the VRF's interface",
                 ),
+                Field("udp_port", "UDP port", "int", 1024, 65000, optional=True),
+                Field(
+                    "interval",
+                    "Send every (milliseconds)",
+                    "int",
+                    400,
+                    10000,
+                    optional=True,
+                    hint="Goes with the timeout",
+                ),
+                Field(
+                    "timeout",
+                    "Give up after (seconds)",
+                    "int",
+                    3,
+                    20,
+                    optional=True,
+                    hint="Goes with the send interval",
+                ),
+                Field("hold", "Hold timeout (seconds)", "int", 3, 10, optional=True),
+                Field("tos", "ToS byte", "int", 0, 255, optional=True),
                 Field(
                     "vrf",
                     "VRF",
@@ -407,9 +437,18 @@ def _keepalive(line: str) -> dict[str, str]:
     destination, source and vrf; the words the switch adds (timers) are skipped."""
     words = line.split()
     found = {"destination": "", "source": "", "vrf": ""}
+    names = {
+        "udp-port": "udp_port",
+        "interval": "interval",
+        "timeout": "timeout",
+        "hold-timeout": "hold",
+        "tos-byte": "tos",
+    }
     for key, value in zip(words, words[1:], strict=False):
         if key in found:
             found[key] = value
+        elif key in names:
+            found[names[key]] = value
     return found
 
 

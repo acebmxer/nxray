@@ -25,6 +25,7 @@ PORTS = "Defaults for ports"
 LOGGING = "Logging"
 MAC = "MAC addresses"
 SFLOW = "sFlow"
+SLA = "IP SLA"
 
 
 def _flag(name: str, word: str, label: str = "") -> Field:
@@ -355,6 +356,71 @@ SETTINGS: tuple[Setting, ...] = (
         no_line="no sflow collector-ip {collector} vrf {vrf}",
         group=SFLOW,
         help="The same collector, with the address the switch sends the samples from.",
+    ),
+)
+
+_SLA_NUMBERS = Field(
+    "operations", "Entries", "numlist", 1, 2147483647, hint="Numbers and ranges: 1-3,7"
+)
+
+SETTINGS += (
+    Setting(
+        "sla_logging_traps",
+        "IP SLA: send traps for its log messages",
+        "ip sla logging traps",
+        group=SLA,
+        help="Send an SNMP trap when IP SLA logs a message.",
+    ),
+    Setting(
+        "sla_responder_tcp",
+        "IP SLA responder: TCP connect",
+        "ip sla responder tcp-connect[ ipaddress {address}] port {port}",
+        (
+            Field("address", "Address", "ipv4", optional=True, hint="Empty: any address"),
+            Field("port", "Port", "int", 1, 65535),
+        ),
+        no_line="no ip sla responder tcp-connect[ ipaddress {address}] port {port}",
+        group=SLA,
+        help="Answer IP SLA TCP connect measurements from other switches.",
+    ),
+    Setting(
+        "sla_responder_udp",
+        "IP SLA responder: UDP echo",
+        "ip sla responder udp-echo[ ipaddress {address}] port {port}",
+        (
+            Field("address", "Address", "ipv4", optional=True, hint="Empty: any address"),
+            Field("port", "Port", "int", 1, 65535),
+        ),
+        no_line="no ip sla responder udp-echo[ ipaddress {address}] port {port}",
+        group=SLA,
+        help="Answer IP SLA UDP echo measurements from other switches.",
+    ),
+    Setting(
+        "sla_group_schedule",
+        "IP SLA: schedule a group of entries",
+        "ip sla group schedule {group} {operations} schedule-period {period}"
+        "[ ageout {ageout}][ frequency {frequency}][ life {life}][ start-time {start}]",
+        (
+            Field("group", "Group", "int", 1, 2147483647),
+            _SLA_NUMBERS,
+            Field("period", "Start them over (seconds)", "int", 1, 604800),
+            Field("ageout", "Kept after it stops (seconds)", "int", 0, 2073600, optional=True),
+            Field("frequency", "Repeat every (seconds)", "int", 1, 604800, optional=True),
+            Field("life", "Runs for", "slalife", optional=True, hint="Seconds, or forever"),
+            Field("start", "Start", "slastart", optional=True, hint="now, pending, 14:30 Nov 12"),
+        ),
+        no_line="no ip sla group schedule {group}",
+        group=SLA,
+        help="Start several entries one after the other over the period, instead of all at once.",
+    ),
+    Setting(
+        "sla_group_add",
+        "IP SLA: add entries to a group schedule",
+        "ip sla group schedule {group} add {operations}",
+        (Field("group", "Group", "int", 1, 2147483647), _SLA_NUMBERS),
+        no_line="ip sla group schedule {group} delete {operations}",
+        group=SLA,
+        help="Remove takes the entries out of the group again.",
     ),
 )
 

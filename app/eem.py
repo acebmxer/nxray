@@ -382,13 +382,44 @@ _APPLET = Scope(
         _event(
             "timer",
             "A timer",
-            "event timer {kind} time {seconds} name {name}",
+            "event timer[ tag {tag}] {kind} time {seconds} name {name}",
             (
+                _TAG,
                 Field("kind", "Kind", "choice", choices=("countdown", "watchdog")),
                 _SECONDS,
                 Field("name", "Timer name", "name", maximum=29),
             ),
             "countdown: once; watchdog: again and again. Needs evmed.",
+        ),
+        _event(
+            "timer_absolute",
+            "A time of day",
+            "event timer[ tag {tag}] absolute time {time}[ name {name}]",
+            (
+                _TAG,
+                Field("time", "Time", "hhmmss", hint="Once, at this time of day: 14:30:00"),
+                Field("name", "Timer name", "name", maximum=29, optional=True),
+            ),
+            "Needs evmed.",
+        ),
+        _event(
+            "timer_cron",
+            "A schedule like cron's",
+            'event timer[ tag {tag}] cron cron-entry "{entry}"[ name {name}]',
+            (
+                _TAG,
+                Field(
+                    "entry",
+                    "Schedule",
+                    "quoted",
+                    maximum=80,
+                    placeholder="0 6 * * *",
+                    hint="Minute hour day month weekday, as cron writes them: 0 6 * * * is "
+                    "every day at 6:00",
+                ),
+                Field("name", "Timer name", "name", maximum=29, optional=True),
+            ),
+            "Needs evmed.",
         ),
         _event(
             "oir",

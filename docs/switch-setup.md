@@ -1730,7 +1730,7 @@ install itself.
 **Commands.** This page (under Switch, NXray admins only: the answers include the whole
 configuration, SNMP communities among them) runs any show command the switch lists (and, in a second
 group, any action: see the next paragraph). It is built
-from the switch's own list (`show cli list` in exec mode on NX-OS 9.3(16): 17 815 forms, kept in
+from the switch's own list (`show cli list` in exec mode on NX-OS 9.3(16): 24 484 forms, kept in
 `app/show_commands.txt.gz`; `scripts/build_show_commands.py` rebuilds it from a saved listing).
 You pick a command a word at a time or search for it; a value goes in a field that says what it
 takes. Nothing is typed whole: each word is one of the list's, each value passes the check of its
@@ -1741,8 +1741,17 @@ shown as the switch prints it, up to a million characters. `tech-support`, `inte
 more first, and wait up to five minutes instead of one. Tried on cisco-25gb (2026-12-14, read-only
 login): one bare form of 657 commands; the 68 that need a value and the 238 heavy ones were not sent.
 
+The switch lists a feature's show, clear and debugging commands only while the feature is on, so
+the lists also hold what it printed with each of about 50 switched-off features (BGP, OSPF, HSRP,
+vPC, NAT, PTP and the like) turned on for a moment and off again, and with BFD and VRRP on
+together (`show vrrp bfd-sessions` appears only then): the show forms join the show group, `clear`
+and the like the Actions, and `debug` the Troubleshooting group. They are in
+`scripts/feature_exec_forms.txt.gz`; `scripts/build_show_commands.py --feature-listing <file>`
+rebuilds that file from a saved listing. A command of a feature that is off still runs on the
+switch only when the feature is on; the switch's own message says so otherwise.
+
 **Commands, actions.** The same page has a second group, **Actions** (`/commands?line=&group=actions`):
-the commands that clear, copy, install, restart and the like, from the same listing (2 818 forms in
+the commands that clear, copy, install, restart and the like, from the same listing (5 661 forms in
 `app/action_commands.txt.gz`: the 380 commands issue #169 names and the shorter commands on the way
 to them, such as `reload`; `scripts/build_show_commands.py` rebuilds both files, and
 `scripts/action_commands_heads.txt` is the issue's list). The builder starts empty and the first
@@ -1762,7 +1771,7 @@ Not tried on a switch; no restart, erase or install was run.
 **Commands, troubleshooting.** A third group, **Troubleshooting**
 (`/commands?line=&group=troubleshoot`), holds the debugging and troubleshooting commands the switch
 lists: `debug`, `undebug`, `debug-filter`, `test`, the event-history and log-dump commands
-(`bloggerd`, `l2rib event-history`, `tac-pac`) and the few others issue #170 names (23 643 forms in
+(`bloggerd`, `l2rib event-history`, `tac-pac`) and the few others issue #170 names (25 841 forms in
 `app/troubleshooting_commands.txt.gz` and `app/troubleshooting_config_commands.txt.gz`; the second
 file holds the forms only the switch's configuration list has, such as `bloggerd log-dump all`;
 `scripts/troubleshooting_commands_heads.txt` is the issue's list). It is built and run like the

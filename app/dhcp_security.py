@@ -47,6 +47,8 @@ from app.protocols import (
     found_values,
     interface_field,
     port_field,
+    setting_pattern,
+    source_field,
 )
 from app.spanning_tree import stp_vlan_numbers, switch_port_names
 from app.switch_admin import vrf_choices
@@ -82,12 +84,108 @@ def _arp_acl_name(name: str = "name") -> Field:
     )
 
 
+_FORMAT = Field(
+    "format",
+    "Text",
+    "name",
+    optional=True,
+    maximum=63,
+    hint="The text put in the circuit ID; empty: the switch's own",
+)
+
+# The lines the switch lists besides the ones above (#175). The ones for IPv6 relay options and
+# for single interfaces are not here: the limited role has no rule for them.
+_MORE = (
+    Setting(
+        "snooping_ipsg_excluded",
+        "IP Source Guard left out of VLANs",
+        "ip dhcp snooping ipsg-excluded vlan {vlans}",
+        (_vlans("IP Source Guard does not check these VLANs. Remove takes the same VLANs"),),
+        group="DHCP snooping",
+    ),
+    Setting(
+        "snooping_circuit_id",
+        "Circuit ID as text",
+        "ip dhcp snooping sub-option circuit-id format-type string[ format {format}]",
+        (_FORMAT,),
+        no_line="no ip dhcp snooping sub-option circuit-id format-type string",
+        help="Option 82's circuit ID is plain text instead of the VLAN and port numbers.",
+        group="DHCP snooping",
+    ),
+    Setting(
+        "relay_server_id_override",
+        "Relay: no server ID override",
+        "ip dhcp relay information option server-id-override-disable",
+        help="The relay does not put its own address in the server ID of option 82.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_trust_option",
+        "Relay: trust option 82 from clients",
+        "ip dhcp relay information option trust",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_trust_all",
+        "Relay: trust every interface",
+        "ip dhcp relay information trust-all",
+        help="Packets that already have option 82 are passed on from every interface.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_source_interface",
+        "Relay: source interface",
+        "ip dhcp relay source-interface {source}",
+        (source_field("source", "Interface"),),
+        help="The relay sends to the DHCP server from this interface's address.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_circuit_customized",
+        "Relay: customized circuit ID",
+        "ip dhcp relay sub-option circuit-id customized",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_circuit_text",
+        "Relay: circuit ID as text",
+        "ip dhcp relay sub-option circuit-id format-type string[ format {format}]",
+        (_FORMAT,),
+        no_line="no ip dhcp relay sub-option circuit-id format-type string",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_sub_option_cisco",
+        "Relay: Cisco's own sub-option type",
+        "ip dhcp relay sub-option type cisco",
+        group="DHCP relay",
+    ),
+    Setting(
+        "arp_logging",
+        "ARP inspection: log by DHCP bindings",
+        "ip arp inspection vlan {vlans} logging dhcp-bindings {which}",
+        (
+            _vlans("The VLANs the logging applies to"),
+            Field(
+                "which",
+                "Log",
+                "choice",
+                choices=("all", "none", "permit"),
+                hint="all: every packet; permit: only those a binding let through; none",
+            ),
+        ),
+        no_line="no ip arp inspection vlan {vlans} logging dhcp-bindings",
+        group="ARP inspection",
+    ),
+)
+
 SWITCH = Scope(
     "switch",
     "Switch-wide",
     (),
     (),
     (
+        *_MORE,
         Setting(
             "snooping",
             "DHCP snooping",
@@ -380,6 +478,7 @@ class DhcpConfig:
     arp_validate: str = ""
     arp_filters: list[tuple[str, str]] = field(default_factory=list)  # ACL, VLANs
     arp_log_buffer: str = ""
+    more: list[str] = field(default_factory=list)  # the lines of _MORE, as the switch prints them
     bindings: list[tuple[str, str, str, str]] = field(default_factory=list)  # ip, mac, vlan, port
     ports: dict[str, PortDhcp] = field(default_factory=dict)
     servers: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)  # family, ip, vrf
@@ -400,10 +499,17 @@ _SWITCH_FLAGS = {
 }
 
 
+def _is_more(line: str) -> bool:
+    return any(setting_pattern(setting).fullmatch(line) for setting in _MORE)
+
+
 def _top_line(found: DhcpConfig, line: str) -> None:
     if line in _SWITCH_FLAGS:
         name, value = _SWITCH_FLAGS[line]
         setattr(found, name, value)
+        return
+    if _is_more(line):
+        found.more.append(line)
         return
     words = line.split()
     if words[:4] == ["ip", "dhcp", "snooping", "vlan"] and len(words) == 5:
@@ -502,6 +608,7 @@ def _switch_instance(config: DhcpConfig) -> Instance:
         values["arp_validate"] = {"checks": config.arp_validate}
     if config.arp_log_buffer:
         values["arp_log_buffer"] = {"entries": config.arp_log_buffer}
+    values |= found_values(_MORE, config.more)
     return Instance("switch", {}, "Switch-wide", facts, values)
 
 

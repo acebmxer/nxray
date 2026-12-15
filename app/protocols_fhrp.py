@@ -332,10 +332,17 @@ _HSRP_GROUP = Scope(
         Setting(
             key="auth_md5",
             label="MD5 key",
-            line="authentication md5 key-string 0 {key}[ timeout {timeout}]",
+            line="authentication md5 key-string 0 {key}[ {compatibility}][ timeout {timeout}]",
             no_line="no authentication",
             fields=(
                 Field("key", "Key", "secret"),
+                Field(
+                    "compatibility",
+                    "Also accept version 1 packets",
+                    "flag",
+                    choices=("compatibility",),
+                    hint="Lets a switch that has not got the key yet keep talking to this one",
+                ),
                 _int(
                     "timeout",
                     "Accept the old key for (seconds)",

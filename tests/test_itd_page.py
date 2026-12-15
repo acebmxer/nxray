@@ -152,7 +152,7 @@ def test_the_lines() -> None:
     )
     assert lines(
         "service", "vip", "set", web, address="198.51.100.100", mask="255.255.255.255",
-        protocol="tcp", port="443", advertise="yes",
+        protocol="tcp", port="443", advertise="advertise enable",
     )[-1] == "virtual ip 198.51.100.100 255.255.255.255 tcp 443 advertise enable"  # fmt: skip
     assert lines(
         "service", "load_balance", "set", web, method="dst ip-l4port", range_protocol="tcp",
