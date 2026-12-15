@@ -450,7 +450,7 @@ default: *(built)*.
     cannot put a monitor on a port)* **Maintenance mode**: the switch's mode, how maintenance
     mode behaves, the profiles, and snapshots to take, compare and delete. *(built; needs the
     broad role or a stored admin login, and Update the port list for a broad role written
-    before; NXray never puts the switch into or out of maintenance mode)*
+    before; starting and ending maintenance mode is built but was not tried on a switch)*
     **SSH and certificates**: the SSH host key and a new one, key pairs,
     trustpoints with their OCSP server and revocation checks, a CA certificate pasted or a
     PKCS#12 file imported, the certificate lookups and requests, the trust pool and certificate

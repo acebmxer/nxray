@@ -29,9 +29,9 @@ DEBUG_HEADS = [
 
 # Commands of the issue the page does not offer, and why.
 _NO_LICENSE = (
-    "needs ``feature license smart`` on, which also writes a Call Home block that sends to "
-    "Cisco's servers into the running configuration of the production switch; the read of its "
-    "commands was not done"
+    "the switch's exec list read with Smart Licensing on (2026-12-15) has no command that starts "
+    "with these words, and the configuration mode answers % Invalid command (2026-11-13): the "
+    "words only appear in help text"
 )
 _HELP_TEXT = (
     "the switch's list has no command that starts with these words: they only appear in the "
@@ -43,9 +43,6 @@ LEFT_OUT = {
     "license smart mfg": _NO_LICENSE,
     "license smart register": _NO_LICENSE,
     "license smart renew": _NO_LICENSE,
-    "show license all": _NO_LICENSE,
-    "show license status": _NO_LICENSE,
-    "show license tech": _NO_LICENSE,
     "ipv6 redistribute route": _HELP_TEXT,
     "peer-id": _HELP_TEXT,
     "policy statistics": _HELP_TEXT,

@@ -44,10 +44,15 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   analytics, a long byte counter, `feature mpls segment-routing traffic-engineering`, multicast
   multipath modes, a tracked route with host mobility and removing a tracked object by force,
   the PFC watchdog's options, a slot's port type and a second kind of output-queue counter.
-  Built from the switch's own command list; nothing was tried on a switch. Not built: `system
-  mode maintenance shutdown|non-interactive|dont-generate-profile` (they start maintenance
-  mode), `slot <n> quoted <command>` and the two-value `collect` and `eem test` actions (the
-  list names their values with no word to label them). The options of the commands of switched-off
+  Built from the switch's own command list; nothing was tried on a switch. Not built: `slot <n>
+  quoted <command>` (its last value is a command line for the module to run). The **Maintenance
+  mode** page can now start maintenance mode (`system mode maintenance`, with `shutdown` or
+  `dont-generate-profile` if wanted; NXray always adds `non-interactive`, as the switch otherwise
+  asks a question NXray cannot answer) and end it (`no system mode maintenance`), each asking
+  first with a warning that the switch leaves the network; not tried on a switch. The **EEM**
+  page gains the `collect` action (a YAML file, a rate limit, a purge time and a component) and
+  `collect disable` and `eem test`, with the value names the switch's own syntax help gives.
+  The options of the commands of switched-off
   features were read on the switch with each feature turned on for a moment and off again, and
   are built too: BGP's BMP server (address and port, update source, VRF, description, shutdown),
   OSPF's NSSA `supress-fa` and `max-lsa` ignore and reset times, EIGRP delay in picoseconds, BFD
@@ -61,23 +66,27 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   `except`, ITD's `least-bit` and a virtual address's device group and `advertise disable`,
   NBM's immediate recovery, an NX-SDK service's profile, PTP's media profiles (aes67,
   smpte-2059-2), domain thresholds and periodic notifications, the vPC peer keepalive's UDP
-  port, timers and ToS byte, and EEM timers by time of day, cron entry and tag. Not built (the
-  test names each with its reason): `ip dhcp relay subnet-selection` and the IPv6 relay options
-  (the limited role has no rule for them), and options the switch's list does not have
-  (`ip eigrp ... disable`, `isis ipv6 bfd disable`, `virtual ipv6`).
+  port, timers and ToS byte, and EEM timers by time of day, cron entry and tag. The **DHCP and
+  ARP** page gains the IPv6 relay options (`option79`, `option vpn`, `option type cisco`,
+  `source-interface`) and an interface's `ip dhcp relay subnet-selection`; the limited role has
+  no rule for them and no free rule number to add one, so the page sends them only with the broad
+  role or the stored admin login, and says so otherwise. Not built (the test names each with its
+  reason): options the switch's list does not have (`ip eigrp ... disable`, `isis ipv6 bfd
+  disable`, `virtual ipv6`).
 
 - **Show, clear and debugging commands of the switched-off features (#176).** The Commands
   page now lists the forms the switch prints only while a feature is on (BGP, OSPF, OSPFv3,
   EIGRP, IS-IS, RIP, HSRP, VRRP, BFD, PIM, MSDP, NVE and EVPN, NAT, ITD, ePBR, IP SLA, PTP,
   telemetry, 802.1X, port security, DHCP, LDAP, TACACS+, NGOAM, NBM, NETCONF, RESTCONF, gRPC
-  and others): 6 669 more show forms, 2 300 more actions (`clear`, `dot1x initialize`, `hsrp
-  force state`, `vpc role preempt`, `pathtrace nve mac` and the like, each asking first) and 2 190
-  more debugging forms (the ones #170's second comment lists). Read on the switch with each
-  feature on and off again; the switch's running configuration was the same afterwards. Not
-  built: `license smart` and `show license` (turning on smart licensing writes a Call Home block
-  that sends to Cisco's servers into the switch's configuration, so it was not read), and four
-  names the switch's list has no command for (`ipv6 redistribute route`, `peer-id`, `policy
-  statistics`, `unicast policy statistics`).
+  and others): 6 672 more show forms (among them `show license all`, `status` and `tech
+  support`, read with Smart Licensing on), 2 300 more actions (`clear`, `dot1x initialize`,
+  `hsrp force state`, `vpc role preempt`, `pathtrace nve mac` and the like, each asking first)
+  and 2 190 more debugging forms (the ones #170's second comment lists). Read on the switch with
+  each feature on and off again. Not built: the five `license smart conversion`, `deregister`,
+  `mfg`, `register` and `renew` commands and four more names the switch's list has no command
+  for (`ipv6 redistribute route`, `peer-id`, `policy statistics`, `unicast policy statistics`):
+  the switch's own list has no command that starts with those words, even with Smart Licensing
+  on.
 
 - **Settings of other features this switch has switched off (#173, #174).** The Interface
   settings page gains the port and interface lines of features that are off here: 802.1X
@@ -429,6 +438,13 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   figures** shows the mode the switch is set to next to the mode it runs in. The Switch-wide
   settings page has a new **Power and fans** section to set the power redundancy mode (with what
   each choice means), add extra fan speed, and set the fan SPROM and module power-off lines.
+
+### Changed
+
+- **The switch package carries a newer Python and newer libraries (#179, #180):** Python 3.15.3
+  (python-build-standalone build 20261211, was 3.15.2 build 20261201), fastapi 0.168.1 (was
+  0.168.0), uvicorn 0.57.0 (was 0.56.0) and pyyaml 6.0.5 (was 6.0.4). The package build checks
+  the new Python against the checksum published with the release.
 
 ### Fixed
 

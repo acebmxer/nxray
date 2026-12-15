@@ -970,32 +970,16 @@ ARTIFACTS = {
 
 # Not built, with the reason (also written in the CHANGELOG).
 LEFT_OUT = {
-    ("ip dhcp relay", "subnet-selection"): "an interface line, and the limited role has no rule "
-    "for it (rule 203 covers only ip dhcp relay address)",
-    ("ipv6 dhcp relay", "cisco"): "the limited role has no rule for the IPv6 relay options "
-    "(rule 199 is the bare line only)",
-    ("ipv6 dhcp relay", "option79"): "the limited role has no rule for the IPv6 relay options "
-    "(rule 199 is the bare line only)",
-    ("ipv6 dhcp relay", "source-interface"): "the limited role has no rule for the IPv6 relay "
-    "options (rule 199 is the bare line only)",
     ("ip eigrp", "disable"): "the switch's list has no ip eigrp line with disable; the word is "
     "from the issue's help text",
     ("isis ipv6 bfd", "disable"): "the switch's list has no isis ipv6 bfd line; the word is from "
     "the issue's help text",
     ("virtual ipv6", "device-group"): "the switch's ITD list has no virtual ipv6 line",
     ("virtual ipv6", "disable"): "the switch's ITD list has no virtual ipv6 line",
-    ("system mode maintenance", "dont-generate-profile"): "it starts maintenance mode",
-    ("system mode maintenance", "shutdown"): "it starts maintenance mode",
-    ("system mode maintenance", "non-interactive"): "it starts maintenance mode",
-    ("action", "purge-time"): "the list gives the two values of the collect action no names",
-    ("action", "test"): "the list gives the value of the eem test action no name",
     ("slot", "quoted"): "its last value is a command line for the module to run",
 }
 
 
-# Not built yet: the switch lists these only while their feature is on (BGP, OSPF, HSRP, IP SLA,
-# NAT, PTP, DHCP, ITD, vPC, TACACS+, LDAP and others), and the command list of those modes has not
-# been read since. Each goes when its feature's list has been read and the option is built.
 def _forms() -> list[list[str]]:
     forms = []
     for files in DATA_FILES.values():

@@ -2,11 +2,15 @@
 mode behaves, and snapshots of the switch's state to compare before and after.
 
 Maintenance mode takes the switch out of the network so it can be worked on: its routing
-protocols stop advertising it and its ports are shut. **NXray never puts the switch into or
-out of maintenance mode** (``system mode maintenance``): that takes the switch off the
-network, and the page says so. It shows the mode, the settings the mode runs by, the profiles
-and the snapshots, and changes the settings and snapshots with the same parts as the Monitor
-sessions page (``app/protocols.py``), sent by ``NxapiClient.configure_maintenance``.
+protocols stop advertising it and its ports are shut. The page shows the mode, the settings the
+mode runs by, the profiles and the snapshots, and changes the settings and snapshots with the same
+parts as the Monitor sessions page (``app/protocols.py``), sent by
+``NxapiClient.configure_maintenance``. It also starts maintenance mode (``system mode
+maintenance``, #175) and ends it (``no system mode maintenance``), each asking first with a
+warning that the switch leaves the network. Started and ended only after the other lines above
+were tried, and not tried on a switch: the switch is in production. NXray always sends
+``non-interactive`` with it, because without that word the switch asks a question over the
+command line that NXray cannot answer.
 
 Read from the switch (text): ``show system mode``, ``show maintenance timeout``, ``show
 maintenance maint-delay``, ``show maintenance snapshot-delay``, ``show maintenance on-reload
@@ -77,6 +81,13 @@ SNAPSHOT_WAIT = 60.0
 EXEC_SCOPES = ("snapshot", "compare")
 
 _ENTER = "system mode maintenance"
+# The ways to start it (the switch's list has each as a line); every one says non-interactive,
+# which is how the switch is told not to ask "Do you want to continue (yes/no)?".
+START_OPTIONS = (
+    "non-interactive",
+    "shutdown non-interactive",
+    "dont-generate-profile non-interactive",
+)
 
 _MODE = Scope(
     key="mode",
@@ -85,9 +96,33 @@ _MODE = Scope(
     enter=(),
     help=(
         "Remove puts a setting back to its default. These change how maintenance mode runs "
-        "once someone starts it at the switch; NXray does not start it."
+        "once someone starts it. Starting and ending it are in the first group."
     ),
     settings=(
+        Setting(
+            "start",
+            "Start maintenance mode",
+            f"{_ENTER} {{how}}",
+            (
+                Field(
+                    "how",
+                    "How",
+                    "choice",
+                    choices=START_OPTIONS,
+                    hint="shutdown also shuts the ports; dont-generate-profile uses the "
+                    "profile as it is",
+                ),
+            ),
+            no_line=f"no {_ENTER}",
+            group="Start and end",
+            warning=(
+                "This takes the switch out of the network: its routing protocols stop "
+                "advertising it and its ports are shut. Everything connected only through it "
+                "loses its connection, NXray included when it reaches the switch through a "
+                "front port. Remove ends maintenance mode (no system mode maintenance)."
+            ),
+            help="Puts the switch into maintenance mode now. Remove takes it out again.",
+        ),
         Setting(
             "timeout",
             "Time limit",
@@ -259,6 +294,8 @@ def parse_maintenance(
         facts.append(
             ("Starts in maintenance mode after a restart for", ", ".join(now) or "no reason")
         )
+    if state and state != "Normal":
+        values["start"] = {}
     instances = [Instance("mode", {}, "Maintenance mode", tuple(facts), values)]
     instances += [
         Instance(
@@ -282,8 +319,8 @@ def parse_maintenance(
             )
         )
     notes = [
-        "NXray does not put the switch into or out of maintenance mode: that takes it off "
-        "the network. Do it at the switch (system mode maintenance)."
+        "Starting maintenance mode takes the switch off the network. Take a snapshot first, so "
+        "there is something to compare with after."
     ]
     if state and state != "Normal":
         notes.insert(0, f"The switch is in {state} mode now.")

@@ -607,6 +607,31 @@ _APPLET = Scope(
             ),
             help="The trap carries the numbers and the text that are filled in.",
         ),
+        _action(
+            "collect",
+            "Collect debugging information",
+            "action {label} collect {yaml}[ rate-limit {rate}][ purge-time {purge}] {component}",
+            (
+                Field("yaml", "YAML file", "name", maximum=64, hint="Names what to collect"),
+                Field("rate", "Rate limit", "int", 1, 65000, optional=True),
+                Field("purge", "Purge time", "int", 1, 65000, optional=True),
+                Field("component", "Component", "name", maximum=64),
+            ),
+            help="Collects the debugging information the YAML file lists, for the component. "
+            "The value names are the ones the switch's own syntax help gives.",
+        ),
+        _action(
+            "collect_disable",
+            "Stop collecting debugging information",
+            "action {label} collect disable",
+        ),
+        _action(
+            "eem_test",
+            "Run an EEM test",
+            "action {label} eem test {param}",
+            (Field("param", "Parameter", "int", 0, 4294967295),),
+            help="The switch's own syntax help calls the value param and says no more.",
+        ),
     ),
 )
 

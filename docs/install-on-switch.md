@@ -412,7 +412,7 @@ with its checksum and the tool. It is not signed, so install it with
 the repository secret `NXRAY_RELEASE_SIGNING_KEY` (`switch/sign-package.sh`)
 and stop when it is missing; a signed release is the only kind the tool
 installs without `--allow-unsigned`. The package carries NXray's own Python
-(python-build-standalone 3.15.2, checked against its published checksum, with
+(python-build-standalone 3.15.3, checked against its published checksum, with
 the libraries installed as wheels the switch's older C library accepts) and its
 own nginx 1.26 for HTTPS, because the switch has Python 3.4, glibc 2.22 and an
 nginx 1.7 that belongs to NX-API and is left alone. The libraries are the exact
