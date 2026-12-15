@@ -471,6 +471,47 @@ SET_SETTINGS: tuple[Setting, ...] = (
         SET,
         "Routes get the networks an IPv6 prefix list names",
     ),
+    *(
+        item
+        for word, kind in (("ip", "ipv4"), ("ipv6", "ipv6"))
+        for item in (
+            _setting(
+                f"set_{word}_next_hop_kind",
+                f"{'IPv4' if word == 'ip' else 'IPv6'} next hop: keep or take a peer's",
+                f"set {word} next-hop {{next_hop_kind}}",
+                (
+                    Field(
+                        "next_hop_kind",
+                        "Next hop",
+                        "choice",
+                        choices=("peer-address", "redist-unchanged", "unchanged"),
+                        hint="peer-address: the neighbor's address; unchanged: keep the next "
+                        "hop; redist-unchanged: keep it for redistributed routes",
+                    ),
+                ),
+                SET,
+                "What the next hop of the routes becomes (BGP)",
+                no_line=f"no set {word} next-hop {{next_hop_kind}}",
+            ),
+            Setting(
+                f"set_{word}_next_hop_verify",
+                f"{'IPv4' if word == 'ip' else 'IPv6'} next hop, only while it is reachable",
+                f"set {word} next-hop verify-availability {{address}}[ track {{track}}]"
+                "[ {drop_on_fail}][ {force_order}][ {load_share}]",
+                (
+                    Field("address", "Next hop", kind),
+                    Field("track", "Track object", "int", 1, 512, optional=True),
+                    Field("drop_on_fail", "Drop when it fails", "flag", choices=("drop-on-fail",)),
+                    Field("force_order", "Keep the order", "flag", choices=("force-order",)),
+                    Field("load_share", "Share the load", "flag", choices=("load-share",)),
+                ),
+                no_line=f"no set {word} next-hop verify-availability {{address}}",
+                help="Policy-routed traffic goes to this next hop while the track object is up. "
+                "Remove needs the next hop.",
+                group=SET,
+            ),
+        )
+    ),
     Setting(
         "set_ipv6_default_next_hop",
         "IPv6 default next hop",

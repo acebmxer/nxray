@@ -47,6 +47,7 @@ from app.interface_settings_kit import (
 )
 from app.interface_settings_layer2 import ROWS as LAYER2_ROWS
 from app.interface_settings_link import ROWS as LINK_ROWS
+from app.interface_settings_options import ROWS as OPTION_ROWS
 from app.interface_settings_virtual import ROWS as VIRTUAL_ROWS
 from app.interface_settings_virtual import WIDEN
 from app.nxapi import NxapiClient, NxapiCommandError
@@ -87,6 +88,7 @@ ROWS: tuple[Row, ...] = (
     ),
     *VIRTUAL_ROWS,
     *FEATURE_ROWS,
+    *OPTION_ROWS,
 )
 
 _ETHERNET_NAME = re.compile(r"Ethernet[0-9]+/[0-9]+(?:/[0-9]+)?")

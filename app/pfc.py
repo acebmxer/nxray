@@ -90,6 +90,29 @@ _PORT = Scope(
             help="Watches for a class that stays paused for too long (a stuck neighbour) and "
             "drops its packets so the port does not stall.",
         ),
+        Setting(
+            key="watchdog_options",
+            label="PFC watchdog: action and multiplier",
+            line="priority-flow-control watch-dog-interval on[ {disable_action}]"
+            "[ interface-multiplier {multiplier}]",
+            no_line="no priority-flow-control watch-dog-interval",
+            group="Watchdog",
+            fields=(
+                Field("disable_action", "Turn the action off", "flag", choices=("disable-action",)),
+                Field("multiplier", "Interface multiplier", "int", 1, 10, optional=True),
+            ),
+            help="The watchdog on this port, with its action turned off or a multiplier for "
+            "the wait before it acts.",
+        ),
+        Setting(
+            key="send_tlv",
+            label="PFC on, with its TLV",
+            line="priority-flow-control mode on send-tlv",
+            no_line="no priority-flow-control mode",
+            group="Mode",
+            help="Priority flow control on, and the DCBX TLV that announces it is sent.",
+            warning="Changing the mode can briefly drop packets on this port.",
+        ),
     ),
 )
 
@@ -108,6 +131,20 @@ _SWITCH = Scope(
             group="Watchdog",
             fields=(Field("state", "Watchdog", "choice", choices=WATCHDOG),),
             help="Turns the watchdog on or off for every port.",
+        ),
+        Setting(
+            key="watchdog_options",
+            label="PFC watchdog on all ports: action and multiplier",
+            line="priority-flow-control watch-dog-interval on[ {disable_action}]"
+            "[ interface-multiplier {multiplier}]",
+            no_line="no priority-flow-control watch-dog-interval",
+            group="Watchdog",
+            fields=(
+                Field("disable_action", "Turn the action off", "flag", choices=("disable-action",)),
+                Field("multiplier", "Interface multiplier", "int", 1, 10, optional=True),
+            ),
+            help="Turns the watchdog on for every port, with its action turned off or a "
+            "multiplier for the wait before it acts.",
         ),
         Setting(
             key="watchdog_interval",

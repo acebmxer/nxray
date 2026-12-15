@@ -524,6 +524,58 @@ _APPLET = Scope(
             warning="When the event happens the switch restarts, and every port goes down "
             "for a few minutes.",
         ),
+        _action(
+            "reload_force",
+            "Restart the switch (without asking), or one module",
+            "action {label} reload[ module {module}] force",
+            (Field("module", "Module", "int", 1, 32, optional=True, hint="Empty: the switch"),),
+            warning="When the event happens the switch restarts at once, and every port goes "
+            "down for a few minutes.",
+        ),
+        _action(
+            "overbudget_shut",
+            "Shut a module down when the power runs short",
+            "action {label} overbudgetshut[ module {module}]",
+            (
+                Field(
+                    "module",
+                    "Module",
+                    "numlist",
+                    1,
+                    32,
+                    optional=True,
+                    hint="A number or a range such as 1-2; empty: the switch decides",
+                ),
+            ),
+            help="For an applet whose event is the power running over budget.",
+        ),
+        _action(
+            "force_shut",
+            "Shut down by force, with a reason",
+            "action {label} forceshut[ module {module}] reset-reason {reason}",
+            (
+                Field("module", "Module", "int", 1, 32, optional=True, hint="Empty: the switch"),
+                Field(
+                    "reason",
+                    "Reason",
+                    "name",
+                    maximum=64,
+                    hint="One word, shown as the reset reason",
+                ),
+            ),
+            warning="When the event happens the switch (or the module) shuts down at once.",
+        ),
+        _action(
+            "trap_numbers",
+            "Send an SNMP trap with numbers",
+            'action {label} snmp-trap[ intdata1 {int1}][ intdata2 {int2}][ strdata "{data}"]',
+            (
+                Field("int1", "First number", "int", 0, 4294967295, optional=True),
+                Field("int2", "Second number", "int", 0, 4294967295, optional=True),
+                Field("data", "Text", "quoted", maximum=80, optional=True),
+            ),
+            help="The trap carries the numbers and the text that are filled in.",
+        ),
     ),
 )
 

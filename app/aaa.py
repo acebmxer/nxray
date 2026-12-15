@@ -263,6 +263,18 @@ def _server_fields(port_fields: tuple[Field, ...]) -> tuple[Field, ...]:
     )
 
 
+def _check_test_login(values: dict[str, str]) -> None:
+    if not (values["user"] or values["password"] or values["idle"]):
+        raise ValueError("fill in a test user, a test password or how often to test")
+    if bool(values["passtype"]) != bool(values["password"]):
+        raise ValueError("give the password and its form together")
+
+
+def _check_pac_key(values: dict[str, str]) -> None:
+    if bool(values["keytype"]) != bool(values["key"]):
+        raise ValueError("give the key and its form together")
+
+
 _RADIUS = Scope(
     key="radius",
     label="RADIUS servers",
@@ -306,6 +318,60 @@ _RADIUS = Scope(
                 Field("accounting", "Use for accounting", "flag", choices=("accounting",)),
             ),
             help="Set adds a server or changes one. Remove needs only the address.",
+        ),
+        Setting(
+            key="host_test",
+            label="Server: test sign-in",
+            line="radius-server host {host} test[ username {user}][ password {passtype} {password}]"
+            "[ idle-time {idle}]",
+            no_line="no radius-server host {host} test",
+            group="Servers",
+            fields=(
+                Field("host", "Server", "host", placeholder="192.0.2.10"),
+                Field("user", "Test user", "account", optional=True),
+                Field(
+                    "passtype",
+                    "Password form",
+                    "choice",
+                    choices=("0", "7"),
+                    optional=True,
+                    hint="0: typed here, 7: encrypted",
+                ),
+                Field("password", "Test password", "secret", optional=True),
+                Field(
+                    "idle",
+                    "Test every (minutes)",
+                    "int",
+                    1,
+                    1440,
+                    optional=True,
+                    hint="How often an idle server is tested",
+                ),
+            ),
+            check=_check_test_login,
+            help="The switch signs in to this server now and then with a test user, to find "
+            "out whether it still answers. Remove stops the test.",
+        ),
+        Setting(
+            key="host_pac",
+            label="Server: use a protected access credential",
+            line="radius-server host {host}[ key {keytype} {key}] pac",
+            no_line="no radius-server host {host} pac",
+            group="Servers",
+            fields=(
+                Field("host", "Server", "host", placeholder="192.0.2.10"),
+                Field(
+                    "keytype",
+                    "Key form",
+                    "choice",
+                    choices=("0", "7"),
+                    optional=True,
+                    hint="0: typed here, 7: encrypted",
+                ),
+                Field("key", "Shared key", "secret", optional=True),
+            ),
+            check=_check_pac_key,
+            help="The server hands the switch a credential (a PAC) for EAP-FAST.",
         ),
         Setting(
             key="key",

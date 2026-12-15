@@ -1,0 +1,11 @@
+clear counters interface
+clear ip igmp
+clear mac address-table
+copy
+core
+install all
+ping
+rollback running-config checkpoint
+ssh
+telnet
+traceroute

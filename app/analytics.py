@@ -167,6 +167,23 @@ _RECORD = _objects(
             help="Remove needs the same choice. Not tried on a switch.",
         ),
         Setting(
+            "count_bytes_long",
+            "Count bytes (long counter)",
+            "collect counter bytes[ {long}]",
+            (
+                Field(
+                    "long",
+                    "Long counter",
+                    "flag",
+                    choices=("long",),
+                    hint="Tick for a counter that does not wrap",
+                ),
+            ),
+            no_line="no collect counter bytes[ {long}]",
+            group="Collect",
+            help="Remove needs the same choice. Not tried on a switch.",
+        ),
+        Setting(
             "tcp_flags",
             "Note the TCP flags",
             "collect transport tcp flags",
@@ -333,6 +350,14 @@ _SYSTEM = Scope(
             group="In use",
         ),
         Setting(
+            "monitor_input",
+            "Monitor in use on the input",
+            "monitor {name} input",
+            (Field("name", "Monitor", "name"),),
+            group="In use",
+            help="Remove needs the same monitor.",
+        ),
+        Setting(
             "filter",
             "Filter in use",
             "filter {name}",
@@ -417,6 +442,7 @@ _LINES = {
     ),
     "system": (
         (re.compile(r"exporter-id (\d+)"), "exporter_id", ("id",)),
+        (re.compile(r"monitor (\S+) input"), "monitor_input", ("name",)),
         (re.compile(r"profile (\S+)"), "profile", ("name",)),
         (re.compile(r"filter (\S+)"), "filter", ("name",)),
         (re.compile(r"event (\S+)"), "event", ("name",)),

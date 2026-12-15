@@ -56,13 +56,16 @@ PORTS_COMMAND = "show interface status err-disabled"
 RECOVERY_CAUSES = (
     "all",
     "bpduguard",
+    "dcbx-no-ack",
     "failed-port-state",
     "link-flap",
     "loopback",
+    "pause-rate-limit",
     "psecure-violation",
     "security-violation",
     "storm-control",
     "udld",
+    "vlan-membership",
     "vpc-peerlink",
 )
 DETECT_CAUSES = ("all", "acl-exception", "link-flap", "loopback")

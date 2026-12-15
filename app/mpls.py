@@ -182,6 +182,15 @@ _SWITCH = Scope(
             warning="Turning segment routing off deletes its settings and prefix SIDs.",
         ),
         Setting(
+            key="segment_routing_te",
+            label="Turn on segment routing traffic engineering",
+            line="feature mpls segment-routing traffic-engineering",
+            group="Turn MPLS on",
+            help="Segment routing traffic engineering (policies and PCE) on top of segment "
+            "routing. The switch warns when segment routing is not on.",
+            warning="Turning it off deletes its policies.",
+        ),
+        Setting(
             key="l3vpn",
             label="Turn on Layer 3 VPNs",
             line="feature mpls l3vpn",

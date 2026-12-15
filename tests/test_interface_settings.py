@@ -155,6 +155,8 @@ SAMPLES = {
     "ifname": "Ethernet1/1",
     "numlist": "10",
     "vlans": "10",
+    "ifaddr4": "192.0.2.1/24",
+    "ifaddr6": "2001:db8::1/64",
 }
 
 # Settings whose values need more than the sample of each kind.

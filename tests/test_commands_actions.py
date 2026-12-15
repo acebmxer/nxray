@@ -83,7 +83,7 @@ def test_every_command_of_the_issue_is_built_or_left_out_with_a_reason() -> None
 
 def test_the_actions_are_the_switchs_forms_and_no_show_command() -> None:
     forms = catalog(ACTIONS)
-    assert 2700 < len(forms) < 3000
+    assert 3300 < len(forms) < 3500
     assert all(form[0] != Keywords(("show",)) for form in forms)
     assert not any(isinstance(form[0], Slot) for form in forms)
 

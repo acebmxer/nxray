@@ -11,6 +11,46 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Options of commands NXray already had (#175).** The Commands page gains the forms of `copy`
+  (compact, source interface, `vdc-all`, ...), `install all`, `ping`, `traceroute`, `ssh`,
+  `telnet`, `rollback running-config checkpoint`, `core`, `clear counters interface`, `clear ip
+  igmp` and `clear mac address-table` with every option the switch lists; a `copy` says it
+  replaces what is there, and onto the running configuration it says it changes it. **QoS** gains
+  the full `police` line (burst, peak rate, marking), `shape` in bits or packets per second,
+  `queue-limit` in kilobytes, megabytes and microseconds, `set cos|dscp|precedence ... table`,
+  `pause pfc-cos ... receive`, `no-stats` on an applied policy, a policy-map that stops at the
+  first match (`match-first`) and a class put before another. **Interface settings** gains an
+  address with a route preference and tag, IPv6 EUI-64 and anycast addresses, storm control in
+  packets per second, a monitor port's buffer, `switchport trunk allowed vlan remove`,
+  `channel-group ... force`, `priority-flow-control mode on send-tlv`, the watchdog's action and
+  multiplier and a policy without counters. **Switch-wide settings** gains the ECMP load-sharing
+  tunnel and header options, the TCAM region options, the buffer profile lines, the QoS profile
+  and onboard logging of one module, a reserved VLAN, a MACsec key chain, static MAC addresses
+  with `auto-learn` and a peer, the sFlow collector's source address, DNS and HTTP source
+  interfaces in a VRF, static routes with a tag, name, distance or track, and a VDC's number and
+  suspend. The Switch admin page gains NTP `key`, `minpoll` and `maxpoll`, a syslog server's
+  port, secure connection and facility, `persistent` and `threshold` of the log file, SNMP
+  community ACLs and SNMP trap receivers with informs, version 3, a UDP port, a source interface
+  and a VRF filter. The sign-in settings (these need the stored admin login) gain the CHAP,
+  MS-CHAP, MS-CHAPv2 and ASCII sign-in methods, an account's expiry date, shell, SSH key, SSH
+  certificate name, key pair, password lifetime and forced removal, and a role rule on an SNMP
+  object; RADIUS servers gain a test sign-in and a PAC. More: IGMP snooping (hold-down timer,
+  missed queries, log threshold, many-to-one, flooding, VXLAN unknown multicast, router ports and
+  groups on a VSI), prefix-list entries with an exact length or a mask, route-map `set ip|ipv6
+  next-hop` (peer address, unchanged, verify availability with a track object), EEM actions
+  (forced restart, shutdown for power, forced shutdown with a reason, an SNMP trap with numbers),
+  the Call Home `linecard-hardware` alert group, errdisable recovery causes, the monitor
+  session's `allow-pfc`, `include-untagged` and the ACL capture session, `monitor input` of flow
+  analytics, a long byte counter, `feature mpls segment-routing traffic-engineering`, multicast
+  multipath modes, a tracked route with host mobility and removing a tracked object by force,
+  the PFC watchdog's options, a slot's port type and a second kind of output-queue counter.
+  Built from the switch's own command list; nothing was tried on a switch. Not built: `system
+  mode maintenance shutdown|non-interactive|dont-generate-profile` (they start maintenance
+  mode), `slot <n> quoted <command>` and the two-value `collect` and `eem test` actions (the
+  list names their values with no word to label them). Options of the commands of switched-off
+  features (BGP, OSPF, HSRP, IP SLA, NAT, PTP, DHCP, ITD, vPC, TACACS+, LDAP and others) are not
+  built yet: the switch lists them only while the feature is on.
+
 - **Settings of other features this switch has switched off (#173, #174).** The Interface
   settings page gains the port and interface lines of features that are off here: 802.1X
   (`dot1x authentication order`, MAB with EAP), DHCP option 82 and smart relay, UDP relay, PTP

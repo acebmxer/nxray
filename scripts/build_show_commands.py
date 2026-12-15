@@ -19,6 +19,11 @@ step-by-step command builder from them.
   ``switchback``, ``vdc-all``, ``virtual-service move name``, ``virtual-service reset force``).
   ``attach module`` and ``attach console module`` of that issue are not built: they open a shell on
   a module, as ``bfshell`` does (``LEFT_OUT_FORMS``).
+* And the forms of the exec commands issue #175 names options for that the first list had no
+  form of (``scripts/option_commands_heads.txt``: ``copy``, ``install all``, ``ping``,
+  ``traceroute``, ``rollback running-config checkpoint``, ``clear mac address-table`` and the
+  like). ``slot <n> quoted <command line>`` of that issue is not built: its last value is a
+  command line for the module to run, as ``bfshell cmd`` has.
 * The troubleshooting list does the same with ``scripts/troubleshooting_commands_heads.txt``
   (the 1 119 commands issue #170 names). The issue's commands come from two modes of the
   switch's list: a head the exec list has a form for is read from there; a head only the
@@ -63,6 +68,7 @@ DEFAULT_OUT = _ROOT / "app" / "show_commands.txt.gz"
 DEFAULT_ACTIONS_OUT = _ROOT / "app" / "action_commands.txt.gz"
 DEFAULT_HEADS = Path(__file__).resolve().parent / "action_commands_heads.txt"
 DEFAULT_EXTRA_HEADS = Path(__file__).resolve().parent / "other_hardware_commands_heads.txt"
+DEFAULT_OPTION_HEADS = Path(__file__).resolve().parent / "option_commands_heads.txt"
 DEFAULT_TROUBLE_OUT = _ROOT / "app" / "troubleshooting_commands.txt.gz"
 DEFAULT_TROUBLE_CONFIG_OUT = _ROOT / "app" / "troubleshooting_config_commands.txt.gz"
 DEFAULT_TROUBLE_HEADS = Path(__file__).resolve().parent / "troubleshooting_commands_heads.txt"
@@ -203,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--actions-out", type=Path, default=DEFAULT_ACTIONS_OUT)
     parser.add_argument("--heads", type=Path, default=DEFAULT_HEADS)
     parser.add_argument("--extra-heads", type=Path, default=DEFAULT_EXTRA_HEADS)
+    parser.add_argument("--option-heads", type=Path, default=DEFAULT_OPTION_HEADS)
     parser.add_argument("--trouble-out", type=Path, default=DEFAULT_TROUBLE_OUT)
     parser.add_argument("--trouble-config-out", type=Path, default=DEFAULT_TROUBLE_CONFIG_OUT)
     parser.add_argument("--trouble-heads", type=Path, default=DEFAULT_TROUBLE_HEADS)
@@ -214,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(lines)} show commands written to {args.out}")
     heads = [line.strip() for line in args.heads.read_text(encoding="utf-8").splitlines()]
     heads += [line.strip() for line in args.extra_heads.read_text(encoding="utf-8").splitlines()]
+    heads += [line.strip() for line in args.option_heads.read_text(encoding="utf-8").splitlines()]
     actions, unopened = action_lines(modes["exec"], [head for head in heads if head])
     write_catalog(actions, args.actions_out)
     print(f"{len(actions)} action forms written to {args.actions_out}")

@@ -210,6 +210,7 @@ def test_bad_erspan_values_are_refused(setting: str, values: dict) -> None:
 def test_the_page_is_described_by_the_shared_parts() -> None:
     assert [s.key for s in MONITOR.scopes] == [
         "span",
+        "acl_capture",
         "erspan",
         "erspan_dst",
         "dest_port",

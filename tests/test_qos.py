@@ -336,6 +336,10 @@ def test_the_page_is_described_by_the_shared_parts() -> None:
         "pclass_other",
         "table_map",
         "system",
+        "qos_first",
+        "queuing_first",
+        "pclass_before",
+        "qclass_before",
     ]
 
 

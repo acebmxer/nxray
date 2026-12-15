@@ -83,6 +83,8 @@ from app.system_settings_hardware import HARDWARE_SCOPES, HARDWARE_SETTINGS, har
 from app.system_settings_modes import MODE_SCOPES, mode_instances
 from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
 from app.system_settings_more import SETTINGS as MORE_SETTINGS
+from app.system_settings_options import SCOPES as OPTION_SCOPES
+from app.system_settings_options import SETTINGS as OPTION_SETTINGS
 from app.system_settings_srte import SRTE_SCOPES, srte_instances
 from app.system_settings_vlan import VLAN_SCOPES, vlan_instances
 from app.track import track_interfaces
@@ -463,6 +465,7 @@ _SYSTEM = Scope(
         *MONITOR_SETTINGS,
         *HARDWARE_SETTINGS,
         *FEATURE_SETTINGS,
+        *OPTION_SETTINGS,
     ),
 )
 
@@ -617,6 +620,7 @@ SCOPES = (
     *HARDWARE_SCOPES,
     *MODE_SCOPES,
     *SRTE_SCOPES,
+    *OPTION_SCOPES,
 )
 
 # (setting key, the line as show running-config prints it, the field names in order)

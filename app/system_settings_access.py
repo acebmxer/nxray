@@ -13,9 +13,10 @@ None of these lines was typed on a switch: the switch is in production and these
 who may sign in and how NXray itself reaches it. Each that can lock people out or cut NXray off
 carries a warning; a line the switch refuses is shown with the switch's own reason. Left out on
 purpose: ``ssh port`` and the SSH host key (the SSH and certificates page), the options of each
-command beyond its main form (#175), ``user-jid <name> password`` and ``crypto ca authenticate``
-(they ask the person questions), and ``use-vrf default`` of an AAA group (the AAA page offers
-Remove, which puts a group back to the default VRF).
+command beyond its main form that are not built here (#175 lists them), ``user-jid <name>
+password`` and ``crypto ca authenticate`` (they ask the person questions), and ``use-vrf
+default`` of an AAA group (the AAA page offers Remove, which puts a group back to the default
+VRF).
 
 The lines beginning ``aaa``, ``radius-server`` or ``role`` are refused by NXray's broad role
 (``port_changes._DENIED_CONFIG``), so the route refuses them earlier unless the stored admin login
@@ -555,11 +556,188 @@ _OTHER = (
     ),
 )
 
-ACCESS_SETTINGS = (*_SSH, *_NXAPI, *_PASSWORDS, *_AAA, *_OTHER)
+_LOCAL = "Local accounts"
+_ACCOUNT = Field("name", "Account", "account", hint="An account made on the switch")
+
+
+def _check_key_size(values: dict[str, str]) -> None:
+    low, high = (1024, 2048) if values["type"] == "rsa" else (256, 521)
+    bits = values.get("bits")
+    if bits and not low <= int(bits) <= high:
+        raise ValueError(f"a {values['type']} key is {low} to {high} bits")
+
+
+_ACCOUNTS = (
+    Setting(
+        "aaa_login_method",
+        "Sign-in methods the switch accepts",
+        "aaa authentication login {method}",
+        (
+            _pick(
+                "method",
+                "Method",
+                (
+                    "ascii-authentication",
+                    "chap enable",
+                    "mschap enable",
+                    "mschapv2 enable",
+                    "invalid-username-log",
+                ),
+                "Remove turns the one picked off again",
+            ),
+        ),
+        group=AAA_GROUP,
+        help="Which password exchanges the switch takes at sign-in (ASCII authentication "
+        "for TACACS+, CHAP, MS-CHAP and MS-CHAPv2 for RADIUS), and whether a sign-in with a "
+        "name that does not exist is logged.",
+    ),
+    Setting(
+        "username_expire",
+        "Account expiry date",
+        "username {name} expire {date}",
+        (
+            _ACCOUNT,
+            Field("date", "Date", "text", hint="As the switch writes it: 2027-12-31"),
+        ),
+        no_line="no username {name} expire",
+        group=_LOCAL,
+        help="After this date the account no longer signs in.",
+    ),
+    Setting(
+        "username_shell",
+        "Account's command shell",
+        "username {name} shelltype {shell}",
+        (_ACCOUNT, _pick("shell", "Shell", ("bash", "vsh"), "vsh is the switch's own CLI")),
+        no_line="no username {name} shelltype",
+        group=_LOCAL,
+        help="The shell the account lands in when it signs in over SSH.",
+    ),
+    Setting(
+        "username_passphrase",
+        "Account's password lifetime",
+        "username {name} passphrase[ lifetime {lifetime}][ warntime {warntime}]"
+        "[ gracetime {gracetime}]",
+        (
+            _ACCOUNT,
+            _num("lifetime", "Lifetime (days)", 0, None, "How long a password lasts", True),
+            _num("warntime", "Warning (days)", 0, None, "Warned this long before it ends", True),
+            _num("gracetime", "Grace (days)", 0, None, "Still works this long after it ends", True),
+        ),
+        removable=False,
+        check=_check_any("lifetime", "warntime", "gracetime"),
+        group=_LOCAL,
+        help="How long this account's password lasts, when it is warned and how long it "
+        "still works after. The next form takes them away again.",
+    ),
+    Setting(
+        "username_passphrase_remove",
+        "Account's password lifetime: take away",
+        "username {name} passphrase",
+        (
+            _ACCOUNT,
+            Field("lifetime", "The lifetime", "flag", choices=("lifetime",)),
+            Field("warntime", "The warning", "flag", choices=("warntime",)),
+            Field("gracetime", "The grace", "flag", choices=("gracetime",)),
+        ),
+        no_line="no username {name} passphrase[ {lifetime}][ {warntime}][ {gracetime}]",
+        settable=False,
+        check=_check_any("lifetime", "warntime", "gracetime"),
+        group=_LOCAL,
+        help="Tick what to take away: the account then follows the switch-wide rule again.",
+    ),
+    Setting(
+        "username_sshkey_file",
+        "Account's SSH key, from a file",
+        "username {name} sshkey file {file}",
+        (_ACCOUNT, Field("file", "File", "uri", hint="A public key file: bootflash:key.pub")),
+        no_line="no username {name} sshkey file {file}",
+        group=_LOCAL,
+        help="The account signs in over SSH with the public key in this file.",
+    ),
+    Setting(
+        "username_ssh_cert",
+        "Account's SSH certificate name",
+        "username {name} ssh-cert-dn {dn} {type}",
+        (
+            _ACCOUNT,
+            Field("dn", "Distinguished name", "account"),
+            _pick("type", "Key type", ("rsa", "ecdsa")),
+        ),
+        no_line="no username {name} ssh-cert-dn {dn} {type}",
+        group=_LOCAL,
+        help="The account signs in with an SSH certificate whose subject has this name.",
+    ),
+    Setting(
+        "username_keypair",
+        "Make the account's SSH key pair",
+        "username {name} keypair generate {type}[ {bits}][ {force}]",
+        (
+            _ACCOUNT,
+            _pick("type", "Key type", ("ecdsa", "rsa")),
+            Field(
+                "bits",
+                "Bits",
+                "int",
+                256,
+                2048,
+                optional=True,
+                hint="rsa 1024 to 2048, ecdsa 256 to 521",
+            ),
+            Field("force", "Replace an existing pair", "flag", choices=("force",)),
+        ),
+        no_line="no username {name} keypair generate",
+        group=_LOCAL,
+        check=_check_key_size,
+        help="The key pair is made on the switch. Force replaces one that is already there.",
+    ),
+    Setting(
+        "username_keypair_export",
+        "Export the account's SSH key pair",
+        "username {name} keypair export {file} {type}[ {force}]",
+        (
+            _ACCOUNT,
+            Field("file", "File", "uri", hint="Where the key pair is written"),
+            _pick("type", "Key type", ("rsa", "ecdsa")),
+            Field("force", "Replace the file", "flag", choices=("force",)),
+        ),
+        removable=False,
+        group=_LOCAL,
+        warning="The file holds the account's private key. Keep it where only you can read it.",
+        help="Writes the account's key pair to a file.",
+    ),
+    Setting(
+        "username_keypair_import",
+        "Import the account's SSH key pair",
+        "username {name} keypair import {file} {type}[ {force}]",
+        (
+            _ACCOUNT,
+            Field("file", "File", "uri", hint="The file the key pair is read from"),
+            _pick("type", "Key type", ("rsa", "ecdsa")),
+            Field("force", "Replace the pair the account has", "flag", choices=("force",)),
+        ),
+        removable=False,
+        group=_LOCAL,
+        help="Reads the account's key pair from a file.",
+    ),
+    Setting(
+        "username_remove_force",
+        "Remove an account (force)",
+        "username {name}",
+        (_ACCOUNT,),
+        no_line="no username {name} force",
+        settable=False,
+        group=_LOCAL,
+        warning="Never remove the account NXray signs in to the switch with: NXray could not "
+        "reach the switch again.",
+        help="Removes the account even when it is signed in.",
+    ),
+)
+
+ACCESS_SETTINGS = (*_SSH, *_NXAPI, *_PASSWORDS, *_AAA, *_ACCOUNTS, *_OTHER)
 
 # The lines the broad role refuses (``aaa``, ``radius-server``, ``role``): they need the stored
 # admin login.
-SIGN_IN_KEYS = frozenset(s.key for s in _AAA)
+SIGN_IN_KEYS = frozenset(s.key for s in (*_AAA, *_ACCOUNTS))
 
 # ---- scopes at one fixed place --------------------------------------------------------
 
@@ -780,6 +958,22 @@ _ROLE = Scope(
             group="Policies",
             help="Set makes the role refuse every VLAN its rules do not permit.",
             warning="NXray's own role names the VLANs it may change: changing it can stop NXray.",
+        ),
+        Setting(
+            "rule_oid",
+            "Rule on an SNMP object",
+            "rule {number} {action} {access} oid {oid}",
+            (
+                Field("number", "Rule number", "int", 1, 256),
+                _pick("action", "Action", ("permit", "deny")),
+                _pick("access", "Access", ("read", "read-write")),
+                Field("oid", "SNMP object", "oid", hint="Dotted numbers: 1.3.6.1.2.1.2.2.1.10"),
+            ),
+            no_line="no rule {number}",
+            group="Rules",
+            help="Lets the role read or change this SNMP object, or refuses it. Remove takes "
+            "the rule away by its number.",
+            warning="NXray's own role is made of rules: changing it can stop NXray.",
         ),
         Setting(
             "vrf_policy",

@@ -63,6 +63,7 @@ ALERT_GROUPS = (
     "environmental",
     "inventory",
     "license",
+    "linecard-hardware",
     "supervisor-hardware",
     "syslog-group-port",
     "system",

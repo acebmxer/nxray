@@ -23,7 +23,7 @@ switch accepts ``sh int br``, NXray only sends whole words. The one slot that ta
 words is ``text`` (a description, the value of a CLI variable): each of its words is a
 plain word, and the list's forms whose text is a whole command line are not in the files.
 
-Not tried on a switch for every line (there are 17 815 show forms, 2 812 action forms and
+Not tried on a switch for every line (there are 17 815 show forms, 3 361 action forms and
 23 643 troubleshooting forms):
 the lines are the switch's own list, and a line the switch refuses is shown with its reason.
 """

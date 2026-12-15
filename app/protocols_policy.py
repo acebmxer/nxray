@@ -467,6 +467,17 @@ def _check_entry(values: dict[str, str]) -> None:
     check_prefix_entry(values["prefix"], values["ge"], values["le"])
 
 
+def _check_entry_options(values: dict[str, str]) -> None:
+    if values["eq"] and (values["ge"] or values["le"]):
+        raise ValueError("an exact length does not go with a from or up-to length")
+    if values["mask"] and not (values["eq"] or values["ge"] or values["le"]):
+        raise ValueError("a mask goes with an exact length or a from or up-to length")
+    if values["eq"]:
+        check_prefix_entry(values["prefix"], "", "")
+    else:
+        check_prefix_entry(values["prefix"], values["ge"], values["le"])
+
+
 def _prefix_list_settings(family: str, word: str, kind: str, longest: int) -> tuple[Setting, ...]:
     example = "192.0.2.0/24" if family == "IPv4" else "2001:db8::/32"
     return (
@@ -502,6 +513,39 @@ def _prefix_list_settings(family: str, word: str, kind: str, longest: int) -> tu
             ),
             help="Adding an entry makes the list when it is new",
             check=_check_entry,
+        ),
+        Setting(
+            "entry_options",
+            f"{family} prefix list entry with an exact length or a mask",
+            f"{word} prefix-list {{list}} seq {{seq}} {{action}} {{prefix}}"
+            "[ eq {eq}][ ge {ge}][ le {le}][ mask {mask}]",
+            (
+                _name("list", "Prefix list", placeholder="allow-lab"),
+                Field("seq", "Entry number", "int", 1, 4294967294, placeholder="5"),
+                Field("action", "Action", "choice", choices=("permit", "deny")),
+                Field("prefix", "Network", kind, placeholder=example),
+                Field(
+                    "eq",
+                    "Exactly this length",
+                    "int",
+                    1,
+                    longest,
+                    optional=True,
+                    hint="Match only networks of this length inside it; not with the lengths below",
+                ),
+                Field("ge", "From length", "int", 1, longest, optional=True),
+                Field("le", "Up to length", "int", 1, longest, optional=True),
+                Field(
+                    "mask",
+                    "Mask",
+                    "ipv4" if family == "IPv4" else "ipv6",
+                    optional=True,
+                    hint="A mask the network's bits are compared with",
+                ),
+            ),
+            help="The same entry with an exact length (eq) or a mask. Adding an entry makes "
+            "the list when it is new",
+            check=_check_entry_options,
         ),
         Setting(
             "description",

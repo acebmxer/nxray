@@ -12,7 +12,8 @@ None of these lines was typed on a switch: the switch is in production and nearl
 one changes how all its ports forward, how its hardware is carved up, or what it loads at
 the next restart. Each carries a warning where it can cut traffic or needs a restart; a
 line the switch refuses is shown with the switch's own reason. Left out on purpose: the
-options of each command beyond its main form (#175 lists them), the switch's own
+options of each command beyond its main form (``app/system_settings_options.py`` and the
+pages' own modules, #175), the switch's own
 supervisor and FEX options (this switch has neither), and these forms the listing gives
 without the values they take: ``boot mode docker_cluster dhcp``, the second number of
 ``xml server timeout`` and ``hardware rate-limiter <name>`` for a name of one's own.
@@ -1709,11 +1710,18 @@ _HARDWARE_QUEUES = (
     Setting(
         "oq_stats",
         "Output queue statistics",
-        "hardware qos oq-stats {queue}[ counter{counter}] type {kind}[ module {module}]",
+        "hardware qos oq-stats {queue}[ counter{counter}] type {kind}[ {also}][ module {module}]",
         (
             _pick("queue", "Queue", ("q0", "q1")),
             _num("counter", "Counter", 0, 9, optional=True),
             _pick("kind", "Counts", ("all", "occupancy", "aqm", "ecn-stats")),
+            _pick(
+                "also",
+                "And",
+                ("occupancy", "aqm", "ecn-stats"),
+                "A second kind of count on the same counter",
+                optional=True,
+            ),
             _MODULE,
         ),
         group=_QUEUE_GROUP,

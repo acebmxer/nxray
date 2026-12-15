@@ -81,6 +81,14 @@ from app.qos_more import (
     TABLE_MAP,
     extra_places,
 )
+from app.qos_options import (
+    NETWORK_QOS_CLASS_OPTIONS,
+    POLICY_CLASS_OPTIONS,
+    PORT_OPTIONS,
+    QUEUING_CLASS_OPTIONS,
+    SYSTEM_OPTIONS,
+)
+from app.qos_options import SCOPES as OPTION_SCOPES
 from app.switch import text
 
 PAGE_COMMANDS = (
@@ -325,6 +333,7 @@ _POLICY_CLASS = Scope(
             "Re-mark the traffic's IP precedence.",
         ),
         *POLICY_CLASS_MORE,
+        *POLICY_CLASS_OPTIONS,
         Setting(
             key="police",
             label="Limit the rate",
@@ -376,6 +385,7 @@ _PORT = Scope(
             help="Marks and limits the traffic coming in on this port. To take it off, type "
             "the same policy again.",
         ),
+        *PORT_OPTIONS,
     ),
 )
 
@@ -464,6 +474,7 @@ _NQ_CLASS = Scope(
             "applied to the system.",
         ),
         *NETWORK_QOS_CLASS_MORE,
+        *NETWORK_QOS_CLASS_OPTIONS,
     ),
 )
 
@@ -545,6 +556,7 @@ _Q_CLASS = Scope(
             "size again.",
         ),
         *QUEUING_CLASS_MORE,
+        *QUEUING_CLASS_OPTIONS,
     ),
 )
 
@@ -587,6 +599,7 @@ _SYSTEM = Scope(
             help="Applies the classification policy to the traffic coming in on every port.",
             warning="This changes the whole switch, not one port. Not yet tried on a switch.",
         ),
+        *SYSTEM_OPTIONS,
     ),
 )
 
@@ -1011,6 +1024,7 @@ QOS = Protocol(
         OTHER_CLASS,
         TABLE_MAP,
         _SYSTEM,
+        *OPTION_SCOPES,
     ),
     about=(
         "To mark or limit traffic: make a class-map, make a policy-map, add the class to "

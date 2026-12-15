@@ -27,7 +27,9 @@ _LONG_OPENINGS = frozenset(
         "rollback",
         "diagnostic",
         "ethanalyzer",
+        "ping",
         "ping6",
+        "traceroute",
         "traceroute6",
         "mtrace",
         "guestshell",
@@ -50,6 +52,10 @@ ERASES_EVERYTHING = (
 CHANGES_RUNNING = (
     "This can change the running configuration. It is not saved: press Save config to keep "
     "what it changed."
+)
+COPY_REPLACES = (
+    "If the file or the saved configuration it copies to is already there, this replaces it: "
+    "NXray answers the switch's question yes."
 )
 CLEARS = "What this clears (counters, tables, logs) is gone; the switch cannot give it back."
 SESSION_ONLY = (
@@ -97,7 +103,8 @@ def changes_configuration(words: tuple[str, ...]) -> bool:
         return True
     if lowered[:2] in (("configure", "replace"), ("configure", "sync")):
         return lowered[2:3] != ("abort",)
-    return lowered[:1] == ("copy",) and lowered[-1:] == ("running-config",)
+    # ``copy <from> <to> ...``: the second value is where the file goes.
+    return lowered[:1] == ("copy",) and lowered[2:3] == ("running-config",)
 
 
 def warnings(words: tuple[str, ...]) -> tuple[str, ...]:
@@ -116,6 +123,8 @@ def warnings(words: tuple[str, ...]) -> tuple[str, ...]:
         found.append(CLEARS)
     if changes_configuration(words):
         found.append(CHANGES_RUNNING)
+    if lowered[:1] == ("copy",):
+        found.append(COPY_REPLACES)
     if lowered[:1] == ("terminal",):
         found.append(SESSION_ONLY)
     if lowered[:1] in (("switchto",), ("switchback",), ("vdc-all",)):

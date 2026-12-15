@@ -67,6 +67,8 @@ def _lines(scope: str, setting: str, action: str = "set", ident=None, **values: 
 
 @pytest.mark.parametrize("setting", ACCESS_SETTINGS, ids=lambda s: s.key)
 def test_every_setting_reads_back_as_itself(setting: Setting) -> None:
+    if not setting.settable:
+        pytest.skip("only removed from here")
     values = _values(setting)
     (line,) = _lines("system", setting.key, **values)
     assert [row[1] for row in set_lines(f"{line}\n")] == [setting.label], line

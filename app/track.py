@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.loopbacks import parse_loopbacks
@@ -385,7 +385,40 @@ _PERCENTAGE = Scope(
     settings=(_member(), _threshold("percentage", 100), _DELAY),
 )
 
-SCOPES = (_INTERFACE, _ROUTE, _SLA, _BOOLEAN, _WEIGHT, _PERCENTAGE)
+# A tracked route that also follows the host mobility manager: the same object, made with
+# ``reachability hmm``. It lists nowhere of its own; the route object above shows it.
+_ROUTE_HMM = replace(
+    _ROUTE,
+    key="route_hmm",
+    enter=("track {number} {family} route {prefix} reachability hmm",),
+    create_label="Track a route and its host mobility",
+    delete=None,
+    delete_warning="",
+    help="Up while the routing table has the route and the host mobility manager follows it "
+    "(an EVPN fabric). Made like the route above; its settings are there.",
+    settings=(),
+)
+
+# Taking a tracked object away while something still uses it (``no track <n> force``).
+_FORCE_REMOVE = Setting(
+    key="force_remove",
+    label="Remove the object even when it is in use",
+    line="track {number}",
+    no_line="no track {number} force",
+    settable=False,
+    ident=("number",),
+    group="Remove",
+    warning="HSRP, VRRP, EEM and route lines that name the object lose it.",
+    help="The switch takes the object away even when a group, an applet or a route still names it.",
+)
+
+SCOPES = (
+    *(
+        replace(scope, settings=(*scope.settings, _FORCE_REMOVE))
+        for scope in (_INTERFACE, _ROUTE, _SLA, _BOOLEAN, _WEIGHT, _PERCENTAGE)
+    ),
+    _ROUTE_HMM,
+)
 
 
 # ---- reading -----------------------------------------------------------------------------
