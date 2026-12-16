@@ -1433,6 +1433,10 @@ verify|rate-limiter ...`, `ip arp ...`, `ipv6 nd ...`, `ip igmp ...`, `ipv6 mld 
 others), each with its `no` form. Boot lines go only with the stored admin login: the broad
 role denies `boot`, and the page says so before sending.
 
+The power and fan lines (`power redundancy-mode`, `hardware fan-zone ... raise-speed`, `hardware
+fan-sprom`, `poweroff module`) go only with the stored admin login too: the switch refuses them to
+NXray's own account, and the page says so before sending.
+
 The same page has the management access and sign-in security lines: `ssh cipher-mode|ciphers|
 kexalgos|keytypes|macs|idle-timeout|login-attempts|login-gracetime|rekey`, `telnet
 login-attempts`, `nxapi http|https port`, `nxapi idle-timeout|ssl ciphers|ssl protocols|use-vrf|

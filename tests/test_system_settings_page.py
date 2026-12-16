@@ -6,7 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.routes.system_settings import POWER_NEEDS_STORED_LOGIN, system_settings_needs
+from app.switch_connection import ROLE_BROAD, ROLE_STORED
 from app.system_settings import (
+    POWER_KEYS,
     build_system_settings_change,
     parse_system_config,
     parse_system_settings,
@@ -307,3 +310,32 @@ def test_the_power_and_fan_lines() -> None:
     )
     assert values["power_mode"] == {"mode": "combined"}
     assert values["fan_raise"] == {"zone": "1", "speed": "40"}
+
+
+def test_the_power_and_fan_lines_need_the_stored_admin_login(
+    logged_in: TestClient, switch: FakeSwitch, settings: Settings
+) -> None:
+    """#181: the switch refuses these lines to the broad role ("Permission denied for the
+    role"), so NXray says so before sending, as it does for boot lines."""
+    assert POWER_KEYS == {"power_mode", "fan_raise", "fan_sprom", "poweroff_module"}
+    enable(logged_in, settings, switch, "broad")
+    for setting, fields in (
+        ("power_mode", {"v_mode": "combined"}),
+        ("fan_raise", {"v_zone": "1", "v_speed": "40"}),
+        ("fan_sprom", {}),
+        ("poweroff_module", {"v_module": "1"}),
+    ):
+        refused = _change(logged_in, setting=setting, action="set", **fields)
+        assert refused.status_code == 400, setting
+        assert "power and fan lines need the stored admin login" in text(refused.text)
+    assert config_requests(switch) == []
+
+
+def test_the_power_and_fan_check_names_only_those_lines() -> None:
+    class Connection:
+        role_mode = ROLE_BROAD
+
+    assert system_settings_needs(Connection(), "system", "power_mode") == POWER_NEEDS_STORED_LOGIN
+    assert system_settings_needs(Connection(), "system", "tcp_mss") == ""
+    Connection.role_mode = ROLE_STORED
+    assert system_settings_needs(Connection(), "system", "power_mode") == ""

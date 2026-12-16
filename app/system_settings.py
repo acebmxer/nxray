@@ -692,6 +692,9 @@ _OWN_PATTERN = frozenset(key for key, _pattern, _names in _LINES)
 _FROM_TEMPLATE = tuple(s for s in _SYSTEM.settings if s.key not in _OWN_PATTERN)
 _SETTINGS = {s.key: s for s in _SYSTEM.settings}
 _GROUP_ORDER = {group: n for n, (group, _settings) in enumerate(_SYSTEM.groups)}
+# The power and fan lines: the switch refuses them to NXray's broad role ("Permission denied for
+# the role", tried on cisco-25gb as the same default power mode, 2026-12-15), as it does ``reload``.
+POWER_KEYS = frozenset(s.key for s in _SYSTEM.settings if s.group == "Power and fans")
 
 
 def _own_lines(config: str) -> list[tuple[str, str, dict[str, str]]]:
@@ -819,8 +822,8 @@ SYSTEM_SETTINGS = Protocol(
         "Single settings for the whole switch that belong to no feature and to no other page, "
         "in groups: open a group to see its settings. Each shows its current value when the "
         "switch has one set; a setting at its default is not stored in the configuration. "
-        "Boot lines, and the lines that begin aaa, radius-server or role, need the stored admin "
-        "login."
+        "Boot lines, the lines that begin aaa, radius-server or role, and the power and fan "
+        "lines need the stored admin login."
     ),
 )
 

@@ -437,7 +437,10 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   backup modes (ps-redundant, insrc-redundant) all three work as before. The Power card's **All
   figures** shows the mode the switch is set to next to the mode it runs in. The Switch-wide
   settings page has a new **Power and fans** section to set the power redundancy mode (with what
-  each choice means), add extra fan speed, and set the fan SPROM and module power-off lines.
+  each choice means), add extra fan speed, and set the fan SPROM and module power-off lines. The switch refuses
+  these four lines to NXray's own account ("Permission denied for the role"), so they go
+  only with the stored admin login and the page says so before sending, not after a refusal
+  (#181).
 
 ### Changed
 

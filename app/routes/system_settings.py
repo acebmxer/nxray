@@ -19,6 +19,7 @@ from app.protocols import ProtocolChange
 from app.routes.protocols import ProtocolSite, form_fields, render_site_page, site_change
 from app.switch_connection import ROLE_STORED, SwitchConnection
 from app.system_settings import (
+    POWER_KEYS,
     SYSTEM_SETTINGS,
     build_system_settings_change,
     check_system_settings_place,
@@ -46,6 +47,13 @@ BOOT_NEEDS_STORED_LOGIN = (
 )
 
 
+POWER_NEEDS_STORED_LOGIN = (
+    "Not changed: the power and fan lines need the stored admin login. The switch refuses them "
+    "to NXray's own account, as it does a restart. An NXray admin picks Limited role, and stores "
+    "the switch admin login, on the Switch page."
+)
+
+
 SIGN_IN_NEEDS_STORED_LOGIN = (
     "Not changed: this line decides who may sign in to the switch (aaa, radius-server, "
     "tacacs-server or role), so NXray's broad role refuses it. An NXray admin picks Limited "
@@ -61,12 +69,15 @@ EVENT_MANAGER_NEEDS_STORED_LOGIN = (
 
 
 def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
-    """Why a line cannot be sent: a boot line, one of aaa, radius-server and role, or an event
-    manager line needs the stored admin login, as the broad role refuses them ("" when it may)."""
+    """Why a line cannot be sent: a boot line, one of aaa, radius-server and role, an event
+    manager line or a power or fan line needs the stored admin login, as the broad role or the
+    switch refuses them ("" when it may)."""
     if connection.role_mode == ROLE_STORED:
         return ""
     if setting in BOOT_KEYS:
         return BOOT_NEEDS_STORED_LOGIN
+    if scope == "system" and setting in POWER_KEYS:
+        return POWER_NEEDS_STORED_LOGIN
     if setting in SIGN_IN_KEYS or setting in TACACS_KEYS or scope in SIGN_IN_SCOPES:
         return SIGN_IN_NEEDS_STORED_LOGIN
     if setting in EVENT_MANAGER_KEYS:
