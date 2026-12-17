@@ -68,17 +68,19 @@ _TIME_STEPS = (
 _MAX_TIME_LABELS = 7
 
 
-def time_ticks(start: float, end: float) -> tuple[list[float], int]:
+def time_ticks(
+    start: float, end: float, steps: Sequence[int] = _TIME_STEPS
+) -> tuple[list[float], int]:
     """Round clock times (in the zone NXray shows, app/display_time.py) to label an axis,
     and the gap between them in seconds.
 
     The smallest step that gives at most seven labels, each on a multiple of
     the step, so a day chart reads 04:00, 08:00, 12:00 and a week chart
-    labels each midnight.
+    labels each midnight. ``steps`` is the list of spacings to choose from.
     """
     local_start = local_seconds(start)
     local_end = local_seconds(end)
-    for step in _TIME_STEPS:
+    for step in steps:
         first = math.ceil(local_start / step)
         last = math.floor(local_end / step)
         if last - first + 1 <= _MAX_TIME_LABELS:
@@ -407,14 +409,34 @@ _SPARK_LEFT = 2
 _SPARK_RIGHT = 38  # room for the value labels
 _SPARK_TOP = 6
 _SPARK_BOTTOM = 14  # room for the time labels
-# The times written come in two sets: the few that fit the narrowest plot in
-# pixels (``.tile-spark`` min-width less the margins) and the more that fit a
-# wide one; the stylesheet shows the second set when the chart is wide
-# (``@container`` in style.css, over ``_SPARK_WIDE`` pixels).
-_SPARK_NARROW_PLOT = 130
-_SPARK_WIDE_PLOT = 200
-_SPARK_TIME_GAP = 56  # the least room between two time labels ("12:56 PM" fits)
-_SPARK_TIME_EDGE = 24  # half a time label: none is cut off at either end
+# The times written come in three sets, for the plot widths in pixels of a
+# narrow, a wide and a very wide tile; the stylesheet shows the one that suits
+# the chart's width (``@container`` in style.css, at 240 and 300 pixels: the
+# plot width plus the margins above).
+_SPARK_PLOTS = (("narrow", 130), ("wide", 200), ("wider", 260))
+_SPARK_TIME_GAP = 48  # the least room between two time labels ("12:56 PM" is about 42)
+_SPARK_TIME_EDGE = 28  # a little over half a time label: none is cut off at either end
+# The spacings a tile chart's times may have: the usual ones and 3 minutes,
+# which puts three times under the last 10 minutes of a wide chart (the other
+# charts do not use it); a very wide one has room for every 2 minutes.
+_SPARK_TIME_STEPS = (*_TIME_STEPS[:2], 180, *_TIME_STEPS[2:])
+
+
+def _spark_times(start: float, end: float, plot_width: int) -> tuple[list[float], int]:
+    """The times to write under a tile chart whose plot is ``plot_width`` pixels wide:
+    the closest spacing that keeps ``_SPARK_TIME_GAP`` pixels between two times,
+    without those that would be cut off at either end."""
+    for step in _SPARK_TIME_STEPS:
+        if step / (end - start) * plot_width >= _SPARK_TIME_GAP:
+            moments, _ = time_ticks(start, end, (step,))
+            return [
+                moment
+                for moment in moments
+                if _SPARK_TIME_EDGE
+                <= (moment - start) / (end - start) * plot_width
+                <= plot_width - _SPARK_TIME_EDGE
+            ], step
+    return [], _SPARK_TIME_STEPS[-1]
 
 
 def sparkline(
@@ -436,8 +458,8 @@ def sparkline(
     so the height of the line is the size of the figure, as on the other
     charts. ``fmt`` writes the scale's values. Gaps break the line as in
     ``area_chart``. ``colour`` is the CSS class that gives the line its
-    colour (``--series``). Two sets of times are written, one for a narrow
-    chart and one for a wide one, so none overlaps at any width.
+    colour (``--series``). Three sets of times are written, for a narrow, a wide and
+    a very wide chart, so none overlaps at any width.
     """
     if not points:
         return None
@@ -486,17 +508,10 @@ def sparkline(
             f'y="{share * 100:.2f}%" dy="{_SPARK_TOP + 3.5 - share * down:.1f}" '
             f'text-anchor="start">{html.escape(fmt(tick))}</text>'
         )
-    moments, step = time_ticks(start, end)
-    for kind, plot_width in (("narrow", _SPARK_NARROW_PLOT), ("wide", _SPARK_WIDE_PLOT)):
-        last_x = -math.inf
+    for kind, plot_width in _SPARK_PLOTS:
+        moments, step = _spark_times(start, end, plot_width)
         for moment in moments:
             share = share_across(moment)
-            x = share * plot_width
-            if x - last_x < _SPARK_TIME_GAP or not (
-                _SPARK_TIME_EDGE <= x <= plot_width - _SPARK_TIME_EDGE
-            ):
-                continue
-            last_x = x
             parts.append(
                 f'<text class="chart-text spark-{kind}" x="{share * 100:.2f}%" '
                 f'dx="{_SPARK_LEFT - share * across:.1f}" y="100%" dy="-2" '

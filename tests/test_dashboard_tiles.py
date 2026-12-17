@@ -69,6 +69,30 @@ def test_a_trend_line_has_a_scale_from_zero_and_its_times() -> None:
     assert sum(":" in label for label in _labels(timed)) >= 2
 
 
+def test_a_wider_tile_chart_writes_more_times_that_never_overlap() -> None:
+    # The last 10 minutes, as on the Dashboard, at every alignment of the clock: the
+    # narrow set has one or two times, the wide set two or three (3 minutes apart),
+    # the very wide set three or four (2 minutes apart).
+    end = 1_700_000_400.0
+    for shift in range(0, 360, 20):
+        svg = str(
+            sparkline(
+                [(end - 300, 1.0), (end, 2.0)],
+                start=end - 600 + shift,
+                end=end + shift,
+                bucket=300,
+                fmt=str,
+            )
+        )
+        counts = {
+            kind: len(re.findall(rf'class="chart-text spark-{kind}"', svg))
+            for kind in ("narrow", "wide", "wider")
+        }
+        assert counts["narrow"] in (1, 2)
+        assert counts["wide"] in (2, 3)
+        assert counts["wider"] in (3, 4)
+
+
 def test_a_trend_line_breaks_at_a_gap_and_escapes_its_label() -> None:
     points = [(0.0, 1.0), (1.0, 2.0), (50.0, 1.0), (51.0, 2.0)]
     svg = str(

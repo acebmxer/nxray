@@ -11,6 +11,9 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **More times under the Dashboard tile charts (#182).** On a wide tile the chart of the last 10
+  minutes now writes four times, 2 minutes apart, instead of two; a medium tile writes three and a
+  narrow one keeps one or two, so the times never overlap.
 - **Options of commands NXray already had (#175).** The Commands page gains the forms of `copy`
   (compact, source interface, `vdc-all`, ...), `install all`, `ping`, `traceroute`, `ssh`,
   `telnet`, `rollback running-config checkpoint`, `core`, `clear counters interface`, `clear ip
