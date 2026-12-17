@@ -456,15 +456,19 @@ def sparkline(
     The scale runs from zero to ``top`` (a figure with a fixed range, such as
     a percentage) or, without it, to a round value above the highest point,
     so the height of the line is the size of the figure, as on the other
-    charts. ``fmt`` writes the scale's values. Gaps break the line as in
-    ``area_chart``. ``colour`` is the CSS class that gives the line its
-    colour (``--series``). Three sets of times are written, for a narrow, a wide and
-    a very wide chart, so none overlaps at any width.
+    charts (above, not on, the highest point). ``fmt`` writes the scale's
+    values. Gaps break the line as in ``area_chart``. ``colour`` is the CSS class
+    that gives the line its colour (``--series``). Three sets of times are written,
+    for a narrow, a wide and a very wide chart, so none overlaps at any width.
     """
     if not points:
         return None
     high = top if top is not None else max(value for _, value in points)
     ticks = nice_ticks(0.0, high if high > 0 else 1.0, target=2)
+    if top is None and high >= ticks[-1]:
+        # The highest point is itself a round value (50 on 0, 25, 50): the line
+        # would lie along the top edge, so the scale goes up to the next round value.
+        ticks = nice_ticks(0.0, high * 1.1, target=2)
     scale_top = ticks[-1]
     across = _SPARK_LEFT + _SPARK_RIGHT
     down = _SPARK_TOP + _SPARK_BOTTOM

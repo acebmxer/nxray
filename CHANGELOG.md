@@ -459,6 +459,10 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **A Dashboard tile chart drew its line on the top edge (#184).** When the highest point was
+  itself a round scale value, such as the Temperature tile at a steady 50°C (scale 0, 25, 50), the
+  line lay along the top and the chart looked as if it had not rescaled. The scale now goes up to
+  the next round value (0 to 100°C), so the line sits inside the chart.
 - **"Unsaved changes" stayed in the top bar after the configuration was saved (#183).** The label
   is a note NXray keeps when it changes the switch, and only its own Save config cleared it, so a
   save made on the switch itself, or a change that was undone, left it on while the Config page

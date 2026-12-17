@@ -61,6 +61,11 @@ def test_a_trend_line_has_a_scale_from_zero_and_its_times() -> None:
     calm = str(sparkline([(0.0, 40.0), (60.0, 40.4)], start=0, end=60, bucket=60, fmt=str))
     assert _labels(calm)[:3] == ["0.0", "25.0", "50.0"]
     assert abs(_ys(calm)[0] - _ys(calm)[1]) < 2 and _ys(calm)[0] < 100  # the top half
+    # A highest point that is itself a round value does not lie on the top edge:
+    # a steady 50 gets the scale 0 to 100, so the line runs through the middle.
+    steady = str(sparkline([(0.0, 50.0), (60.0, 50.0)], start=0, end=60, bucket=60, fmt=str))
+    assert _labels(steady)[:3] == ["0", "50", "100"]
+    assert _ys(steady)[0] == pytest.approx(100.0)
     # The times of the last 10 minutes are written under the line.
     end = 1_700_000_400.0
     timed = str(
