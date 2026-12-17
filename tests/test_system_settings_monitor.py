@@ -797,13 +797,15 @@ def test_a_logging_level_is_kept_per_facility(
     assert "Logging level of a facility" in text(logged_in.get("/system-settings").text)
 
 
-def test_an_event_manager_line_needs_the_stored_admin_login(
+def test_an_event_manager_line_asks_for_the_admin_login(
     logged_in: TestClient, switch: FakeSwitch, settings: Settings
 ) -> None:
     assert EVENT_MANAGER_KEYS == {"event_policy"}
     enable(logged_in, settings, switch, "broad")
-    refused = _change(logged_in, setting="event_policy", action="set", v_file="policy.tcl")
-    assert refused.status_code == 400 and "event manager" in text(refused.text)
+    asked = _change(logged_in, setting="event_policy", action="set", v_file="policy.tcl")
+    shown = text(asked.text)
+    assert asked.status_code == 200 and "event manager" in shown
+    assert "Switch admin password" in shown
     assert config_requests(switch) == []
     enable(logged_in, settings, switch, "stored")
     done = _change(logged_in, setting="event_policy", action="set", v_file="policy.tcl")

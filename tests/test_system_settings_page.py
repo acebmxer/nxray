@@ -14,7 +14,7 @@ from app.system_settings import (
     parse_system_config,
     parse_system_settings,
 )
-from tests.fake_switch import FakeSwitch
+from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
 from tests.stage_d_helpers import config_requests, csrf, enable, set_up, text
 
 CONFIG = """!Command: show running-config
@@ -312,23 +312,76 @@ def test_the_power_and_fan_lines() -> None:
     assert values["fan_raise"] == {"zone": "1", "speed": "40"}
 
 
-def test_the_power_and_fan_lines_need_the_stored_admin_login(
+POWER_FORMS = (
+    ("power_mode", {"v_mode": "combined"}, "power redundancy-mode combined"),
+    ("fan_raise", {"v_zone": "1", "v_speed": "40"}, "hardware fan-zone 1 raise-speed 40"),
+    ("fan_sprom", {}, "hardware fan-sprom"),
+    ("poweroff_module", {"v_module": "1"}, "poweroff module 1"),
+)
+
+
+def test_the_power_and_fan_lines_ask_for_the_admin_login(
     logged_in: TestClient, switch: FakeSwitch, settings: Settings
 ) -> None:
     """#181: the switch refuses these lines to the broad role ("Permission denied for the
-    role"), so NXray says so before sending, as it does for boot lines."""
+    role"), so the confirm page asks for the admin login, for that one change, and sends
+    nothing until it has one."""
     assert POWER_KEYS == {"power_mode", "fan_raise", "fan_sprom", "poweroff_module"}
     enable(logged_in, settings, switch, "broad")
-    for setting, fields in (
-        ("power_mode", {"v_mode": "combined"}),
-        ("fan_raise", {"v_zone": "1", "v_speed": "40"}),
-        ("fan_sprom", {}),
-        ("poweroff_module", {"v_module": "1"}),
-    ):
-        refused = _change(logged_in, setting=setting, action="set", **fields)
-        assert refused.status_code == 400, setting
-        assert "power and fan lines need the stored admin login" in text(refused.text)
+    for setting, fields, _line in POWER_FORMS:
+        for confirm in (False, True):
+            asked = _change(logged_in, confirm=confirm, setting=setting, action="set", **fields)
+            shown = text(asked.text)
+            assert asked.status_code == 200, setting
+            assert "Confirm the change" in shown and "Switch admin password" in shown, setting
+            assert "only its admin account change the power and fan lines" in shown
+            assert ("Type the switch admin username" in shown) is confirm
     assert config_requests(switch) == []
+
+
+def test_the_power_and_fan_lines_go_with_the_typed_admin_login(
+    logged_in: TestClient, switch: FakeSwitch, settings: Settings
+) -> None:
+    enable(logged_in, settings, switch, "broad")
+    for setting, fields, line in POWER_FORMS:
+        switch.requests.clear()
+        switch.signed_in.clear()
+        done = _change(
+            logged_in, setting=setting, action="set",
+            admin_user="admin", admin_password=ADMIN_PASSWORD, **fields,
+        )  # fmt: skip
+        assert done.status_code == 200, text(done.text)
+        assert "Done:" in text(done.text) and ADMIN_PASSWORD not in done.text
+        assert [line] in [r[-1:] for r in config_requests(switch)], setting
+        # The fake switch lets only its admin account type these lines, so the line standing
+        # in its configuration shows the typed login sent it, not NXray's own account.
+        assert line in switch.sys_lines and "admin" in switch.signed_in, setting
+    # The login is used once: the next change is asked for it again.
+    again = _change(logged_in, confirm=False, setting="fan_sprom", action="set")
+    assert "Switch admin password" in text(again.text)
+
+
+def test_a_wrong_admin_login_changes_nothing_and_is_not_shown(
+    logged_in: TestClient, switch: FakeSwitch, settings: Settings
+) -> None:
+    enable(logged_in, settings, switch, "broad")
+    wrong = _change(
+        logged_in, setting="power_mode", action="set", v_mode="combined",
+        admin_user="admin", admin_password="not-the-password-0",
+    )  # fmt: skip
+    assert wrong.status_code == 200
+    assert "refused that admin username or password" in text(wrong.text)
+    assert "not-the-password-0" not in wrong.text
+    assert config_requests(switch) == []
+
+
+def test_the_stored_admin_login_is_used_without_asking(
+    logged_in: TestClient, switch: FakeSwitch, settings: Settings
+) -> None:
+    enable(logged_in, settings, switch, "stored")
+    done = _change(logged_in, setting="power_mode", action="set", v_mode="combined")
+    assert done.status_code == 200 and "Done:" in text(done.text), text(done.text)
+    assert "power redundancy-mode combined" in switch.sys_lines
 
 
 def test_the_power_and_fan_check_names_only_those_lines() -> None:

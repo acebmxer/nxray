@@ -32,7 +32,7 @@ from app.dependencies import (
     stored_switch,
     templates,
 )
-from app.nxapi import NxapiClient, NxapiError, SwitchTarget
+from app.nxapi import NxapiAuthError, NxapiClient, NxapiError, SwitchTarget
 from app.protocols import ACTIONS, Protocol, ProtocolChange
 from app.routes.ports import change_refused
 from app.routing_protocols import (
@@ -199,6 +199,10 @@ class ProtocolSite:
     # stored admin login): in the stored mode NXray's own account has only the limited
     # role's rules, so the change is sent with the stored admin login instead (#92).
     stored_login: bool = False
+    # A page where a line ``needs`` says the switch's admin account must send, outside the
+    # stored mode, is sent with an admin login typed on the confirm page for that one change
+    # (never stored), as the restart form does, instead of being refused (#181).
+    admin_login_once: bool = False
     # A page only an NXray admin changes (AAA): operators look, as viewers do.
     admin_only: bool = False
     # A template drawn at the bottom of the page, for forms that are not settings (the
@@ -357,7 +361,13 @@ def _confirm(
     warnings: list[str],
     fields: dict[str, Any],
     not_config: bool = False,
+    login_reason: str = "",
+    login_error: str = "",
+    admin_user: str = "",
 ) -> Response:
+    """The confirm page. ``login_reason``, when given, says why the change needs the switch's
+    admin login and adds the two fields for it; ``login_error`` is what was wrong with the
+    login typed last time."""
     return templates.TemplateResponse(
         request,
         "confirm.html",
@@ -372,6 +382,9 @@ def _confirm(
             "fields": fields,
             "csrf_token": csrf_token(request),
             "not_config": not_config,
+            "login_reason": login_reason,
+            "login_error": login_error,
+            "admin_user": admin_user,
         },
     )
 
@@ -386,7 +399,12 @@ def site_change(
     """One change on a page built from ``app/protocols.py``. Without confirm=yes,
     asks first, showing the lines."""
     require_csrf(request, form.get("csrf", ""))
-    kept = {k: v for k, v in form.items() if k not in ("csrf", "confirm")}
+    # The admin login typed on the confirm page is never kept in a page or a hidden field.
+    kept = {
+        k: v
+        for k, v in form.items()
+        if k not in ("csrf", "confirm", "admin_user", "admin_password")
+    }
 
     def refuse(message: str) -> Response:
         return render_site_page(
@@ -400,9 +418,12 @@ def site_change(
         return refuse(problem or "The switch could not be read.")
     if not site.enabled(connection):
         return refuse(site.off_message)
+    login_reason = ""
     if site.needs is not None:
         if refusal := site.needs(connection, form.get("scope", ""), form.get("setting", "")):
-            return refuse(refusal)
+            if not site.admin_login_once:
+                return refuse(refusal)
+            login_reason = refusal
     action = form.get("action", "")
     if action not in ACTIONS:
         return refuse("Not changed: the form named no action.")
@@ -421,7 +442,9 @@ def site_change(
         change = site.build(form.get("scope", ""), form.get("setting", ""), action, ident, values)
     except ValueError as exc:
         return refuse(f"Not changed: {exc}.")
-    if form.get("confirm") != "yes":
+    admin_user = form.get("admin_user", "").strip()
+    admin_password = form.get("admin_password", "")
+    if form.get("confirm") != "yes" or (login_reason and not (admin_user and admin_password)):
         lines = [change.describe, "The switch gets these lines:", *change.labels]
         return _confirm(
             request,
@@ -432,9 +455,18 @@ def site_change(
             [change.warning] if change.warning else [],
             kept,
             not_config=not change.config,
+            login_reason=login_reason,
+            login_error=(
+                "Type the switch admin username and password to make this change."
+                if login_reason and form.get("confirm") == "yes"
+                else ""
+            ),
+            admin_user=admin_user,
         )
     sender = target
-    if site.stored_login and connection.role_mode == ROLE_STORED:
+    if login_reason:
+        sender = dataclasses.replace(target, username=admin_user, password=admin_password)
+    elif site.stored_login and connection.role_mode == ROLE_STORED:
         login = admin_login(request, connection)
         if login is None:
             return refuse(f"Not changed: {NO_ADMIN_LOGIN}")
@@ -446,8 +478,25 @@ def site_change(
                 site.verify(client, change, ident, values) if site.verify is not None else ("", "")
             )
     except NxapiError as exc:
+        if login_reason and isinstance(exc, NxapiAuthError):
+            log.warning("%s change refused: the admin login was not accepted", proto.name)
+            return _confirm(
+                request,
+                username,
+                proto,
+                site,
+                [change.describe, "The switch gets these lines:", *change.labels],
+                [change.warning] if change.warning else [],
+                kept,
+                not_config=not change.config,
+                login_reason=login_reason,
+                login_error="The switch refused that admin username or password.",
+                admin_user=admin_user,
+            )
         refused = change_refused(exc, target)
-        refused = redact_secrets(refused, *_secrets(proto, change.scope, change.setting, values))
+        refused = redact_secrets(
+            refused, admin_password, *_secrets(proto, change.scope, change.setting, values)
+        )
         log.warning("%s change refused: %s", proto.name, refused)
         return refuse(refused)
     if not_kept:

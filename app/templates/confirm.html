@@ -22,8 +22,11 @@
     {% endif %}
   </p>
 
+  {% if login_error is defined and login_error %}
+  <p class="alert alert-error" role="alert">{{ login_error }}</p>
+  {% endif %}
   <div class="button-row">
-    <form method="post" action="{{ action }}" class="inline">
+    <form method="post" action="{{ action }}" class="{% if login_reason is defined and login_reason %}stack form-narrow" autocomplete="off{% else %}inline{% endif %}">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
       {% for key, value in fields.items() %}
       {% if value is string %}
@@ -35,6 +38,14 @@
       {% endif %}
       {% endfor %}
       <input type="hidden" name="confirm" value="yes">
+      {% if login_reason is defined and login_reason %}
+      <p class="note">{{ login_reason }}</p>
+      <label for="admin_user">Switch admin username</label>
+      <input id="admin_user" name="admin_user" type="text" value="{{ admin_user }}" autocomplete="off" spellcheck="false" required>
+      <label for="admin_password">Switch admin password</label>
+      <input id="admin_password" name="admin_password" type="password" autocomplete="off" required>
+      <p class="hint">Used for this one change and never stored.</p>
+      {% endif %}
       <button type="submit" class="btn btn-primary">Yes, make the change</button>
     </form>
     <a class="btn btn-quiet" href="{{ back_url }}">Cancel</a>

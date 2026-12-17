@@ -1707,6 +1707,11 @@ class FakeSwitch:
     # alone is a syntax error).
     _SYS_SETTINGS = (
         (r"logging source-interface \S+", "logging source-interface", False),
+        # The power and fan lines: only network-admin may type them (#181).
+        (r"power redundancy-mode (?:combined|insrc-redundant|ps-redundant)", None, False),
+        (r"hardware fan-zone \d raise-speed \d+", None, False),
+        (r"hardware fan-sprom", "hardware fan-sprom", False),
+        (r"poweroff module \d+", None, False),
         (r"ip dns source-interface \S+", "ip dns source-interface", True),
         (r"ip http source-interface \S+", "ip http source-interface", True),
         (r"ip tcp path-mtu-discovery", "ip tcp path-mtu-discovery", False),
@@ -1936,7 +1941,12 @@ class FakeSwitch:
             whole = key is not None and bare == key
             if not (re.fullmatch(pattern, bare) or (negated and whole)):
                 continue
-            if not (is_admin or self._role_matches(user, f"conf t ; {cmd}", None)):
+            admin_only = bare.startswith(
+                ("power redundancy-mode", "hardware fan-", "poweroff module")
+            )
+            if not (
+                is_admin or (not admin_only and self._role_matches(user, f"conf t ; {cmd}", None))
+            ):
                 return _error(ident, "% Permission denied for the role\n"), context
             if negated and needs_value and whole:
                 return _error(ident, "Syntax error while parsing\n"), context

@@ -520,14 +520,16 @@ def test_a_management_line_is_sent_with_the_broad_role(
     assert bad.status_code == 400 and "1 to 10" in text(bad.text)
 
 
-def test_a_sign_in_line_needs_the_stored_admin_login(
+def test_a_sign_in_line_asks_for_the_admin_login(
     logged_in: TestClient, switch: FakeSwitch, settings: Settings
 ) -> None:
     enable(logged_in, settings, switch, "broad")
     fields = {"setting": "aaa_rejected", "action": "set"}
     values = {"v_attempts": "5", "v_seconds": "60", "v_ban": "300"}
-    refused = _change(logged_in, **fields, **values)
-    assert refused.status_code == 400 and "decides who may sign in" in text(refused.text)
+    asked = _change(logged_in, **fields, **values)
+    shown = text(asked.text)
+    assert asked.status_code == 200 and "decides who may sign in" in shown
+    assert "Switch admin password" in shown
     assert config_requests(switch) == []
     enable(logged_in, settings, switch, "stored")
     done = _change(logged_in, **fields, **values)

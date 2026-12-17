@@ -427,8 +427,9 @@ default: *(built)*.
     (VDCs and their templates, fabric extenders, the second serial port, personality, VP groups,
     SRv6 locators, virtual-service signing, spanning-tree pseudo-information, FabricPath and FCoE
     lines), with a table of the lines set. *(built; needs the
-    broad role or a stored admin login, boot lines, `event manager` lines, the power and fan
-    lines and the `aaa`, `radius-server` and `role` lines the stored admin login; the safe lines tried on a switch,
+    broad role or a stored admin login; boot lines, `event manager` lines, the power and fan
+    lines and the `aaa`, `radius-server` and `role` lines are sent with the switch's admin login
+    (the stored one, or one typed on the confirm page for that change); the safe lines tried on a switch,
     the ones that change forwarding or need a restart, and all the commands added later,
     built from the switch's command list)*
     **Interface settings**: the interface lines no other page has, for Ethernet ports,

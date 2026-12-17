@@ -822,8 +822,9 @@ SYSTEM_SETTINGS = Protocol(
         "Single settings for the whole switch that belong to no feature and to no other page, "
         "in groups: open a group to see its settings. Each shows its current value when the "
         "switch has one set; a setting at its default is not stored in the configuration. "
-        "Boot lines, the lines that begin aaa, radius-server or role, and the power and fan "
-        "lines need the stored admin login."
+        "Boot lines, the lines that begin aaa, radius-server, tacacs-server or role, event "
+        "manager lines and the power and fan lines are sent with the switch's admin login: the "
+        "stored one, or one typed on the confirm page for that change."
     ),
 )
 

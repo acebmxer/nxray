@@ -39,39 +39,37 @@ SYSTEM_SETTINGS_CHANGES_OFF = (
 )
 
 
+# Why a line is sent with the switch's admin login. Outside the stored mode the confirm page
+# shows the reason and asks for that login for this one change (#181).
 BOOT_NEEDS_STORED_LOGIN = (
-    "Not changed: boot lines need the stored admin login. NXray's broad role refuses every "
-    "boot line, so that no change made through NXray can make the switch start another "
-    "image. An NXray admin picks Limited role, and stores the switch admin login, on the "
-    "Switch page."
+    "Boot lines need the switch's admin login. NXray's broad role refuses every boot line, so "
+    "that no change made through NXray alone can make the switch start another image."
 )
 
 
 POWER_NEEDS_STORED_LOGIN = (
-    "Not changed: the power and fan lines need the stored admin login. The switch refuses them "
-    "to NXray's own account, as it does a restart. An NXray admin picks Limited role, and stores "
-    "the switch admin login, on the Switch page."
+    "The switch lets only its admin account change the power and fan lines, as it does a "
+    "restart, so this change needs the switch's admin login."
 )
 
 
 SIGN_IN_NEEDS_STORED_LOGIN = (
-    "Not changed: this line decides who may sign in to the switch (aaa, radius-server, "
-    "tacacs-server or role), so NXray's broad role refuses it. An NXray admin picks Limited "
-    "role, and stores the switch admin login, on the Switch page."
+    "This line decides who may sign in to the switch (aaa, radius-server, tacacs-server or "
+    "role), so NXray's broad role refuses it. It needs the switch's admin login."
 )
 
 
 EVENT_MANAGER_NEEDS_STORED_LOGIN = (
-    "Not changed: lines starting event manager need the stored admin login. NXray's broad role "
-    "refuses them, because an EEM policy runs commands as the switch's admin. An NXray admin "
-    "picks Limited role, and stores the switch admin login, on the Switch page."
+    "Lines starting event manager need the switch's admin login. NXray's broad role refuses "
+    "them, because an EEM policy runs commands as the switch's admin."
 )
 
 
 def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
-    """Why a line cannot be sent: a boot line, one of aaa, radius-server and role, an event
-    manager line or a power or fan line needs the stored admin login, as the broad role or the
-    switch refuses them ("" when it may)."""
+    """Why a line needs the switch's admin login: a boot line, one of aaa, radius-server and
+    role, an event manager line or a power or fan line, as the broad role or the switch refuses
+    them to NXray's own account ("" when it may send). With the stored admin login it never
+    does; otherwise the page asks for that login on the confirm page."""
     if connection.role_mode == ROLE_STORED:
         return ""
     if setting in BOOT_KEYS:
@@ -106,6 +104,7 @@ SITE = ProtocolSite(
     send=_send,
     stored_login=True,
     needs=system_settings_needs,
+    admin_login_once=True,
 )
 
 

@@ -1430,12 +1430,13 @@ alias`, `system login block-for`, `cfs ...`, `copp profile`, `hardware profile|q
 verify|rate-limiter ...`, `ip arp ...`, `ipv6 nd ...`, `ip igmp ...`, `ipv6 mld snooping ...`,
 `mac address-table limit|notification ...`, `ip community-list`, `mpls strip ...`, `system nve
 ...`, `spanning-tree domain`, `system routing template-...`, `... event-history ... size` and
-others), each with its `no` form. Boot lines go only with the stored admin login: the broad
-role denies `boot`, and the page says so before sending.
+others), each with its `no` form. Boot lines go with the switch's admin login: the broad
+role denies `boot`. With the stored admin login the change is sent at once; otherwise the confirm
+page asks for the admin username and password for that one change and never stores them.
 
 The power and fan lines (`power redundancy-mode`, `hardware fan-zone ... raise-speed`, `hardware
-fan-sprom`, `poweroff module`) go only with the stored admin login too: the switch refuses them to
-NXray's own account, and the page says so before sending.
+fan-sprom`, `poweroff module`) are sent the same way: the switch refuses them to NXray's own
+account, so the confirm page asks for the admin login (unless the stored one is in use).
 
 The same page has the management access and sign-in security lines: `ssh cipher-mode|ciphers|
 kexalgos|keytypes|macs|idle-timeout|login-attempts|login-gracetime|rekey`, `telnet
@@ -1471,7 +1472,7 @@ cluster`; `event manager policy`; `private-vlan synchronize`; the lines of `vrf 
 `ip domain-list`, SSM translation, multicast RPF, service reflection) and its `address-family
 ipv4|ipv6 unicast` `maximum routes`; a port profile's `max-ports` and `state enabled`; and
 `hardware profile packet-drop` with its `drop-trigger`, `sampling-rate` and `source` lines. The
-`event manager` line goes only with the stored admin login (the broad role denies it). Left out
+`event manager` line is sent with the switch's admin login (the broad role denies it): the stored one, or one typed on the confirm page. Left out
 because the switch's list gives no way to reach them: the `profile` mode's `start-threshold`
 and `stop-threshold` and the `param-inst` mode's `verify profile`. `show current` and `show
 pending` are show commands with nothing to set. Built from `show cli list recurse`; none of
@@ -1531,7 +1532,7 @@ Cisco's guide, because the switch's list has none while the feature is off. Left
 module` and `attach console module` (they open a shell on a module). None of these lines was tried
 on a switch: it has none of the hardware, and a line it refuses is shown with its reason.
 
-**Lines of features this switch has switched off (#173, #174).** They sit on the Interface settings, Switch-wide settings and routing pages. The `tacacs-server` lines are refused by the broad role, so they need the stored admin login. The switch listed each command with its feature on; the feature was turned off again afterwards.
+**Lines of features this switch has switched off (#173, #174).** They sit on the Interface settings, Switch-wide settings and routing pages. The `tacacs-server` lines are refused by the broad role, so they are sent with the switch's admin login (stored, or typed on the confirm page). The switch listed each command with its feature on; the feature was turned off again afterwards.
 
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,

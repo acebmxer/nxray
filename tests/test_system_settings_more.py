@@ -19,7 +19,7 @@ from app.system_settings import (
     set_lines,
 )
 from app.system_settings_more import BOOT_KEYS, SETTINGS
-from tests.fake_switch import FakeSwitch
+from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
 from tests.stage_d_helpers import config_requests, csrf, enable, set_up, text
 
 
@@ -311,13 +311,24 @@ def test_new_lines_are_sent_listed_and_removed(
     assert refused.status_code == 400 and "1 to 254" in text(refused.text)
 
 
-def test_boot_lines_need_the_stored_admin_login(
+def test_boot_lines_ask_for_the_admin_login(
     logged_in: TestClient, switch: FakeSwitch, settings: Settings
 ) -> None:
     enable(logged_in, settings, switch, "broad")
-    refused = _change(logged_in, setting="boot_nxos", action="set", v_image="nxos.9.3.16.bin")
-    assert refused.status_code == 400 and "need the stored admin login" in text(refused.text)
+    asked = _change(logged_in, setting="boot_nxos", action="set", v_image="nxos.9.3.16.bin")
+    shown = text(asked.text)
+    assert asked.status_code == 200 and "Boot lines need the switch's admin login" in shown
+    assert "Switch admin password" in shown
     assert config_requests(switch) == []
+    typed = _change(
+        logged_in, setting="boot_nxos", action="set", v_image="nxos.9.3.16.bin",
+        admin_user="admin", admin_password=ADMIN_PASSWORD,
+    )  # fmt: skip
+    assert typed.status_code == 200 and "Done:" in text(typed.text), text(typed.text)
+    assert "boot nxos bootflash:nxos.9.3.16.bin" in switch.sys_lines
+    assert ADMIN_PASSWORD not in typed.text
+    switch.sys_lines.clear()
+    switch.requests.clear()
     enable(logged_in, settings, switch, "stored")
     done = _change(logged_in, setting="boot_nxos", action="set", v_image="nxos.9.3.16.bin")
     assert done.status_code == 200, text(done.text)

@@ -31,7 +31,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   suspend. The Switch admin page gains NTP `key`, `minpoll` and `maxpoll`, a syslog server's
   port, secure connection and facility, `persistent` and `threshold` of the log file, SNMP
   community ACLs and SNMP trap receivers with informs, version 3, a UDP port, a source interface
-  and a VRF filter. The sign-in settings (these need the stored admin login) gain the CHAP,
+  and a VRF filter. The sign-in settings (these are sent with the switch's admin login) gain the CHAP,
   MS-CHAP, MS-CHAPv2 and ASCII sign-in methods, an account's expiry date, shell, SSH key, SSH
   certificate name, key pair, password lifetime and forced removal, and a role rule on an SNMP
   object; RADIUS servers gain a test sign-in and a PAC. More: IGMP snooping (hold-down timer,
@@ -99,7 +99,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   MSDP VRF lines (rate limits, RP candidates, register, SPT, state limit),
   BFD echo, interval and per-link lines, HSRP `preempt delay reload|sync`, IP SLA entry lines
   and vPC domain lines. **Switch-wide settings** gains logging levels of 43 more facilities,
-  TACACS+ lines (these need the stored admin login, as the broad role refuses `tacacs-server`),
+  TACACS+ lines (these are sent with the switch's admin login, as the broad role refuses `tacacs-server`),
   scheduler mail and AAA lines, PTP, DHCP and UDP, private VLAN, UDLD reset, VTP, HSRP, static
   route BFD, event history of EIGRP, MFWD, MSDP, PIM, NVE, ORIB and fabric multicast, VXLAN UDP
   port, fabric forwarding and fabric database lines, PIM isolate and extranet, and the Kubernetes
@@ -372,8 +372,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   (`time-period`, `write-memory`, `archive config`), each VRF (permitted VRFs, VPN ID and the
   whole-switch lines of IP auto-discard, domain list, SSM translation, multicast RPF and service
   reflection typed inside the VRF) with its IPv4 and IPv6 `maximum routes`, port profiles
-  (`max-ports`, `state enabled`) and the packet-drop profile. The `event manager` line goes only
-  with the stored admin login; the page says so before sending. **Call Home** gains an alert
+  (`max-ports`, `state enabled`) and the packet-drop profile. The `event manager` line is sent
+  with the switch's admin login, asked for on the confirm page. **Call Home** gains an alert
   group's own show commands (up to five a group), the SMTP server form, the web and email
   addresses of the switch's own profiles without a number, and the `email` mail server.
   **EEM** applets gain the tag, period and priority of a syslog event, a tag for a counter event
@@ -424,7 +424,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   domains, routing templates, switch and module behaviour, and the event-history sizes. A
   family of on/off lines (the packet checks, the hardware profile switches) is one setting
   with a list to pick from. Settings that need a restart or can cut traffic say so on the
-  confirm page; boot lines need the stored admin login. A new **Set on the switch** table
+  confirm page; boot lines ask for the switch's admin login. A new **Set on the switch** table
   lists every line of the page the switch has, several host names or list entries included.
   The Priority flow control page gets the watchdog's interval, shutdown and restore
   multipliers and its forced mode. None of these lines was tried on a switch.
@@ -438,9 +438,11 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   figures** shows the mode the switch is set to next to the mode it runs in. The Switch-wide
   settings page has a new **Power and fans** section to set the power redundancy mode (with what
   each choice means), add extra fan speed, and set the fan SPROM and module power-off lines. The switch refuses
-  these four lines to NXray's own account ("Permission denied for the role"), so they go
-  only with the stored admin login and the page says so before sending, not after a refusal
-  (#181).
+  these four lines to NXray's own account ("Permission denied for the role"), so the confirm
+  page asks for the switch's admin login for that one change (never stored), as the restart
+  form does, and sends it with that login; with the stored admin login nothing is asked (#181).
+  The same goes for the other Switch-wide lines the broad role refuses: boot lines, `aaa`,
+  `radius-server`, `tacacs-server` and `role` lines, and `event manager` lines.
 
 ### Changed
 
