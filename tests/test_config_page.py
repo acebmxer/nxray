@@ -235,7 +235,8 @@ def test_rollback_asks_for_the_admin_login_and_keeps_a_backup_first(
     notes = [r[0] for r in _db(settings, "SELECT note FROM config_backups ORDER BY id")]
     assert notes[0] == "" and notes[-1] == "before rolling back to backup 1"
     assert "hostname core-9" in logged_in.get(f"/config/backup/{len(notes)}.txt").text
-    assert _db(settings, "SELECT unsaved_changes FROM switch_connection") == [(1,)]
+    # The backup it rolled back to is what the switch has saved, so nothing is unsaved (#183).
+    assert _db(settings, "SELECT unsaved_changes FROM switch_connection") == [(0,)]
     # Sent once: the wrong password was refused at sign-in, before any command.
     sent = [r for r in enabled.requests if any(c.startswith("rollback") for c in r)]
     assert sent == [["rollback running-config checkpoint nxray-1"]]
@@ -264,6 +265,23 @@ def test_rollback_needs_the_checkpoint_on_the_switch(
     text = _text(_post(logged_in, "/config/rollback", id="1").text)
     assert "the switch has no checkpoint for backup 1" in text
     assert "gone from the switch" in _text(logged_in.get("/config").text)
+
+
+def test_the_unsaved_label_goes_when_the_switch_says_everything_is_saved(
+    logged_in: TestClient, enabled: FakeSwitch, settings: Settings
+) -> None:
+    """The label is a flag NXray keeps; a save made on the switch's own CLI leaves it on,
+    so the Config page, which reads both configurations, clears it (#183)."""
+    flag = "SELECT unsaved_changes FROM switch_connection"
+    _db(settings, "UPDATE switch_connection SET unsaved_changes = 1")
+    enabled.hostname = "core-9"
+    assert "Unsaved changes" in logged_in.get("/config").text
+    assert _db(settings, flag) == [(1,)]  # something does differ: the label stays
+    enabled.hostname = "nexus-lab"  # undone: running and saved are the same again
+    page = logged_in.get("/config")
+    assert "The running configuration is saved" in _text(page.text)
+    assert "Unsaved changes" not in page.text
+    assert _db(settings, flag) == [(0,)]
 
 
 def test_save_config_from_the_config_page(logged_in: TestClient, enabled: FakeSwitch) -> None:

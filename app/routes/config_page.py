@@ -108,6 +108,15 @@ def _text(name: str, configs: SwitchConfigs | None, request: Request) -> str | N
     return found[1] if found else None
 
 
+def _clear_flag_if_saved(request: Request, connection: SwitchConnection | None, same: bool) -> None:
+    """Drop the "Unsaved changes" label when the switch itself says the running and saved
+    configurations are the same. The label is a flag NXray keeps; a save made on the
+    switch's own CLI, or a change that was undone, would otherwise leave it on."""
+    if same and connection is not None and connection.unsaved_changes:
+        with open_db(request.app.state.settings.db_path) as conn:
+            set_unsaved_changes(conn, connection.id, False)
+
+
 def render_config_page(
     request: Request,
     username: str,
@@ -131,6 +140,7 @@ def render_config_page(
     unsaved = None
     if configs is not None and configs.startup is not None:
         unsaved = config_diff(configs.startup, configs.running)
+        _clear_flag_if_saved(request, connection, not unsaved)
     compare = None
     if a and b:
         first, second = _label(a, by_id), _label(b, by_id)
@@ -540,6 +550,7 @@ def config_reload(
     unsaved = None
     if configs is not None and configs.startup is not None:
         unsaved = sum(diff_counts(config_diff(configs.startup, configs.running)))
+        _clear_flag_if_saved(request, connection, unsaved == 0)
     # A stored switch admin login restarts the switch with no login typed.
     stored = _stored_login(request, connection.id)
     # with_login=yes: the switch refused NXray's own account, so use the admin login.

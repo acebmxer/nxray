@@ -459,6 +459,11 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **"Unsaved changes" stayed in the top bar after the configuration was saved (#183).** The label
+  is a note NXray keeps when it changes the switch, and only its own Save config cleared it, so a
+  save made on the switch itself, or a change that was undone, left it on while the Config page
+  said everything was saved. Opening the Config page (or the restart page) now clears the label
+  when the switch says the running and saved configurations are the same.
 - **NXray on the switch: the page refused connections after a reload (#178).** The start rule
   fired before the interface had its address, so nginx could not listen and stayed down while the
   program kept running. NXray now waits (up to three minutes, then starts anyway and logs what is
