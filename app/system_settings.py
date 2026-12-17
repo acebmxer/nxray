@@ -679,7 +679,12 @@ _LINES = (
     ("forward_nonecn", r"congestion-control random-detect forward-nonecn", ()),
     ("llfc_watchdog", r"link-level-flow-control watch-dog-interval (on|off)", ("state",)),
     ("fips", r"fips mode enable", ()),
-    ("power_mode", r"power redundancy-mode (ps-redundant|combined|insrc-redundant)", ("mode",)),
+    # The switch prints a mode set to combined as "combined force" in the configuration.
+    (
+        "power_mode",
+        r"power redundancy-mode (ps-redundant|combined|insrc-redundant)(?: force)?",
+        ("mode",),
+    ),
     ("fan_raise", r"hardware fan-zone (\d+) raise-speed (\d+)", ("zone", "speed")),
     ("fan_sprom", r"hardware fan-sprom", ()),
     ("poweroff_module", r"poweroff module (\d+)", ("module",)),

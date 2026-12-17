@@ -443,6 +443,9 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   form does, and sends it with that login; with the stored admin login nothing is asked (#181).
   The same goes for the other Switch-wide lines the broad role refuses: boot lines, `aaa`,
   `radius-server`, `tacacs-server` and `role` lines, and `event manager` lines.
+  The combined mode is read the way the switch prints it ("Non-Redundant(combined)" in the
+  power report, `power redundancy-mode combined force` in the configuration), so the Power draw
+  tile turns green and the Switch-wide settings page shows combined after the change (#181).
 
 ### Changed
 

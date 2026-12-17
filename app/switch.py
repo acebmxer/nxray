@@ -196,13 +196,14 @@ class Environment:
     # count on in its power mode (one supply's worth when redundant).
     total_output_w: int | None = None
     total_capacity_w: int | None = None
-    # The mode set with ``power redundancy-mode`` ("PS-Redundant", "Combined"...).
+    # The mode set with ``power redundancy-mode``, as ``show environment power`` words it:
+    # "PS-Redundant", "Non-Redundant(combined)", "InSrc-Redundant"...
     configured_mode: str = ""
 
     @property
     def combined(self) -> bool:
         """Whether the switch is set to use its supplies together, with no backup expected."""
-        return self.configured_mode.strip().lower().startswith("combined")
+        return "combined" in self.configured_mode.lower()
 
     def unplugged_by_choice(self, supply: PowerSupply) -> bool:
         """Whether a supply that is not OK is one left without power on purpose: the

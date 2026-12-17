@@ -192,12 +192,14 @@ def _one_supply_unplugged(mode: str, output: str = "  97.00 W") -> Dashboard:
 
 
 def test_an_unplugged_supply_is_no_fault_in_combined_mode(db: sqlite3.Connection) -> None:
-    data = _one_supply_unplugged("Combined")
-    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
-    assert (found["power"].level, found["power"].detail) == (
-        "ok",
-        "1 of 2 supplies in use, combined mode",
-    )
+    # The second spelling is how cisco-25gb words the mode (read live, 2026-12-17).
+    for mode in ("Combined", "Non-Redundant(combined)"):
+        data = _one_supply_unplugged(mode)
+        found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+        assert (found["power"].level, found["power"].detail) == (
+            "ok",
+            "1 of 2 supplies in use, combined mode",
+        )
 
 
 def test_an_unplugged_supply_is_red_when_a_backup_is_expected(db: sqlite3.Connection) -> None:

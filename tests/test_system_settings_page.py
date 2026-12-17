@@ -310,6 +310,9 @@ def test_the_power_and_fan_lines() -> None:
     )
     assert values["power_mode"] == {"mode": "combined"}
     assert values["fan_raise"] == {"zone": "1", "speed": "40"}
+    # The switch prints a mode set to combined as "combined force" (read live, 2026-12-17).
+    forced = parse_system_config("power redundancy-mode combined force\n")
+    assert forced["power_mode"] == {"mode": "combined"}
 
 
 POWER_FORMS = (

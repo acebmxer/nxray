@@ -156,8 +156,10 @@ def test_a_supply_unplugged_on_purpose_in_combined_mode_is_no_problem() -> None:
     fans = [Fan("Fan_in_PS1", "m", "back-to-front", "Ok")]
     fans.append(Fan("Fan_in_PS2", "m", "back-to-front", "Shutdown"))
     environment = replace(environment, power_supplies=supplies, fans=fans, total_output_w=97)
-    combined = replace(environment, configured_mode="Combined")
-    assert _find(AlertRules(), (combined, resources, ports)) == {}
+    # "Non-Redundant(combined)" is how cisco-25gb words the mode (read live, 2026-12-17).
+    for mode in ("Combined", "Non-Redundant(combined)"):
+        combined = replace(environment, configured_mode=mode)
+        assert _find(AlertRules(), (combined, resources, ports)) == {}
     # With a backup expected both are still problems.
     redundant = replace(environment, configured_mode="PS-Redundant")
     assert set(_find(AlertRules(), (redundant, resources, ports))) == {"fan:Fan_in_PS2", "power:2"}
