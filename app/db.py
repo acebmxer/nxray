@@ -542,6 +542,19 @@ _MIGRATIONS: list[str] = [
     );
     CREATE INDEX switch_messages_by_switch ON switch_messages (switch_id, id);
     """,
+    # 24 -> 25: the totals of the latest Health check run per switch (app/switch_health.py,
+    # issue #190), for the Dashboard's Needs attention line. failed_titles holds the title of
+    # each failing check, one per line.
+    """
+    CREATE TABLE health_summary (
+        switch_id     INTEGER PRIMARY KEY,
+        checked_at    REAL NOT NULL,
+        failing       INTEGER NOT NULL,
+        warning       INTEGER NOT NULL,
+        unknown       INTEGER NOT NULL,
+        failed_titles TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

@@ -1222,6 +1222,30 @@ list shown in the top bar. Held in `app.state.live_cache`.
 
 `PageReads` keeps the answers per switch, account and command; `reader(seconds)` is the function `nxapi.page_reads` holds for one page being opened, asking the switch only for the commands it has no recent answer to and handing each page its own copy. `clear()` forgets everything (a form sent, a browser reload). Held in `app.state.page_reads`; the lifetime is `NXRAY_PAGE_READ_SECONDS`.
 
+## `app/switch_health.py` — the Health check
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `check_ntp` | `(reading, config) -> Check` | NTP is set and the clock follows it: fail with no server, warning with a server the clock does not follow yet | `run_checks` | v0.4.4 |
+| `check_logging` | `(reading, config) -> Check` | A logging server is set (warning when none) | `run_checks` | v0.4.4 |
+| `check_telnet` | `(reading, config) -> Check` | Telnet is off, from `show feature` or the `feature telnet` line (fail when on) | `run_checks` | v0.4.4 |
+| `check_snmp` | `(reading, config) -> Check` | No SNMP v1/v2c community is a default name (`DEFAULT_COMMUNITIES`, fail) or can change the switch (warning) | `run_checks` | v0.4.4 |
+| `check_saved` | `(reading, config) -> Check` | The running and saved configurations are the same (`config_tools.config_diff`; warning when not) | `run_checks` | v0.4.4 |
+| `check_banner` | `(reading, config) -> Check` | A login banner is set (warning when none) | `run_checks` | v0.4.4 |
+| `check_password_rules` | `(reading, config) -> Check` | The password strength check is on (fail on `no password strength-check`) | `run_checks` | v0.4.4 |
+| `check_unused_ports` | `(reading, config) -> Check` | Ports with no link are shut down and not left in VLAN 1 (warning otherwise) | `run_checks` | v0.4.4 |
+| `check_spanning_tree` | `(reading, config) -> Check` | A bridge priority is set (`spanning_tree.parse_stp_config`; warning when none) | `run_checks` | v0.4.4 |
+| `check_two_factor` | `(reading, config) -> Check` | Every NXray admin has two-factor sign-in on (warning naming those without) | `run_checks` | v0.4.4 |
+| `run_checks` | `(reading) -> list[Check]` | Every check, in the order the page lists them | `routes/switch_health.health_check_page`, `history.Sampler._watch_health` | v0.4.4 |
+| `summarize` | `(checks, checked_at) -> Summary` | The totals of one run and the titles of the failing checks | the same two | v0.4.4 |
+| `admin_accounts` | `(users) -> list[tuple[str, bool]]` | The admins that can sign in, each with whether two-factor is on | the same two | v0.4.4 |
+| `load_reading` | `(client, admins, running=None, ports=None) -> Reading` | Read what the checks need (NTP, features, saved configuration, and the configuration and ports when the caller has none); what the switch refuses stays `None` | the same two | v0.4.4 |
+| `store_summary` | `(conn, switch_id, summary) -> None` | Keep the totals of the latest run for a switch | the same two | v0.4.4 |
+| `load_summary` | `(conn, switch_id) -> Summary \| None` | The totals of the latest run; `None` before the first | `dashboard_attention.health_attention`, `refresh_due` | v0.4.4 |
+| `refresh_due` | `(conn, switch_id, now) -> bool` | Whether the sampler's background run is due (`REFRESH_SECONDS`) | `history.Sampler._watch_health` | v0.4.4 |
+| `health_check_page` | `(request, username) -> Response` | `GET /health-check`: reads the switch, runs the checks, stores the totals and lists each with where to fix it | the router | v0.4.4 |
+| `health_attention` | `(conn, switch_id) -> Attention \| None` | The Needs attention line for failing Health checks, kept under their titles | `dashboard_attention.needs_attention` | v0.4.4 |
+
 ## `app/history.py` — history
 
 | Function | Signature | Does | Used by | Since |

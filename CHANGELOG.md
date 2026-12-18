@@ -11,6 +11,16 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **A Health check page (#190).** The new **Health check** page (Monitor menu, every role) reads
+  the switch and gives each of ten common weak settings a pass, warning or fail, with one line on
+  why it matters and a link to the page that changes it: NTP set and followed by the clock, a
+  logging server, Telnet off, no SNMP v1/v2c community that is a default name or can change the
+  switch, configuration saved, a login banner, the password strength check on, unused ports shut
+  down and out of VLAN 1, a spanning-tree bridge priority set, and two-factor sign-in on for every
+  NXray admin. A check the switch's answers cannot settle (the account may not read the
+  configuration) says "Could not check". Nothing is changed on the switch. About every 15
+  minutes NXray runs the checks in the background, and while any fails the Dashboard's Needs
+  attention box says how many and links to the page.
 - **NXray receives the switch's syslog messages and SNMP traps (#189).** NXray can now be the
   switch's syslog server and SNMP trap receiver, so a link that flaps between two reads or a
   failing power supply is known the moment the switch says so. **Settings, Messages from the

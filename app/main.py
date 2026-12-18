@@ -91,6 +91,7 @@ from app.routes import (
     switch_accounts,
     switch_admin,
     switch_files,
+    switch_health,
     switch_page,
     system_settings,
     telemetry,
@@ -355,6 +356,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api.router)
     app.include_router(changes.router)
     app.include_router(messages.router)
+    app.include_router(switch_health.router)
     app.include_router(alerts.router)
     app.include_router(features.router)
     app.include_router(users.router)

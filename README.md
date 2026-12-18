@@ -64,7 +64,7 @@ configuration) and act on events with EEM applets, send its messages with Smart 
 and VLAN access maps, size the TCAM regions, set port security, DHCP snooping,
 the DHCP relay, dynamic ARP inspection and IP Source Guard, keep backups of the
 switch's configuration (taken by hand or by a schedule), compare them and roll back to one, be warned when the configuration changes outside NXray, restart the switch,
-see who changed what in an activity log, see on a Changes page what changed on the switch while nobody was watching (a link that went down or came up, a new or moved device, a neighbor that appeared or went, a port-channel's members, a feature turned on or off, a restart), receive the switch's own syslog lines and SNMP traps the moment they are sent (kept on a Messages page, with an alert and an immediate read of the switch for the kinds you choose), be told by e-mail, webhook
+see who changed what in an activity log, see on a Health check page which common weak settings the switch has (no NTP, Telnet on, a default SNMP community, unsaved configuration and more) with a link to the page that fixes each, see on a Changes page what changed on the switch while nobody was watching (a link that went down or came up, a new or moved device, a neighbor that appeared or went, a port-channel's members, a feature turned on or off, a restart), receive the switch's own syslog lines and SNMP traps the moment they are sent (kept on a Messages page, with an alert and an immediate read of the switch for the kinds you choose), be told by e-mail, webhook
 (JSON, Slack or Discord) or a push to your phone (ntfy, Telegram or Pushover) when the switch cannot be reached, runs hot, loses a
 fan or power supply, runs out of CPU or memory, or a port goes down or
 collects errors, turn switch features
@@ -96,6 +96,7 @@ Taken against the test suite's pretend switch, with made-up devices.
 | [Switch setup](docs/switch-setup.md) | What setup does on the switch, and how to undo it |
 | [Live figures](docs/live.md) | Pages that refresh themselves: the intervals, what it costs the switch, what Live measures |
 | [Traffic per VLAN and per device](docs/traffic.md) | What the estimates mean and what they leave out, and measuring them with sFlow on the Traffic page |
+| [Health check](docs/health-check.md) | The ten checks, what pass, warning and fail mean, and the Dashboard line |
 | [Messages from the switch](docs/messages.md) | Receiving the switch's syslog lines and SNMP traps: turning it on, pointing the switch at NXray, what is believed and what raises an alert |
 | [Metrics and the API](docs/metrics-and-api.md) | API tokens, `/metrics` for Prometheus, the JSON API, and the CSV downloads |
 | [Function index](docs/functions.md) | Every function in the codebase, in one place |

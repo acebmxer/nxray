@@ -50,8 +50,17 @@ from app.switch_connection import (
 )
 from app.switch_events import purge as purge_events
 from app.switch_events import read_events, watch
+from app.switch_health import (
+    admin_accounts,
+    load_reading,
+    refresh_due,
+    run_checks,
+    store_summary,
+    summarize,
+)
 from app.switch_setup import KEY_CHANGED_MESSAGE, read_switch
 from app.traffic import vlan_traffic
+from app.users import list_users
 
 log = logging.getLogger("nxray.history")
 
@@ -350,7 +359,7 @@ class Sampler:
             )
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
-        change, known = self._watch_config(connection, target, moment)
+        change, known = self._watch_config(connection, target, moment, ports)
         self._watch_events(connection, target, data[2], moment)
         self._alert(
             connection,
@@ -364,7 +373,11 @@ class Sampler:
         return None
 
     def _watch_config(
-        self, connection: SwitchConnection, target: SwitchTarget, moment: float
+        self,
+        connection: SwitchConnection,
+        target: SwitchTarget,
+        moment: float,
+        ports: list[Port] | None = None,
     ) -> tuple[str | None, bool]:
         """Read the running configuration: compare it with the one NXray knew and take
         the scheduled backup when one is due (``app/config_auto.py``). (the change made
@@ -395,10 +408,42 @@ class Sampler:
             )
             if number is not None:
                 log.info("took scheduled backup %d of %s", number, connection.host)
+            self._watch_health(connection, target, running, ports, moment)
             return (change.words if change else None), True
         except Exception:
             log.exception("watching the configuration failed")
             return None, False
+
+    def _watch_health(
+        self,
+        connection: SwitchConnection,
+        target: SwitchTarget,
+        running: str,
+        ports: list[Port] | None,
+        moment: float,
+    ) -> None:
+        """Run the Health check (``app/switch_health.py``) when it is due and store its totals
+        for the Dashboard. It reuses the configuration and ports this sample read and makes
+        one more read of the switch at most every ``REFRESH_SECONDS``. A failure is logged;
+        it never costs the sample."""
+        try:
+            with open_db(self._settings.db_path) as conn:
+                if not refresh_due(conn, connection.id, moment):
+                    return
+                admins = admin_accounts(list_users(conn))
+            status, reading = read_switch(
+                target,
+                lambda client: load_reading(client, admins, running, ports),
+                self._transport(),
+            )
+            if reading is None:
+                log.warning("cannot run the health check: %s", status.message)
+                return
+            summary = summarize(run_checks(reading), moment)
+            with open_db(self._settings.db_path) as conn:
+                store_summary(conn, connection.id, summary)
+        except Exception:
+            log.exception("running the health check failed")
 
     def _watch_events(
         self, connection: SwitchConnection, target: SwitchTarget, ports: list[Port], moment: float
