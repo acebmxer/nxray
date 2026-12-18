@@ -11,6 +11,23 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Getting data out of NXray: CSV downloads, API tokens and Prometheus metrics (#188).** The
+  Ports page, and the MAC address table, ARP table and announced devices (CDP and LLDP) on the
+  Neighbors page, have a **Download CSV** button, like the Activity page: what the page shows
+  (the Ports download follows its filter, the MAC one its search), as plain values a
+  spreadsheet can add up, with the transceiver's type, vendor, part number and serial on each
+  port. Each account can make **API tokens** on its Account page (name, current password;
+  shown once, only a SHA-256 kept, up to ten, revocable, with when each was last used). A
+  token only reads, whatever the account's role, and opens only the new `/api/v1/switches`,
+  `/api/v1/switches/<id>/ports` and `/api/v1/alerts` routes (JSON) and `/metrics`, never a page
+  or a form; it stops with a disabled or deleted account. `/metrics`, the Prometheus text
+  format (CPU, memory, temperatures, fan speed, power, each port's state, bytes, errors and
+  link resets, and open alerts), is off until `NXRAY_ENABLE_METRICS=true` and then still needs a
+  token. All of it is answered from the latest history sample, so a scrape costs the switch
+  nothing and there are no figures with `NXRAY_HISTORY_INTERVAL=0`. See
+  [Metrics, the API and CSV downloads](docs/metrics-and-api.md). Tried against the pretend
+  switch only, not against Prometheus or Grafana.
+
 - **More alert channels: ntfy, Telegram and Pushover (#187).** The Alerts page has a new **Phone
   push** section, next to e-mail and webhooks, for up to ten channels: an ntfy topic (on the public
   ntfy.sh or your own server, with an optional access token, which is refused over plain http), a

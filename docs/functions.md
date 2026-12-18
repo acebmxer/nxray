@@ -203,6 +203,7 @@ really invalidates rather than merely asking the browser to forget.
 | `reuse_page_reads` | `(request, call_next) -> Response` | HTTP middleware: a page a person opens reads the switch through the recent answers (`page_reads.PageReads`), so moving between pages does not ask for the same things again; a request that is not a GET, and a browser reload, forget them all; pages refreshing themselves are left alone | `main.create_app` | v0.3.0 |
 | `reload_asked` | `(request) -> bool` | True when the browser reloaded the page (`Cache-Control: max-age=0` or `no-cache`) | `dependencies.reuse_page_reads` | v0.3.0 |
 | `live_login_required` | `(request) -> str` | Like `login_required` for self-refreshing figures: does not slide the session | `routes/live` | v0.2.0 |
+| `token_account` | `(request) -> User` | FastAPI dependency for the read-only API routes: the account whose API token (`Authorization: Bearer`) the request carries; 401 for none, an unknown one or a disabled account | `routes/api` | v0.4.4 |
 | `note_activity` | `(request, username, area, what, switch="") -> None` | Records one change in the activity log after it worked (`activity.record_activity`), and sends it as an alert when the Alerts page asks for changes (`alerts.notify_change`) | every route that changes something | v0.1.0 |
 | `operator_required` | `(request) -> str` | FastAPI dependency for forms that change the switch (port, VLAN, Save config); operator or admin | `routes/ports`, `routes/vlans`, `switch_save` | v0.1.0 |
 | `paused_message` | `(seconds: int) -> str` | What the pages say while NXray leaves the switch alone after a role change | `stored_switch`, Switch page | v0.1.0 |
@@ -660,6 +661,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `account_2fa_off` | `(request, username, csrf, current_password) -> Response` | `POST /account/2fa/off`: turns your own two-factor off, needs your password | router | v0.1.0 |
 | `account_2fa_setup` | `(request, username, csrf) -> Response` | `POST /account/2fa/setup`: a new key and its QR code; nothing changes until confirmed | router | v0.1.0 |
 | `account_password` | `(request, username, csrf, current_password, new_password, confirm_password) -> Response` | `POST /account/password`: needs the current password (throttled like sign-in), signs out your other sessions | router | v0.1.0 |
+| `account_token_create` | `(request, username, csrf, name, current_password) -> Response` | `POST /account/tokens/create`: needs the current password; makes an API token and shows it once | router | v0.4.4 |
+| `account_token_revoke` | `(request, username, csrf, token_id) -> Response` | `POST /account/tokens/revoke`: deletes one of your own API tokens | router | v0.4.4 |
 | `dashboard` | `(request, username, color="state") -> Response` | `GET /?color=state\|traffic`, the switch's health read live, with the strip of ports coloured by `color` | router | v0.1.0 |
 | `dashboard_attention` | `(request, username, csrf, action, problem, back) -> Response` | `POST /dashboard/attention`: dismisses Needs attention lines (`action=dismiss`, one `problem` per line) or shows every dismissed one again (`action=show`) for the signed-in account and switch, then goes back to the Dashboard; any role | router | v0.4.3 |
 | `change_refused` | `(exc, target) -> str` | The message for a port, VLAN or settings change the switch did not make; a port the role does not name points to Update the port list | `port_change`, `ports_bulk_change`, `port_vlans_change`, `port_settings_change`, `port_breakout`, `port_discovery_change`, `routes/vlans`, `routes/features`, `routes/neighbors` | v0.1.0 |
@@ -686,6 +689,9 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `learned_macs_clear` | `(request, username, csrf, scope, port, vlan, mac, back, show, color, confirm) -> Response` | `POST /neighbors/clear`: asks to confirm, then clears learned addresses (all, one port, one VLAN or one address); `back=port` answers on that port's page, `back=ports` on the Ports page with its side panel open | router | v0.1.0 |
 | `mac_aging_change` | `(request, username, csrf, aging, confirm) -> Response` | `POST /neighbors/aging`: asks to confirm, then sets how long learned addresses are kept | router | v0.1.0 |
 | `neighbors_page` | `(request, username, q) -> Response` | `GET /neighbors?q=`: CDP and LLDP neighbors, the MAC address table (narrowed by the search), static addresses and ARP, read live; every role; operators and admins also get the MAC table's change forms | router | v0.1.0 |
+| `macs_download` | `(request, username, q) -> Response` | `GET /neighbors/macs.csv?q=`: the MAC address table, narrowed by the same search as the page, as a CSV file | router | v0.4.4 |
+| `arp_download` | `(request, username) -> Response` | `GET /neighbors/arp.csv`: the ARP table as a CSV file | router | v0.4.4 |
+| `neighbors_download` | `(request, username) -> Response` | `GET /neighbors/devices.csv`: the CDP and LLDP neighbors as a CSV file | router | v0.4.4 |
 | `channel_add` | `(request, username, csrf, number, port, mode, fast_rate, confirm) -> Response` | `POST /port-channels/add`: asks to confirm, then puts a free port into a port-channel, joining the way its ports did | router | v0.1.0 |
 | `channel_create` | `(request, username, csrf, number, ports, mode, fast_rate, description, confirm) -> Response` | `POST /port-channels/create`: asks to confirm, then makes a port-channel from free ports | router | v0.1.0 |
 | `channel_delete` | `(request, username, csrf, number, confirm) -> Response` | `POST /port-channels/delete`: refuses a port-channel that still has ports (naming them), else asks to confirm and deletes it | router | v0.1.0 |
@@ -714,6 +720,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `ports_summary` | `(ports, neighbors, show) -> (channels, shown, counts)` | Each port's port-channel, the ports a filter keeps and how many each filter keeps | `render_ports_page`, `routes/live.live_ports` | v0.2.0 |
 | `ports_link` | `(show, color, port="") -> str` | The Ports page's address with a filter, a colour mode and the port whose side panel is open | `render_ports_page`, `ports.html` | v0.1.0 |
 | `ports_page` | `(request, username, show, color, select, port, tick) -> Response` | `GET /ports?show=<filter>&color=state\|speed\|vlan\|channel\|traffic\|errors&select=all&tick=<name>&port=<name>`: the front panel and the table (`select=all` ticks every port shown; each `tick` keeps that port ticked, as `static/keep-ticks.js` asks when a colour tab, filter or Read again is followed; `port` opens that port's side panel); only `vlan` and an open side panel also read the VLANs (the panel also its port's settings and CDP/LLDP); every mode reads the neighbors and MAC address table | router | v0.1.0 |
+| `ports_download` | `(request, username, show) -> Response` | `GET /ports.csv?show=`: the ports the page shows for that filter, as a CSV file | router | v0.4.4 |
 | `preferences` | `(request, username, csrf, theme, menu, live, next) -> Response` | `POST /preferences`, the theme, menu-width and refresh buttons (any role): sets the cookie and goes back to `next` | router | v0.1.0 |
 | `ports_bulk_change` | `(request, username, csrf, names, power, set_description, description, mode, access_vlan, native_vlan, allowed, layer, speed, mtu, fec, flow_receive, flow_send, storm_broadcast, storm_multicast, storm_unicast, storm_action, cdp, lldp_transmit, lldp_receive, clear_macs, start, fill, show, color, confirm) -> Response` | `POST /ports/bulk`: applies one shared configuration (see `app/port_bulk.py`) to every ticked port; each kind of change needs its own switch on the Switch page; asks to confirm, listing every port with old → new, then sends each port's changes one request per kind, through the same `NxapiClient` methods as a single port; the first refusal stops the rest and the page names what changed (in part, too), what was refused and what was not tried. With `fill=yes`, fills the form from the port named in `start` and changes nothing | router | v0.2.0 |
 | `render_ports_page` | `(request, username, *, show="all", color="state", error=None, notice=None, tick_all=False, ticked=None, bulk=None, selected="", form_values=None, found=None, status_code=200) -> Response` | Reads the switch and shows the Ports page with a message, keeping ticked ports and what the shared form holds after a refusal or a fill from one port; with `selected`, that port's side panel is open with every change form, `form_values` keeping what was typed in one after a refusal | `ports_page`, `ports_bulk_change`, `answer_port_change`, `switch_save` | v0.1.0 |
@@ -2318,6 +2325,50 @@ and deleted from the page).
 | `list_activity` | `(conn, *, username="", area="", search="", limit=500) -> list[Activity]` | The changes newest first, filtered by account, area and text (taken literally) | `routes/activity` | v0.1.0 |
 | `activity_choices` | `(conn) -> tuple[list[str], list[str]]` | The accounts and areas in the log, for the filters | `routes/activity` | v0.1.0 |
 | `activity_csv` | `(entries) -> str` | The entries as CSV, with cells that start like a formula made inert | `routes/activity` | v0.1.0 |
+
+## `app/exports.py` — CSV downloads
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `csv_text` | `(header, rows) -> str` | A header line and rows as CSV, a cell that starts like a formula (`=`, `+`, `-`, `@`) made inert | `activity.activity_csv`, the CSV builders below | v0.4.4 |
+| `csv_response` | `(text, filename) -> Response` | The CSV as a file for the browser to save | `routes/ports.ports_download`, `routes/neighbors` downloads | v0.4.4 |
+| `ports_csv` | `(ports, channels) -> str` | The ports as CSV: state, speed, VLAN, port-channel, rates, errors and the transceiver's type, vendor, part number and serial | `routes/ports.ports_download` | v0.4.4 |
+| `macs_csv` | `(macs) -> str` | The MAC address table as CSV | `routes/neighbors.macs_download` | v0.4.4 |
+| `arp_csv` | `(arps) -> str` | The ARP table as CSV | `routes/neighbors.arp_download` | v0.4.4 |
+| `neighbors_csv` | `(neighbors) -> str` | The CDP and LLDP neighbors as CSV | `routes/neighbors.neighbors_download` | v0.4.4 |
+
+## `app/api_tokens.py` — API tokens
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `check_token_name` | `(name) -> str` | The token's name with its spaces tidied; raises `TokenError` for an empty, too long or unprintable one | `create_token` | v0.4.4 |
+| `create_token` | `(conn, user_id, name, now=None) -> tuple[str, ApiToken]` | Makes a token for an account (at most `MAX_TOKENS`): the token, never available again, and its record; only its SHA-256 is stored | `routes/users.account_token_create` | v0.4.4 |
+| `list_tokens` | `(conn, user_id) -> list[ApiToken]` | An account's tokens, oldest first, without the tokens | `routes/users` | v0.4.4 |
+| `revoke_token` | `(conn, user_id, token_id) -> ApiToken \| None` | Deletes one of the account's own tokens; None when it has no such token | `routes/users.account_token_revoke` | v0.4.4 |
+| `bearer_token` | `(header) -> str \| None` | The token in an `Authorization: Bearer` header; None for anything else | `dependencies.token_account` | v0.4.4 |
+| `account_for_token` | `(conn, token, now=None) -> User \| None` | The account a token belongs to (None for an unknown token or a disabled account), noting the use at most once a minute | `dependencies.token_account` | v0.4.4 |
+
+## `app/metrics.py` — the figures for other programs
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `snapshot_max_age` | `(settings) -> float` | How old a switch's newest sample may be before its figures are no longer offered: three sample intervals, at least three minutes | `collect` | v0.4.4 |
+| `collect` | `(conn, store, settings, now) -> list[SwitchFigures]` | Each switch's newest sample (from the `SnapshotStore` the sampler fills, nothing read from the switch) and its open alerts | `routes/api` | v0.4.4 |
+| `render_prometheus` | `(version, figures) -> str` | The figures in the Prometheus text format | `routes/api.metrics` | v0.4.4 |
+| `switches_json` | `(figures) -> list[dict]` | Each switch's system figures as plain values, null without a recent sample | `routes/api.api_switches` | v0.4.4 |
+| `ports_json` | `(snapshot) -> dict` | A switch's ports as plain values, with when they were read | `routes/api.api_ports` | v0.4.4 |
+| `alerts_json` | `(conn) -> list[dict]` | The problems open now, on every switch | `routes/api.api_alerts` | v0.4.4 |
+
+## `app/routes/api.py` — `/metrics` and the JSON API
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `metrics_enabled` | `(request) -> None` | Makes `/metrics` a 404, for every caller, unless `NXRAY_ENABLE_METRICS` is set | `metrics` | v0.4.4 |
+| `metrics` | `(request) -> Response` | `GET /metrics`: the figures as Prometheus text; needs an API token | router | v0.4.4 |
+| `api_switches` | `(request) -> Response` | `GET /api/v1/switches`: each switch with its system figures and open alerts; needs an API token | router | v0.4.4 |
+| `api_ports` | `(request, switch_id) -> Response` | `GET /api/v1/switches/<id>/ports`: a switch's ports from its latest sample; needs an API token | router | v0.4.4 |
+| `api_alerts` | `(request) -> Response` | `GET /api/v1/alerts`: the problems open now; needs an API token | router | v0.4.4 |
+
 
 ## `app/alerts.py` — alerts by e-mail, webhook and push
 

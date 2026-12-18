@@ -16,6 +16,11 @@ PUBLIC_PATHS = {
     "/healthz",  # container healthcheck, which has no session
     "/login",  # the way in
     "/logout",  # clearing a session must work even once it has expired
+    # Opened by an API token, not a session: they answer 401 (or 404 for /metrics while it is
+    # off) and tests/test_api_tokens.py checks that.
+    "/metrics",
+    "/api/v1/switches",
+    "/api/v1/alerts",
 }
 
 

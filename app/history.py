@@ -35,6 +35,7 @@ from app.config import Settings
 from app.config_auto import check_running, scheduled_backup
 from app.config_tools import load_running
 from app.db import open_db
+from app.metrics import Snapshot, SnapshotStore
 from app.nxapi import NxapiClient, NxapiError, SwitchTarget
 from app.port_labels import get_labels
 from app.ports import Port, human_rate, parse_ports
@@ -206,8 +207,11 @@ class Sampler:
         *,
         background_alerts: bool = True,
         sflow_collector: Any = None,
+        snapshots: SnapshotStore | None = None,
     ) -> None:
         self._settings = settings
+        # Where each sample's reading is kept for /metrics and the API (app/metrics.py).
+        self._snapshots = snapshots
         # The sFlow collector (app/sflow.py) to tell which VLAN each port's
         # untagged frames belong to; None leaves them out.
         self._sflow_collector = sflow_collector
@@ -310,12 +314,14 @@ class Sampler:
             self._alert(connection, moment, failure=status.message)
             return status.message
         environment, resources, ports = data
+        measured = self._measured_ports(switch_id, ports, moment)
         rows, self._errors[switch_id] = build_rows(
-            environment,
-            resources,
-            self._measured_ports(switch_id, ports, moment),
-            self._errors.get(switch_id, {}),
+            environment, resources, measured, self._errors.get(switch_id, {})
         )
+        if self._snapshots is not None:
+            self._snapshots.put(
+                switch_id, Snapshot(moment, environment, resources, tuple(measured))
+            )
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
         change, known = self._watch_config(connection, target, moment)
@@ -422,6 +428,8 @@ class Sampler:
         known = {connection.id for connection in connections}
         for gone in set(self._errors) - known:
             del self._errors[gone]
+        if self._snapshots is not None:
+            self._snapshots.forget_except(known)
         for gone in set(self._monitors) - known:
             del self._monitors[gone]
         for gone in set(self._config_problems) - known:
@@ -445,6 +453,7 @@ def start_sampler(
     transport: Callable[[], httpx.BaseTransport | None],
     alert_transport: Callable[[], httpx.BaseTransport | None] = lambda: None,
     sflow_collector: Any = None,
+    snapshots: SnapshotStore | None = None,
 ) -> threading.Event | None:
     """Sample on its own thread until the returned event is set, checking the
     alerts against each sample.
@@ -456,7 +465,13 @@ def start_sampler(
     if not interval:
         return None
     stop = threading.Event()
-    sampler = Sampler(settings, transport, alert_transport, sflow_collector=sflow_collector)
+    sampler = Sampler(
+        settings,
+        transport,
+        alert_transport,
+        sflow_collector=sflow_collector,
+        snapshots=snapshots,
+    )
 
     def _loop() -> None:
         problem: str | None = None

@@ -99,6 +99,9 @@ class Settings:
     # address of the machine (what a container wants). The on-switch install sets it to the
     # address it was installed on.
     listen_address: str = ""
+    # Whether /metrics (Prometheus text, app/metrics.py) answers; an API token is needed
+    # either way. Off: the page does not exist.
+    enable_metrics: bool = False
 
     @property
     def update_enabled(self) -> bool:
@@ -228,4 +231,5 @@ def load_settings() -> Settings:
         sflow_port=sflow_port,
         sflow_keep_days=_env_int("NXRAY_SFLOW_KEEP_DAYS", 7, 1, 90),
         listen_address=listen_address,
+        enable_metrics=env_bool("NXRAY_ENABLE_METRICS", False),
     )

@@ -15,6 +15,7 @@
   <p class="lead">Switches, routers, servers and phones next to the switch that say who they are over CDP or LLDP. CDP is {{ "on" if view.cdp_enabled else "off" }} and LLDP is {{ "on" if view.lldp_enabled else "off" }} on the switch.</p>
   {% if view.neighbors %}
   {{ neighbor_table(view.neighbors) }}
+  <p class="actions"><a class="btn btn-quiet" href="/neighbors/devices.csv">Download CSV</a></p>
   {% else %}
   <p>No device has announced itself.</p>
   {% endif %}

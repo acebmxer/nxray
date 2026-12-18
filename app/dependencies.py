@@ -10,13 +10,14 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app import __version__
 from app.activity import record_activity
 from app.alerts import notify_change, switch_label
+from app.api_tokens import account_for_token, bearer_token
 from app.config_auto import mark_nxray_change
 from app.dashboard_headroom import power_bars, temperature_bars
 from app.db import open_db
@@ -245,6 +246,24 @@ def admin_required(request: Request) -> str:
     if account is None or not account.is_admin:
         raise Forbidden("admin")
     return username
+
+
+def token_account(request: Request) -> User:
+    """The account whose API token the request carries (``Authorization: Bearer``), for the
+    read-only routes of ``app/routes/api.py``; a 401 for no token, an unknown one or a
+    disabled account. Only those routes read it: a token opens no page and no form."""
+    token = bearer_token(request.headers.get("authorization"))
+    account = None
+    if token is not None:
+        with open_db(request.app.state.settings.db_path) as conn:
+            account = account_for_token(conn, token)
+    if account is None:
+        raise HTTPException(
+            status_code=401,
+            detail="A valid API token is needed (Authorization: Bearer <token>).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return account
 
 
 def current_role(request: Request) -> str | None:

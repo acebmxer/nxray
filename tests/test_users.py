@@ -213,6 +213,9 @@ ANY_ROLE_POSTS = {
     "/account/2fa/confirm",
     "/account/2fa/codes",
     "/account/2fa/off",
+    # An account's own read-only API tokens (#188).
+    "/account/tokens/create",
+    "/account/tokens/revoke",
     "/switches/select",
     "/preferences",
     # Hides a Needs attention line for the account itself (#156).

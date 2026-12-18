@@ -9,7 +9,7 @@ from collections.abc import Callable
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from app.db import open_db
 from app.dependencies import (
@@ -21,6 +21,7 @@ from app.dependencies import (
     stored_switch,
     templates,
 )
+from app.exports import arp_csv, csv_response, macs_csv, neighbors_csv
 from app.live import CLIENTS
 from app.neighbor_changes import (
     CLEAR_SCOPES,
@@ -175,6 +176,41 @@ def neighbors_page(
 ) -> Response:
     """``GET /neighbors``: read fresh from the switch; ``?q=`` narrows the MAC address table."""
     return _render(request, username, query=q.strip()[:QUERY_MAX])
+
+
+def _download(request: Request, build: Callable[[NeighborView], str], filename: str) -> Response:
+    """Read the switch and send one of its tables as a CSV file; the reason, as plain
+    text, when the switch could not be read."""
+    _, status, view, _, _ = _read(request, False)
+    if view is None:
+        return PlainTextResponse(
+            status.message if status else "The switch could not be read.", status_code=502
+        )
+    return csv_response(build(view), filename)
+
+
+@router.get("/neighbors/macs.csv")
+def macs_download(
+    request: Request, username: str = Depends(login_required), q: str = ""
+) -> Response:
+    """``GET /neighbors/macs.csv?q=``: the MAC address table (narrowed by the same search
+    as the page) as a CSV file."""
+    query = q.strip()[:QUERY_MAX]
+    return _download(
+        request, lambda view: macs_csv(filter_macs(view.macs, query)), "nxray-mac-table.csv"
+    )
+
+
+@router.get("/neighbors/arp.csv")
+def arp_download(request: Request, username: str = Depends(login_required)) -> Response:
+    """``GET /neighbors/arp.csv``: the ARP table as a CSV file."""
+    return _download(request, lambda view: arp_csv(view.arps), "nxray-arp.csv")
+
+
+@router.get("/neighbors/devices.csv")
+def neighbors_download(request: Request, username: str = Depends(login_required)) -> Response:
+    """``GET /neighbors/devices.csv``: the CDP and LLDP neighbors as a CSV file."""
+    return _download(request, lambda view: neighbors_csv(view.neighbors), "nxray-neighbors.csv")
 
 
 def render_neighbors_page(

@@ -14,11 +14,11 @@ ones arrive.
 
 from __future__ import annotations
 
-import csv
-import io
 import sqlite3
 import time
 from dataclasses import dataclass
+
+from app.exports import csv_text
 
 KEEP_DAYS = 365
 # How many lines the Activity page shows at most.
@@ -95,12 +95,16 @@ def activity_choices(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
 
 def activity_csv(entries: list[Activity]) -> str:
     """The entries as CSV: time (UTC, ISO 8601), account, area, switch, change."""
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(["time_utc", "account", "area", "switch", "change"])
-    for entry in entries:
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry.at))
-        # A leading = + - @ would make a spreadsheet run the cell as a formula.
-        cells = [entry.username, entry.area, entry.switch, entry.what]
-        writer.writerow([stamp, *("'" + c if c and c[0] in "=+-@" else c for c in cells)])
-    return out.getvalue()
+    return csv_text(
+        ["time_utc", "account", "area", "switch", "change"],
+        (
+            [
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry.at)),
+                entry.username,
+                entry.area,
+                entry.switch,
+                entry.what,
+            ]
+            for entry in entries
+        ),
+    )
