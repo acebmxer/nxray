@@ -63,7 +63,7 @@ SNMP and read its log, have the switch run jobs on a schedule (such as a nightly
 configuration) and act on events with EEM applets, send its messages with Smart Call Home, take precise time from a PTP grandmaster and pass it on, stream its data to a collector with telemetry, set how people sign in to it (its own accounts, RADIUS, TACACS+ or LDAP) and what is recorded, see and replace its SSH host key and manage its certificates, browse, copy and delete the files on its bootflash, check and install a new NX-OS image, collect show tech-support for a support case, run any show command it lists, any action it lists, such as clear, copy, install or restart, and any debugging or troubleshooting command it lists, such as debug, undebug and test (built a word at a time on the Commands page), see its licences and Smart Licensing registration, set its gRPC, NETCONF and NX-SDK interfaces and see RESTCONF, Container Tracker and OpenFlow, make and apply IPv4, IPv6 and MAC ACLs, object groups
 and VLAN access maps, size the TCAM regions, set port security, DHCP snooping,
 the DHCP relay, dynamic ARP inspection and IP Source Guard, keep backups of the
-switch's configuration, compare them and roll back to one, restart the switch,
+switch's configuration (taken by hand or by a schedule), compare them and roll back to one, be warned when the configuration changes outside NXray, restart the switch,
 see who changed what in an activity log, be told by e-mail or webhook
 (JSON, Slack or Discord) when the switch cannot be reached, runs hot, loses a
 fan or power supply, runs out of CPU or memory, or a port goes down or

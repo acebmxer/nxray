@@ -218,6 +218,7 @@ def live_dashboard(
                     ports.value.ports if ports.value else [],
                     get_labels(conn, connection.id),
                     now=now,
+                    admin=bool(account and account.is_admin),
                 ),
             )
             if data is not None

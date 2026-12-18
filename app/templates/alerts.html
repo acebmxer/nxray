@@ -56,6 +56,12 @@ ticked below. Set <code>NXRAY_HISTORY_INTERVAL</code> in <code>nxray.env</code> 
     <p class="hint">1 to 1000000. Empty is off.</p>
 
     <fieldset class="choice">
+      <legend>The switch's configuration</legend>
+      <label class="check"><input type="checkbox" name="config_changes" value="yes" {% if rules.config_changes %}checked{% endif %}> A change made outside NXray (over SSH, by another tool or by another person)</label>
+      <p class="hint">Found by comparing the running configuration with the one NXray last knew, each time history reads the switch; a change made through NXray does not count. Resolved when the change is accepted on the Config page or undone.</p>
+    </fieldset>
+
+    <fieldset class="choice">
       <legend>NXray itself</legend>
       <label class="check"><input type="checkbox" name="changes" value="yes" {% if rules.changes %}checked{% endif %}> Every change made through NXray, as the Activity page lists it</label>
     </fieldset>

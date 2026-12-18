@@ -113,6 +113,7 @@ def _rules_words(rules) -> str:
             ("fans", rules.fans),
             ("power supplies", rules.power),
             ("changes", rules.changes),
+            ("configuration changed outside NXray", rules.config_changes),
         )
         if on
     ]

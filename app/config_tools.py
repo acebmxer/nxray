@@ -32,7 +32,9 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
-from app.nxapi import CHECKPOINT_PREFIX, NxapiClient, NxapiCommandError
+import httpx
+
+from app.nxapi import CHECKPOINT_PREFIX, NxapiClient, NxapiCommandError, SwitchTarget
 
 RUNNING_COMMAND = "show running-config"
 STARTUP_COMMAND = "show startup-config"
@@ -257,6 +259,22 @@ class SwitchConfigs:
     checkpoints: tuple[str, ...] | None
 
 
+def list_checkpoints(client: NxapiClient) -> list[str]:
+    """The names of the checkpoints on the switch (``show checkpoint summary``)."""
+    return parse_checkpoints(client.show_text(CHECKPOINTS_COMMAND))
+
+
+def create_backup_checkpoint(
+    target: SwitchTarget, backup_id: int, transport: httpx.BaseTransport | None = None
+) -> str:
+    """Make the switch checkpoint that goes with a backup; its name. Raises
+    ``NxapiError`` when the switch refuses."""
+    name = checkpoint_name(backup_id)
+    with NxapiClient(target, transport=transport) as client:
+        client.create_checkpoint(name)
+    return name
+
+
 def load_configs(client: NxapiClient) -> SwitchConfigs:
     """The running and saved configurations and the checkpoints, as text."""
     running = client.show_text(RUNNING_COMMAND)
@@ -265,9 +283,7 @@ def load_configs(client: NxapiClient) -> SwitchConfigs:
     except NxapiCommandError:
         startup = None  # the role predates the rule that allows it
     try:
-        checkpoints: tuple[str, ...] | None = tuple(
-            parse_checkpoints(client.show_text(CHECKPOINTS_COMMAND))
-        )
+        checkpoints: tuple[str, ...] | None = tuple(list_checkpoints(client))
     except NxapiCommandError:
         checkpoints = None
     return SwitchConfigs(running, startup, checkpoints)

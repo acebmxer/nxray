@@ -839,9 +839,9 @@ def set_config_saved(conn: sqlite3.Connection, switch_id: int, saved: bool) -> N
 
 def delete_connection(conn: sqlite3.Connection, switch_id: int) -> bool:
     """Forget a switch: its login, and what NXray kept about it (history, port
-    labels, config backups, open problems, which of its accounts belong to
-    which NXray user, its sFlow traffic, the Dashboard problems each user
-    dismissed). True if one was removed.
+    labels, config backups and their schedule, what it knew of the
+    configuration, open problems, which of its accounts belong to which NXray
+    user, its sFlow traffic, the Dashboard problems each user dismissed). True if one was removed.
 
     The account stays on the switch; only NXray's copy of the login goes. The
     activity log and the alert log keep their lines: they name the switch in
@@ -856,6 +856,8 @@ def delete_connection(conn: sqlite3.Connection, switch_id: int) -> bool:
         "switch_accounts",
         "sflow_traffic",
         "attention_dismissed",
+        "backup_schedule",
+        "config_watch",
     ):
         conn.execute(f"DELETE FROM {table} WHERE switch_id = ?", (switch_id,))  # fixed names
     conn.commit()

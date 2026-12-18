@@ -412,6 +412,38 @@ _MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, switch_id, problem)
     );
     """,
+    # 19 -> 20: automatic config backups and the outside-change notice (app/config_auto.py,
+    # issue #185). backup_schedule is one row per switch: how often a backup is taken, at
+    # which hour (on the clock of the time zone chosen on the Settings page), on which
+    # weekday (0 = Monday) for a weekly one, and how many scheduled backups are kept.
+    # config_watch is one row per switch: the configuration NXray last knew (``baseline``,
+    # with a hash of its lines), when the last read of the running configuration began,
+    # when NXray last changed the switch itself, and the difference found since:
+    # suspect_at is the read that first saw an unexplained difference, outside_since the
+    # read from which it counts as a change made outside NXray; removed and added count
+    # the lines of the comparison. The alert rule is off until switched on.
+    """
+    CREATE TABLE backup_schedule (
+        switch_id INTEGER PRIMARY KEY,
+        frequency TEXT NOT NULL DEFAULT 'off',
+        hour      INTEGER NOT NULL DEFAULT 2,
+        weekday   INTEGER NOT NULL DEFAULT 0,
+        keep      INTEGER NOT NULL DEFAULT 14
+    );
+    CREATE TABLE config_watch (
+        switch_id       INTEGER PRIMARY KEY,
+        baseline        TEXT,
+        baseline_hash   TEXT NOT NULL DEFAULT '',
+        baseline_at     REAL NOT NULL DEFAULT 0,
+        checked_at      REAL NOT NULL DEFAULT 0,
+        nxray_change_at REAL NOT NULL DEFAULT 0,
+        suspect_at      REAL,
+        outside_since   REAL,
+        removed         INTEGER NOT NULL DEFAULT 0,
+        added           INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE alert_settings ADD COLUMN rule_config_changes INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

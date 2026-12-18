@@ -11,6 +11,18 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Automatic config backups, and a warning when the switch's configuration changes outside
+  NXray (#185).** The Config page's **Automatic backups** card has NXray take a backup of the
+  running configuration every day or every week at an hour of the time zone chosen on the
+  Settings page, and keep the newest 1 to 100 of them (14 by default); it is off until set, per
+  switch. Each one gets a checkpoint on the switch like a backup taken by hand, and only
+  automatic backups are ever deleted to stay within that number. Each time history reads the
+  switch, NXray also compares the running configuration with the one it last knew; when they
+  differ and NXray made no change since, a **Changed outside NXray** card on the Config page and
+  a line in the Dashboard's Needs attention box (admins) say so, with a link to the comparison
+  and an **Accept these changes** button. The Alerts page has a rule for it, off by default. Not
+  tried on a switch: reading the running configuration every minute.
+
 - **More times under the Dashboard tile charts (#182).** On a wide tile the chart of the last 10
   minutes now writes four times, 2 minutes apart, instead of two; a medium tile writes three and a
   narrow one keeps one or two, so the times never overlap.

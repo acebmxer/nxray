@@ -91,6 +91,8 @@ TEST = "test"
 KIND_WORDS = {PROBLEM: "Problem", RESOLVED: "Resolved", CHANGE: "Change", TEST: "Test"}
 
 UNREACHABLE_KEY = "unreachable"
+# The change made outside NXray to the switch's configuration (app/config_auto.py).
+CONFIG_KEY = "config"
 
 _HOST = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 _ADDRESS = re.compile(
@@ -118,6 +120,7 @@ class AlertRules:
     port_down: str = "off"
     port_errors: int = 0
     changes: bool = False
+    config_changes: bool = False
 
 
 @dataclass(frozen=True)
@@ -194,6 +197,7 @@ _RULE_COLUMNS = {
     "port_down": "port_down",
     "port_errors": "port_errors",
     "changes": "rule_changes",
+    "config_changes": "rule_config_changes",
 }
 
 
@@ -227,6 +231,7 @@ def _rule_for(key: str) -> str:
         "memory": "memory_percent",
         "down": "port_down",
         "errors": "port_errors",
+        CONFIG_KEY: "config_changes",
     }.get(prefix, "")
 
 
@@ -274,6 +279,7 @@ def parse_rules(form: Mapping[str, str]) -> AlertRules:
         port_down=port_down,
         port_errors=_number(form.get("port_errors", ""), "The number of errors", 1, 1_000_000),
         changes=form.get("changes") == "yes",
+        config_changes=form.get("config_changes") == "yes",
     )
 
 
@@ -590,6 +596,7 @@ def find_problems(
     new_errors: Mapping[str, float],
     was_up: set[str] | None,
     open_keys: set[str],
+    config_change: str | None = None,
 ) -> dict[str, str]:
     """Every problem the rules ask about in one reading of the switch: {key: words}.
 
@@ -598,9 +605,13 @@ def find_problems(
     power mode and its fan (#160). A watched port is a problem once it goes down from up
     (``was_up``, the ports up in the previous reading; None just after NXray
     started) while it is still turned on; it stays one, also across a
-    restart (``open_keys``), until it is up again or turned off.
+    restart (``open_keys``), until it is up again or turned off. ``config_change``
+    is the change made outside NXray to the switch's configuration, in words
+    (``app/config_auto.py``), None when there is none.
     """
     found: dict[str, str] = {}
+    if rules.config_changes and config_change:
+        found[CONFIG_KEY] = config_change
     if rules.temperature:
         for sensor in environment.temperatures:
             if sensor.level in ("warn", "crit"):
@@ -677,8 +688,14 @@ class AlertMonitor:
         reading: tuple[Environment, Resources, list[Port]],
         new_errors: Mapping[str, float],
         labels: Mapping[str, str],
+        *,
+        config_change: str | None = None,
+        config_known: bool = True,
     ) -> list[AlertEvent]:
-        """The alerts one successful reading starts or resolves."""
+        """The alerts one successful reading starts or resolves. ``config_change``
+        is the change made outside NXray that the reading found (words);
+        ``config_known`` False when the running configuration could not be read,
+        which leaves an open one of those as it is."""
         self._failures = 0
         rules = load_rules(conn)
         open_keys = {problem.key for problem in list_open(conn, self.switch_id)}
@@ -692,7 +709,12 @@ class AlertMonitor:
             new_errors=new_errors,
             was_up=self._was_up,
             open_keys=open_keys,
+            config_change=config_change,
         )
+        if not config_known and rules.config_changes:
+            for problem in list_open(conn, self.switch_id):
+                if problem.key == CONFIG_KEY:
+                    found[CONFIG_KEY] = problem.message
         self._was_up = {port.name for port in ports if port.up}
         return update_open(conn, self.switch_id, now, self._sustained(found, open_keys))
 

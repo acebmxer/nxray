@@ -4,6 +4,7 @@
 {% macro choice_options(selected) -%}
 <option value="running" {% if selected == "running" %}selected{% endif %}>Running configuration</option>
 <option value="startup" {% if selected == "startup" %}selected{% endif %}>Saved configuration</option>
+{% if has_known %}<option value="{{ known }}" {% if selected == known %}selected{% endif %}>The configuration NXray last knew</option>{% endif %}
 {% for bk in backups %}<option value="backup-{{ bk.id }}" {% if selected == "backup-" ~ bk.id %}selected{% endif %}>Backup {{ bk.id }}{% if bk.note %}: {{ bk.note }}{% endif %}</option>{% endfor %}
 {%- endmacro %}
 
@@ -21,6 +22,20 @@
   <p class="actions"><a class="btn btn-primary" href="/switch">Set up the switch</a></p>
 </div>
 {% else %}
+{% if outside %}
+<section class="card" id="outside">
+  <h2 class="card-title">Changed outside NXray</h2>
+  <p class="warning">{{ outside.words }}</p>
+  <p class="note">The switch's configuration differs from the one NXray last knew, and NXray did not make the change. It may have been made over SSH, by another tool or by another person.</p>
+  <div class="row-actions">
+    <a class="btn btn-quiet" href="/config?a={{ known }}&amp;b=running#compare">See what changed</a>
+    <form method="post" action="/config/accept" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-quiet">Accept these changes</button>
+    </form>
+  </div>
+</section>
+{% endif %}
 {% if configs is none %}
 <div class="card">
   <p class="alert alert-error" role="alert">{{ status.message if status else (problem or "The switch could not be read.") }}</p>
@@ -91,6 +106,31 @@
   {% else %}
   <p class="dim">No backups yet.</p>
   {% endif %}
+</section>
+
+<section class="card" id="schedule">
+  <h2 class="card-title">Automatic backups</h2>
+  <p class="lead">NXray can take a backup of the running configuration by itself and keep the newest ones, so there is something to go back to after a change nobody backed up first. It is {{ schedule_words }}.{% if last_scheduled %} The last one was taken {{ last_scheduled|local_time(seconds=false) }}.{% endif %} Only automatic backups are ever deleted to stay within that number; a backup taken by hand stays until someone deletes it.</p>
+  <form method="post" action="/config/schedule" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="schedule_frequency">How often</label>
+    <select id="schedule_frequency" name="frequency">
+      {% for key, words in frequencies.items() %}<option value="{{ key }}" {% if schedule.frequency == key %}selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <label for="schedule_weekday">On (every week)</label>
+    <select id="schedule_weekday" name="weekday">
+      {% for day in weekdays %}<option value="{{ loop.index0 }}" {% if schedule.weekday == loop.index0 %}selected{% endif %}>{{ day }}</option>{% endfor %}
+    </select>
+    <label for="schedule_hour">At ({{ zone }})</label>
+    <select id="schedule_hour" name="hour">
+      {% for hour, words in hours %}<option value="{{ hour }}" {% if schedule.hour == hour %}selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select>
+    <label for="schedule_keep">Backups to keep</label>
+    <input id="schedule_keep" name="keep" type="text" inputmode="numeric" value="{{ schedule.keep }}">
+    <p class="hint">1 to 100. The time zone is the one chosen on the Settings page. If NXray is not running at that time, the backup is taken when it reads the switch next. Each one also gets a checkpoint on the switch when security and config changes are on (Switch page).</p>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+  <p class="note">NXray also compares the running configuration with the one it last knew each time history reads the switch, and says so here and on the Dashboard when it changed without NXray making the change. Turn on the alert for it on the <a href="/alerts">Alerts</a> page.</p>
 </section>
 
 <section class="card" id="compare">

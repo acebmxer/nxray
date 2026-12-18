@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 import httpx
 
 from app.activity import record_activity
 from app.alerts import notify_change, switch_label
 from app.config import Settings
+from app.config_auto import mark_nxray_change
 from app.db import open_db
 from app.port_changes import ROLE_NAME, ROLE_VERSION, enable_port_changes
 from app.switch_connection import (
@@ -131,6 +133,7 @@ def _upgrade_one(
             role_mode=ROLE_STORED,
         )
         record_activity(conn, ACTOR, "Switch", what, connection.host)
+        mark_nxray_change(conn, connection.id, time.time())
     log.info("updated the %s role on %s to version %d", ROLE_NAME, connection.host, ROLE_VERSION)
     notify_change(
         settings,

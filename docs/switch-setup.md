@@ -1865,7 +1865,22 @@ with a Save config button. **Take a backup now** stores the running
 configuration in NXray, with who took it and an optional note, and makes a
 switch checkpoint of the same moment named `nxray-<number>`. Backups can be
 downloaded as text, compared with the running or saved configuration or with
-each other, and deleted (their checkpoint with them). **Roll back to this**
+each other, and deleted (their checkpoint with them). **Automatic backups** has NXray
+take one by itself every day or every week at an hour of the time zone chosen on the
+Settings page, and keep the newest 1 to 100 of them (default 14); it is off until set,
+per switch. The backup is taken by the history read after the hour passed, from the
+configuration that read fetched, so it is not late by more than a minute and, if NXray was
+not running at the hour, it is taken when NXray reads the switch next. Each one gets a
+checkpoint like a backup taken by hand, and only automatic backups are ever deleted to stay
+within the number to keep. Each time history reads the switch, NXray also compares the
+running configuration with the one it last knew (the first it read, moved on by every
+change made through NXray and by **Accept these changes**), and when the two differ and
+NXray made no change since, a **Changed outside NXray** card on this page and a line in the
+Dashboard's Needs attention box (admins only) say how many lines differ, with a link to the
+comparison (**The configuration NXray last knew** with the running one). A difference is
+shown once two reads in a row see it; a change NXray makes in the same minute as one made
+outside it counts as NXray's. Both need NXray's role to read the configuration (security
+and config changes, above). The Alerts page can send it. **Roll back to this**
 shows what would change and asks for the switch admin login: NXray's own
 account has no rule to roll back, so a stolen NXray cannot undo the switch's
 configuration wholesale. NXray then takes a backup of the configuration it is

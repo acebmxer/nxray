@@ -942,6 +942,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `config_page` | `(request, username, a, b) -> Response` | `GET /config?a=&b=`: the Config page, comparing two of `running`, `startup` and `backup-<n>`; admins only | router | v0.1.0 |
 | `config_download` | `(number, request, username) -> Response` | `GET /config/backup/<n>.txt`: one backup's text as a file; admins only | router | v0.1.0 |
 | `config_backup` | `(request, username, csrf, note) -> Response` | `POST /config/backup`: store the running configuration, and make its `nxray-<n>` checkpoint when the role allows | router | v0.1.0 |
+| `config_schedule` | `(request, username, csrf, frequency, hour, weekday, keep) -> Response` | `POST /config/schedule`: set when NXray takes a backup of this switch by itself | router | v0.4.4 |
+| `config_accept` | `(request, username, csrf) -> Response` | `POST /config/accept`: take the running configuration as the one NXray knows, so the outside-change notice goes; changes nothing on the switch | router | v0.4.4 |
 | `config_backup_delete` | `(request, username, csrf, id, confirm) -> Response` | `POST /config/backup/delete`: delete a backup and its checkpoint on the switch, after a confirm page | router | v0.1.0 |
 | `config_rollback` | `(request, username, csrf, id, admin_user, admin_password, confirm) -> Response` | `POST /config/rollback`: shows what changes and asks for the switch admin login, then takes a backup of the configuration it replaces and rolls back with that login (never stored) | router | v0.1.0 |
 | `config_reload` | `(request, username, csrf, admin_user, admin_password, ssh_port, save, confirm) -> Response` | `POST /config/reload`: with the restart rules in the role (v18) and nothing unsaved, restarts at once over NX-API; otherwise shows what is unsaved, saves first when asked (NXray's account) and restarts over NX-API, or over SSH with the switch admin login (never stored) while the role is older; admins only | router | v0.1.0 |
@@ -2260,8 +2262,30 @@ and deleted from the page).
 | `list_backups` | `(conn, switch_id, limit=200) -> list[Backup]` | A switch's backups, newest first, without their text | `routes/config_page` | v0.1.0 |
 | `get_backup` | `(conn, switch_id, backup_id) -> tuple[Backup, str] \| None` | One backup of that switch and its text; None for another switch's, so it is never compared with or rolled back onto the wrong one | `routes/config_page` | v0.1.0 |
 | `delete_backup` | `(conn, switch_id, backup_id) -> bool` | Deletes a backup of that switch from NXray | `routes/config_page` | v0.1.0 |
+| `list_checkpoints` | `(client) -> list[str]` | The checkpoint names on the switch (`show checkpoint summary`) | `load_configs`, `config_auto.prune_scheduled` | v0.4.4 |
+| `create_backup_checkpoint` | `(target, backup_id, transport=None) -> str` | Makes the switch checkpoint that goes with a backup; its name, `NxapiError` when refused | `routes/config_page`, `config_auto.scheduled_backup` | v0.4.4 |
 | `load_configs` | `(client) -> SwitchConfigs` | The running and saved configurations and the checkpoints, as text; None for what the role may not read | `routes/config_page` | v0.1.0 |
 | `load_running` | `(client) -> str` | `show running-config` as text | `routes/config_page` | v0.1.0 |
+
+## `app/config_auto.py` — automatic backups and the outside-change notice
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `load_schedule` | `(conn, switch_id) -> Schedule` | A switch's automatic-backup schedule; off until set | `backup_due`, `scheduled_backup`, `routes/config_page` | v0.4.4 |
+| `save_schedule` | `(conn, switch_id, schedule) -> None` | Stores a switch's schedule | `routes/config_page` | v0.4.4 |
+| `parse_schedule` | `(form) -> Schedule` | The schedule typed on the Config page; `ValueError` says what is wrong | `routes/config_page` | v0.4.4 |
+| `last_slot` | `(schedule, now) -> float \| None` | The newest moment up to now the schedule asks for a backup, on the chosen time zone's clock | `backup_due` | v0.4.4 |
+| `last_scheduled_backup` | `(conn, switch_id) -> float \| None` | When the newest automatic backup of a switch was taken | `backup_due`, `routes/config_page` | v0.4.4 |
+| `backup_due` | `(conn, switch_id, now) -> bool` | Whether a scheduled moment has passed with no automatic backup since | `scheduled_backup` | v0.4.4 |
+| `hour_words` | `(hour) -> str` | An hour as the pages write a time, `02:00` or `2:00 AM` | `schedule_words`, `routes/config_page` | v0.4.4 |
+| `schedule_words` | `(schedule) -> str` | The schedule in words | `routes/config_page` | v0.4.4 |
+| `prune_scheduled` | `(db_path, switch_id, keep, target, transport) -> int` | Deletes automatic backups beyond the newest `keep`, with their switch checkpoints; one whose checkpoint stays on the switch is kept | `scheduled_backup` | v0.4.4 |
+| `scheduled_backup` | `(db_path, switch_id, host, running, now, target, transport, *, checkpoints) -> int \| None` | Takes the automatic backup when one is due, from a configuration just read; its number | `history.Sampler` | v0.4.4 |
+| `mark_nxray_change` | `(conn, switch_id, now) -> None` | Notes that NXray just changed the switch, so the difference is not an outside change | `dependencies.note_activity`, `role_upgrade` | v0.4.4 |
+| `outside_change` | `(conn, switch_id) -> OutsideChange \| None` | The change made outside NXray that is open on a switch | `dashboard_attention.config_attention`, `routes/config_page` | v0.4.4 |
+| `known_config` | `(conn, switch_id) -> str \| None` | The configuration NXray last knew of a switch | `routes/config_page` | v0.4.4 |
+| `accept_changes` | `(conn, switch_id, running, now) -> None` | Takes the running configuration as the one NXray knows; the notice goes | `routes/config_page` | v0.4.4 |
+| `check_running` | `(conn, switch_id, running, started) -> OutsideChange \| None` | Compares one read of the running configuration with the one NXray knew; a difference counts as outside once a second read still sees it and NXray made no change since | `history.Sampler` | v0.4.4 |
 
 ## `app/activity.py` — the activity log
 
@@ -2400,9 +2424,10 @@ and keeps the committed copy when the IEEE cannot be reached.
 | `dismiss` | `(conn, user_id, switch_id, problems, *, now) -> None` | Hides these problems from an account's box on a switch (`attention_dismissed`) | `routes/dashboard.dashboard_attention` | v0.4.3 |
 | `dismissed_problems` | `(conn, user_id, switch_id) -> set[str]` | The problems an account dismissed on a switch | `shown_attention` | v0.4.3 |
 | `environment_problem` | `(kind, words) -> str` | What an alarm is about: its words without the temperatures, so a moving reading stays the same problem and minor to major does not | `needs_attention` | v0.4.3 |
-| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now, admin=False) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, for an admin a change made outside NXray to the configuration (`config_attention`), then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
 | `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
+| `config_attention` | `(conn, switch_id) -> Attention \| None` | The line for a change made outside NXray to the switch's configuration, linked to the comparison of the configuration NXray knew with the running one; kept under the moment it was first seen | `needs_attention` | v0.4.4 |
 | `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
 | `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
 | `shown_attention` | `(conn, user_id, switch_id, lines) -> tuple[list[Attention], int]` | The lines an account has not dismissed and how many it has; forgets a dismissal whose problem is no longer in `lines`, so it shows again if it comes back | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |

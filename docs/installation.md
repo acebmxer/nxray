@@ -375,6 +375,7 @@ What can be alerted on:
 | A port that goes down (off) | A watched port that was up goes down while it is turned on; watch every port, or only those with a description or a label | It is up again, or turned off |
 | Port errors (off) | A port has at least the number you set of new errors and discards in one check | A check with fewer |
 | Changes (off) | Every change made through NXray, as the Activity page lists it | — |
+| Configuration changed outside NXray (off) | The running configuration differs from the one NXray last knew and NXray did not make the change (two reads in a row see it; needs the Config page's role) | The change is accepted on the Config page, or undone |
 
 Each problem is sent once when it starts and once when it is resolved, also
 across a restart of NXray. Everything found in one check goes out as one

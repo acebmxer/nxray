@@ -189,12 +189,13 @@ def _rows(settings: Settings) -> list[tuple[str, str, float]]:
         ]
 
 
-def test_the_sampler_stores_one_sample_with_one_request(
+def test_the_sampler_stores_one_sample_with_two_requests(
     settings: Settings, switch: FakeSwitch
 ) -> None:
     sampler = history.Sampler(settings, switch.transport)
     assert sampler.sample_once() is None
-    assert len(switch.requests) == 1  # all four commands in one NX-API request
+    # All four commands in one NX-API request, then the running configuration (#185).
+    assert len(switch.requests) == 2
     assert {metric for metric, _, _ in _rows(settings)} >= {history.CPU, history.TEMPERATURE}
 
 

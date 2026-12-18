@@ -8,7 +8,8 @@ refresh took a moment ago is used as it is); the traffic cards are drawn from
 that reading's trail and the stored minutes, and the list of port-channels is
 asked for at most once a minute, so a port-channel's card is there from the
 start. The Needs attention box gathers the switch's own alarms, an abnormal
-last restart and the ports whose errors rose or whose link went up and down in
+last restart, for an admin a change made to the switch's configuration outside
+NXray, and the ports whose errors rose or whose link went up and down in
 the last hour (``app/dashboard_attention.py``); each account can dismiss a
 line once it has read it. The page then refreshes by itself
 (``/live/dashboard``), even for a browser set to Off, so the cards move.
@@ -130,6 +131,7 @@ def dashboard(
                     ports.value.ports if ports.value else [],
                     get_labels(conn, connection.id),
                     now=now,
+                    admin=bool(account and account.is_admin),
                 ),
             )
     return templates.TemplateResponse(

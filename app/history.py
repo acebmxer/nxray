@@ -29,6 +29,8 @@ import httpx
 from app.alerts import AlertMonitor, dispatch, switch_label
 from app.charts import SERIES_COLOURS, Line, Point, line_chart
 from app.config import Settings
+from app.config_auto import check_running, scheduled_backup
+from app.config_tools import load_running
 from app.db import open_db
 from app.nxapi import NxapiClient, NxapiError, SwitchTarget
 from app.port_labels import get_labels
@@ -212,6 +214,9 @@ class Sampler:
         # Each switch's previous reading of its ports (an ``app.live.PortReading``),
         # to store each port's traffic since then rather than the switch's average.
         self._port_readings: dict[int, Any] = {}
+        # Why each switch's running configuration could not be read last time, to log it
+        # when it starts and when it ends rather than every minute.
+        self._config_problems: dict[int, str] = {}
 
     def _measured_ports(self, switch_id: int, ports: list[Port], moment: float) -> list[Port]:
         """``ports`` with In and Out worked out from how far the byte counters
@@ -236,8 +241,12 @@ class Sampler:
         failure: str = "",
         reading: tuple[Environment, Resources, list[Port]] | None = None,
         rows: Sequence[Row] = (),
+        config_change: str | None = None,
+        config_known: bool = True,
     ) -> None:
         """Check the alerts against this sample, and send what starts or ends.
+        ``config_change`` is the change made outside NXray that the sample found (words),
+        ``config_known`` False when the running configuration could not be read.
         A failure here is logged; it never costs the sample."""
         monitor = self._monitors.setdefault(connection.id, AlertMonitor(connection.id))
         try:
@@ -249,7 +258,13 @@ class Sampler:
                         item: value for metric, item, value in rows if metric == PORT_ERRORS
                     }
                     events = monitor.checked(
-                        conn, moment, reading, new_errors, get_labels(conn, connection.id)
+                        conn,
+                        moment,
+                        reading,
+                        new_errors,
+                        get_labels(conn, connection.id),
+                        config_change=config_change,
+                        config_known=config_known,
                     )
             dispatch(
                 self._settings,
@@ -295,9 +310,54 @@ class Sampler:
         )
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
-        self._alert(connection, moment, reading=data, rows=rows)
+        change, known = self._watch_config(connection, target, moment)
+        self._alert(
+            connection,
+            moment,
+            reading=data,
+            rows=rows,
+            config_change=change,
+            config_known=known,
+        )
         self._tell_sflow(switch_id, target)
         return None
+
+    def _watch_config(
+        self, connection: SwitchConnection, target: SwitchTarget, moment: float
+    ) -> tuple[str | None, bool]:
+        """Read the running configuration: compare it with the one NXray knew and take
+        the scheduled backup when one is due (``app/config_auto.py``). (the change made
+        outside NXray, in words, or None; whether the configuration could be read).
+        A failure here is logged; it never costs the sample."""
+        try:
+            status, running = read_switch(target, load_running, self._transport())
+            problem = "" if running is not None else status.message
+            if problem != self._config_problems.get(connection.id, ""):
+                if problem:
+                    log.warning("cannot read the running configuration: %s", problem)
+                else:
+                    log.info("the running configuration can be read again")
+                self._config_problems[connection.id] = problem
+            if running is None:
+                return None, False
+            with open_db(self._settings.db_path) as conn:
+                change = check_running(conn, connection.id, running, moment)
+            number = scheduled_backup(
+                self._settings.db_path,
+                connection.id,
+                connection.host,
+                running,
+                moment,
+                target,
+                self._transport(),
+                checkpoints=connection.security_changes_enabled,
+            )
+            if number is not None:
+                log.info("took scheduled backup %d of %s", number, connection.host)
+            return (change.words if change else None), True
+        except Exception:
+            log.exception("watching the configuration failed")
+            return None, False
 
     def _tell_sflow(self, switch_id: int, target: SwitchTarget) -> None:
         """Give the sFlow collector each port's untagged VLAN, read from the
@@ -327,6 +387,8 @@ class Sampler:
             del self._errors[gone]
         for gone in set(self._monitors) - known:
             del self._monitors[gone]
+        for gone in set(self._config_problems) - known:
+            del self._config_problems[gone]
         failures = []
         for connection in connections:
             failed = self.sample_switch(connection.id, moment)

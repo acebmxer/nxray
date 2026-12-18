@@ -6,6 +6,7 @@ app, which would be a circular import.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from app import __version__
 from app.activity import record_activity
 from app.alerts import notify_change, switch_label
+from app.config_auto import mark_nxray_change
 from app.dashboard_headroom import power_bars, temperature_bars
 from app.db import open_db
 from app.display_time import clock_format, local_time, zone_name
@@ -378,6 +380,9 @@ def note_activity(request: Request, username: str, area: str, what: str, switch:
         record_activity(conn, username, area, what, switch)
         # A change to NXray's own settings names no switch.
         label = switch_label(get_connection(conn, selected_switch_id(request))) if switch else ""
+        if switch:
+            # So the difference it makes is not taken for a change made outside NXray.
+            mark_nxray_change(conn, selected_switch_id(request), time.time())
     notify_change(
         settings,
         username,
