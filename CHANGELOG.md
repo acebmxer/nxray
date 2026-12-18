@@ -11,6 +11,29 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **NXray receives the switch's syslog messages and SNMP traps (#189).** NXray can now be the
+  switch's syslog server and SNMP trap receiver, so a link that flaps between two reads or a
+  failing power supply is known the moment the switch says so. **Settings, Messages from the
+  switch** (admins) turns each listener on or off and sets its UDP port (5514 and 1162 by
+  default, so no special rights are needed), the SNMP community a trap must carry (made by NXray
+  when traps are turned on, stored encrypted, never shown) and which kinds of message act: a link
+  going down or up, a power supply, a fan, a temperature, a configuration change. A message of a
+  chosen kind raises an alert (the same e-mail, webhook and phone channels, at most one a minute
+  for each switch and kind) and has the switch read at once, at most every ten seconds, so the
+  Dashboard, Changes and the alert rules catch up without waiting for the minute. A message
+  counts only when it comes from an address of one of NXray's switches (and a trap only with the
+  community), at most 200 a second are taken from one switch, SNMP version 3 and informs are
+  not read, and a configuration change made by the account NXray reads the switch with, which
+  the switch logs for those reads, never counts. The new **Messages** page (Monitor menu, every
+  role) lists what was received, newest first, filtered by syslog or trap, severity, kind, time
+  and text, says how each listener stands and how many messages it did not keep and why, and is
+  linked from the Switch log page; messages are kept 14 days, up to 50 000 for each switch.
+  The Switch admin page has **Send syslog to NXray** and **Send SNMP traps to NXray**: they
+  fill in NXray's address and the management VRF, show the `logging server` and `snmp-server
+  host` lines first and send them after a yes. In Docker publish the same UDP ports in the
+  compose file. See [Messages from the switch](docs/messages.md). Tried against NXray's pretend
+  switch, real sockets and traps built to the SNMP standard only, not against a real switch.
+
 - **Getting data out of NXray: CSV downloads, API tokens and Prometheus metrics (#188).** The
   Ports page, and the MAC address table, ARP table and announced devices (CDP and LLDP) on the
   Neighbors page, have a **Download CSV** button, like the Activity page: what the page shows

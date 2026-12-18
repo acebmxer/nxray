@@ -508,6 +508,40 @@ _MIGRATIONS: list[str] = [
     );
     CREATE INDEX api_tokens_user ON api_tokens (user_id);
     """,
+    # 23 -> 24: syslog messages and SNMP traps from the switch (app/switch_messages.py,
+    # issue #189). message_settings is one row (id = 1): whether NXray listens for syslog and
+    # for traps and on which UDP ports, the SNMP community a trap must carry (AES-GCM
+    # encrypted like a webhook's URL), and which kinds of message raise an alert and an
+    # immediate read of the switch. switch_messages holds what was received, per switch;
+    # ``at`` is when NXray received it, never the sender's clock; ``category`` is "" or one
+    # of the kinds that can raise an alert.
+    """
+    CREATE TABLE message_settings (
+        id                    INTEGER PRIMARY KEY CHECK (id = 1),
+        syslog_on             INTEGER NOT NULL DEFAULT 0,
+        syslog_port           INTEGER NOT NULL DEFAULT 5514,
+        traps_on              INTEGER NOT NULL DEFAULT 0,
+        traps_port            INTEGER NOT NULL DEFAULT 1162,
+        community_encrypted   TEXT NOT NULL DEFAULT '',
+        act_link              INTEGER NOT NULL DEFAULT 0,
+        act_power             INTEGER NOT NULL DEFAULT 0,
+        act_fan               INTEGER NOT NULL DEFAULT 0,
+        act_temperature       INTEGER NOT NULL DEFAULT 0,
+        act_config            INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO message_settings (id) VALUES (1);
+    CREATE TABLE switch_messages (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        switch_id INTEGER NOT NULL,
+        at        REAL NOT NULL,
+        source    TEXT NOT NULL,
+        severity  INTEGER NOT NULL,
+        tag       TEXT NOT NULL DEFAULT '',
+        text      TEXT NOT NULL,
+        category  TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX switch_messages_by_switch ON switch_messages (switch_id, id);
+    """,
 ]
 
 

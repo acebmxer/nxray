@@ -194,6 +194,32 @@ def last_sample_time(conn: sqlite3.Connection, switch_id: int) -> float | None:
     return row[0]
 
 
+class RereadQueue:
+    """Switches to read now, ahead of the regular sample (#189): a syslog line or a trap
+    from the switch asks for one (``app/message_listener.py``); the sampler's thread takes
+    them from here (``start_sampler``)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked: set[int] = set()
+        self._event = threading.Event()
+
+    def request(self, switch_id: int) -> None:
+        with self._lock:
+            self._asked.add(switch_id)
+        self._event.set()
+
+    def wait(self, timeout: float) -> set[int]:
+        """The switches asked for, waiting up to ``timeout`` seconds for one; empty when
+        none was."""
+        if not self._event.wait(timeout):
+            return set()
+        with self._lock:
+            asked, self._asked = self._asked, set()
+            self._event.clear()
+        return asked
+
+
 class Sampler:
     """Takes samples of every switch. Remembers, per switch, each port's error
     and link-reset totals between them and what the alerts need
@@ -448,15 +474,37 @@ class Sampler:
         return "; ".join(f"{label}: {failed}" for label, failed in failures)
 
 
+def _wait_for_next(
+    stop: threading.Event, rereads: RereadQueue | None, sampler: Sampler, seconds: float
+) -> None:
+    """Wait ``seconds`` for the next sample, reading at once any switch ``rereads`` asks
+    for meanwhile. Wakes within a second of ``stop``."""
+    if rereads is None:
+        stop.wait(max(0.0, seconds))
+        return
+    deadline = time.monotonic() + seconds
+    while not stop.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        for switch_id in sorted(rereads.wait(min(left, 1.0))):
+            try:
+                sampler.sample_switch(switch_id)
+            except Exception:
+                log.exception("reading switch %d on a message failed", switch_id)
+
+
 def start_sampler(
     settings: Settings,
     transport: Callable[[], httpx.BaseTransport | None],
     alert_transport: Callable[[], httpx.BaseTransport | None] = lambda: None,
     sflow_collector: Any = None,
     snapshots: SnapshotStore | None = None,
+    rereads: RereadQueue | None = None,
 ) -> threading.Event | None:
     """Sample on its own thread until the returned event is set, checking the
-    alerts against each sample.
+    alerts against each sample. A switch put in ``rereads`` is read at once, besides
+    the regular sample.
 
     None when ``NXRAY_HISTORY_INTERVAL`` is 0 and history is off. A failure is
     logged when it starts and when it ends, not every minute.
@@ -495,7 +543,7 @@ def start_sampler(
                 else:
                     log.info("history is being recorded again")
                 problem = failed
-            stop.wait(max(0.0, interval - (time.monotonic() - began)))
+            _wait_for_next(stop, rereads, sampler, interval - (time.monotonic() - began))
 
     threading.Thread(target=_loop, daemon=True, name="history").start()
     return stop

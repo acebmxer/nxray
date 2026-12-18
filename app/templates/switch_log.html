@@ -5,7 +5,7 @@
 {% set role = current_role(request) %}
 <p class="breadcrumb"><a href="/switch-admin">← Switch admin</a></p>
 <h1 class="page-title">Switch log</h1>
-<p class="lead">The newest lines of the switch's own log file, newest first. What it keeps is set under Logging on the <a href="/switch-admin">Switch admin</a> page.</p>
+<p class="lead">The newest lines of the switch's own log file, newest first. What it keeps is set under Logging on the <a href="/switch-admin">Switch admin</a> page. What the switch sent NXray as it happened (syslog and SNMP traps) is on the <a href="/messages">Messages</a> page.</p>
 
 {% if not connection %}
 <div class="card empty-state">

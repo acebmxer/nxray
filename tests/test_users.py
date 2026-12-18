@@ -224,6 +224,9 @@ ANY_ROLE_POSTS = {
 ADMIN_ONLY_POSTS_EXCEPT = {
     "/switch/save",
     "/switch-admin/change",
+    # Operators point the switch's logging and traps at NXray, like any other change on
+    # the Switch admin page (#189).
+    "/switch-admin/send-to-nxray",
     "/switches/select",
     "/preferences",
 }

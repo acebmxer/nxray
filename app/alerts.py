@@ -101,7 +101,15 @@ PROBLEM = "problem"
 RESOLVED = "resolved"
 CHANGE = "change"
 TEST = "test"
-KIND_WORDS = {PROBLEM: "Problem", RESOLVED: "Resolved", CHANGE: "Change", TEST: "Test"}
+# A message the switch itself sent (app/message_listener.py).
+MESSAGE = "message"
+KIND_WORDS = {
+    PROBLEM: "Problem",
+    RESOLVED: "Resolved",
+    CHANGE: "Change",
+    TEST: "Test",
+    MESSAGE: "Switch message",
+}
 
 UNREACHABLE_KEY = "unreachable"
 # The change made outside NXray to the switch's configuration (app/config_auto.py).
@@ -904,10 +912,16 @@ def compose(events: Sequence[AlertEvent], switch: str, now: float) -> tuple[str,
         subject = f"[NXray]{where} {event_line(events[0], now)}"
     else:
         counts = []
-        for kind in (PROBLEM, RESOLVED, CHANGE, TEST):
+        for kind in (PROBLEM, RESOLVED, CHANGE, MESSAGE, TEST):
             count = sum(1 for event in events if event.kind == kind)
             if count:
-                word = {PROBLEM: "problem", RESOLVED: "resolved", CHANGE: "change", TEST: "test"}
+                word = {
+                    PROBLEM: "problem",
+                    RESOLVED: "resolved",
+                    CHANGE: "change",
+                    MESSAGE: "switch message",
+                    TEST: "test",
+                }
                 plural = "s" if count != 1 and kind != RESOLVED else ""
                 counts.append(f"{count} {word[kind]}{plural}")
         subject = f"[NXray]{where} " + ", ".join(counts)

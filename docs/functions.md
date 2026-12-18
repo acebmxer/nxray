@@ -677,6 +677,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `settings_certificate` | `(request, username, csrf, cert_file, key_file) -> Response` | `POST /settings/certificate`: checks and installs an uploaded certificate, admin only | router | v0.1.0 |
 | `settings_page` | `(request, username) -> Response` | `GET /settings`, built-in HTTPS, its certificate and self-update, admin only | router | v0.1.0 |
 | `settings_time_zone` | `(request, username, csrf, time_zone) -> Response` | `POST /settings/time-zone`: stores the time zone every page, graph and alert message shows times in | router | v0.4.0 |
+| `settings_messages` | `(request, username, form) -> Response` | `POST /settings/messages`: turns the syslog and SNMP trap listeners on or off, moves their ports, sets the community and the kinds that alert; says so when a port cannot be opened | router | v0.4.4 |
 | `settings_update_beta` | `(request, username, csrf, include_beta) -> Response` | `POST /settings/update/beta`: stores **Include beta versions** and checks again; refused while an update runs | router | v0.2.0 |
 | `settings_update_apply` | `(request, username, csrf) -> Response` | `POST /settings/update/apply`: refuses unless an update is waiting and none is running, then starts it | router | v0.1.0 |
 | `settings_update_check` | `(request, username, csrf) -> Response` | `POST /settings/update/check`: compares ghcr.io with this container now | router | v0.1.0 |
@@ -928,6 +929,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_switch_admin_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch and shows the Switch admin page with a message | `switch_admin_page`, `switch_save` | v0.1.0 |
 | `switch_admin_page` | `(request, username) -> Response` | `GET /switch-admin`: the hostname, clock, NTP, DNS, logging, SNMP and banner, read live; every role looks, operators and admins change | router | v0.1.0 |
 | `switch_admin_change` | `(request, username, form) -> Response` | `POST /switch-admin/change`: one change, after a confirm page showing the lines (role version 12); a new hostname is stored too | router | v0.1.0 |
+| `send_to_nxray_card` | `(request) -> dict` | What the Switch admin page's "Send to NXray" forms need: NXray's likely address, the VRF, and whether NXray listens for syslog and for traps; a template global | `_send_to_nxray.html` | v0.4.4 |
+| `switch_admin_send_to_nxray` | `(request, username, form) -> Response` | `POST /switch-admin/send-to-nxray`: points the switch's logging, or its SNMP traps, at NXray's listener, after a confirm page with the lines (community masked); refused while NXray is not listening for it | router | v0.4.4 |
 | `check_admin_place` | `(page, ident) -> None` | Refuses a VRF the switch lacks, and the default VRF where a VRF's own configuration is meant | `SITE.check_place` in `routes/switch_admin` | v0.1.0 |
 | `admin_needs` | `(connection, scope, setting) -> str` | Why the role may not make a newer change yet: choosing the clock source needs a limited role of version 21, adding a DNS server inside a VRF version 22 ("" when it may, and always on the broad role) | `SITE.needs` in `routes/switch_admin` | v0.4.1 |
 | `switch_log_page` | `(request, username, lines, search, level) -> Response` | `GET /switch-admin/log?lines=&search=&level=`: the newest 50, 200 or 1000 lines of the switch's log, newest first, kept to those containing `search` and of `level` or worse; every role | router | v0.1.0 |
@@ -1242,7 +1245,7 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | `vlan_chart_views` | `(found, common) -> list[ChartView]` | The two Traffic per VLAN charts from each VLAN's points by metric, the busiest in the same colours on both | `vlan_charts`, `live_history.live_vlan_charts` | v0.4.0 |
 | `read_series` | `(conn, switch_id, metric, *, start, end, bucket, item=None, total=False) -> dict` | A switch's rows of a metric averaged (or added up) into buckets, by item | `system_charts`, `port_charts` | v0.1.0 |
 | `record` | `(conn, switch_id, moment, rows) -> None` | Stores one sample's rows for a switch | `Sampler.sample_switch` | v0.1.0 |
-| `start_sampler` | `(settings, transport, alert_transport=lambda: None) -> Event \| None` | Samples on a thread every `NXRAY_HISTORY_INTERVAL` seconds, checking the alerts against each sample and purging hourly; `None` when history is off | `main.lifespan` | v0.1.0 |
+| `start_sampler` | `(settings, transport, alert_transport=lambda: None, sflow_collector=None, snapshots=None, rereads=None) -> Event \| None` | Samples on a thread every `NXRAY_HISTORY_INTERVAL` seconds, checking the alerts against each sample and purging hourly, and reads at once any switch `rereads` asks for; `None` when history is off | `main.lifespan` | v0.1.0 |
 | `system_charts` | `(conn, switch_id, key, now) -> list[ChartView]` | The History page's charts of a switch for a range | `routes/history.history_page` | v0.1.0 |
 | `vlan_charts` | `(conn, switch_id, key, now) -> list[ChartView]` | Each VLAN's estimated traffic in and out for a range, the busiest `MAX_VLAN_LINES` VLANs in the same colours on both charts | `routes/history.history_page` | v0.2.0 |
 
@@ -2316,6 +2319,36 @@ and deleted from the page).
 | `mark_visited` | `(conn, user_id, switch_id, now) -> None` | Notes that an account opened the Changes page | `routes/changes` | v0.4.4 |
 | `count_since` | `(conn, switch_id, since) -> int` | How many lines are newer than a time | `dashboard_changes` | v0.4.4 |
 | `dashboard_changes` | `(conn, user_id, switch_id, limit=5) -> tuple[list[Recorded], int]` | The Dashboard's newest lines of the last seven days, and how many are new since the account's last visit | `routes/dashboard`, `routes/live` | v0.4.4 |
+
+## `app/switch_messages.py` — syslog lines and SNMP traps from the switch
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `decode_syslog` | `(data) -> Message` | A syslog datagram (NX-OS, RFC 3164 or 5424) as a message with its `FACILITY-SEVERITY-MNEMONIC` tag and text; `MessageError` for an empty or too long one | `message_listener.MessageListeners.receive` | v0.4.4 |
+| `decode_trap` | `(data) -> Trap` | An SNMP version 1 or 2c trap, bounds-checked, as the community it carried and a message; `MessageError` for version 3, informs and anything damaged | `message_listener.MessageListeners.receive` | v0.4.4 |
+| `category_of` | `(message, own_users=()) -> str` | Which kind the Settings page can act on a message is: link, power, fan, temperature, configuration change ("" for none); a configuration change by NXray's own account is none | `with_category` | v0.4.4 |
+| `with_category` | `(message, own_users=()) -> Message` | The message with its kind worked out | `message_listener.MessageListeners.receive` | v0.4.4 |
+| `load_message_settings` | `(conn) -> MessageSettings` | Whether NXray listens for syslog and traps, on which ports, and which kinds act | `message_listener`, `routes/settings_page`, `routes/messages`, `routes/switch_admin` | v0.4.4 |
+| `save_message_settings` | `(conn, secret_key, form) -> MessageSettings` | Checks and keeps the Settings page's form (ports, community, kinds); makes the trap community when traps are turned on without one | `routes/settings_page.settings_messages` | v0.4.4 |
+| `trap_community` | `(conn, secret_key) -> str` | The community a trap must carry, decrypted; "" when none | `message_listener`, `routes/switch_admin` | v0.4.4 |
+| `new_community` | `() -> str` | A random trap community of 24 letters and digits | `save_message_settings` | v0.4.4 |
+| `store_messages` | `(conn, rows) -> None` | Keeps received messages | `message_listener.MessageListeners` | v0.4.4 |
+| `purge_messages` | `(conn, now, keep_days=KEEP_DAYS) -> int` | Deletes messages older than 14 days and, per switch, all but the newest 50 000 | `message_listener.MessageListeners` | v0.4.4 |
+| `list_messages` | `(conn, switch_id, *, source="", worst=None, category="", since=0.0, search="", limit=500) -> list[StoredMessage]` | A switch's messages newest first, filtered (text taken literally) | `routes/messages` | v0.4.4 |
+| `count_messages` | `(conn, switch_id) -> int` | How many messages are kept for a switch | tests | v0.4.4 |
+
+## `app/messages_setup.py` — pointing the switch at NXray's listeners
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `default_address` | `(*candidates) -> str` | The first candidate that is one host's IPv4 address, for the "Send to NXray" form | `routes/switch_admin.send_to_nxray_card` | v0.4.4 |
+| `plan_send` | `(what, address, vrf, settings, community) -> list[Step]` | The Switch admin changes that make the switch send syslog (level 5) or SNMP traps (2c, with the community) to NXray; `SetupError` while NXray is not listening for it | `routes/switch_admin.switch_admin_send_to_nxray` | v0.4.4 |
+
+## `app/routes/messages.py` — the Messages page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `messages_page` | `(request, username, source, level, kind, when, search) -> Response` | `GET /messages`: what the switch sent NXray, filtered, with how each listener stands and what was not kept | the router | v0.4.4 |
 
 ## `app/activity.py` — the activity log
 
