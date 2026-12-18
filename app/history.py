@@ -10,6 +10,9 @@ opening them costs the switch nothing.
 The four show commands per sample are the ones the dashboard and the Ports
 page already run when they open. Each sample is also what alerts are checked
 against (``app/alerts.py``).
+
+After each sample the switch's tables are read once more and compared with the
+read before, to find what changed on it (``app/switch_events.py``).
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ from app.switch_connection import (
     list_connections,
     load_target,
 )
+from app.switch_events import purge as purge_events
+from app.switch_events import read_events, watch
 from app.switch_setup import KEY_CHANGED_MESSAGE, read_switch
 from app.traffic import vlan_traffic
 
@@ -178,6 +183,7 @@ def purge(conn: sqlite3.Connection, now: float, keep_days: int = KEEP_DAYS) -> i
     """Delete every switch's rows older than ``keep_days``. Returns how many went."""
     cursor = conn.execute("DELETE FROM history WHERE ts < ?", (now - keep_days * 86400,))
     conn.commit()
+    purge_events(conn, now)
     return cursor.rowcount
 
 
@@ -217,6 +223,8 @@ class Sampler:
         # Why each switch's running configuration could not be read last time, to log it
         # when it starts and when it ends rather than every minute.
         self._config_problems: dict[int, str] = {}
+        # The same for the read of what changed (app/switch_events.py).
+        self._event_problems: dict[int, str] = {}
 
     def _measured_ports(self, switch_id: int, ports: list[Port], moment: float) -> list[Port]:
         """``ports`` with In and Out worked out from how far the byte counters
@@ -311,6 +319,7 @@ class Sampler:
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
         change, known = self._watch_config(connection, target, moment)
+        self._watch_events(connection, target, data[2], moment)
         self._alert(
             connection,
             moment,
@@ -359,6 +368,34 @@ class Sampler:
             log.exception("watching the configuration failed")
             return None, False
 
+    def _watch_events(
+        self, connection: SwitchConnection, target: SwitchTarget, ports: list[Port], moment: float
+    ) -> None:
+        """Read what a person would not notice (the address table, neighbors,
+        port-channels, features, the last restart) and store what differs from the
+        read before (``app/switch_events.py``). ``ports`` is this sample's reading of
+        the interfaces. A failure is logged when it starts and when it ends; it never
+        costs the sample."""
+        try:
+            status, reading = read_switch(
+                target, lambda client: read_events(client, ports), self._transport()
+            )
+            problem = "" if reading is not None else status.message
+            if problem != self._event_problems.get(connection.id, ""):
+                if problem:
+                    log.warning("cannot read what changed on the switch: %s", problem)
+                else:
+                    log.info("what changed on the switch can be read again")
+                self._event_problems[connection.id] = problem
+            if reading is None:
+                return
+            with open_db(self._settings.db_path) as conn:
+                found = watch(conn, connection.id, reading, get_labels(conn, connection.id), moment)
+            if found:
+                log.info("found %d change(s) on %s", len(found), connection.host)
+        except Exception:
+            log.exception("watching what changed on the switch failed")
+
     def _tell_sflow(self, switch_id: int, target: SwitchTarget) -> None:
         """Give the sFlow collector each port's untagged VLAN, read from the
         switch. Only while the collector listens; a failure is logged and never
@@ -389,6 +426,8 @@ class Sampler:
             del self._monitors[gone]
         for gone in set(self._config_problems) - known:
             del self._config_problems[gone]
+        for gone in set(self._event_problems) - known:
+            del self._event_problems[gone]
         failures = []
         for connection in connections:
             failed = self.sample_switch(connection.id, moment)

@@ -51,6 +51,7 @@ from app.routes.ports import FILTERS, ports_link, ports_summary
 from app.sflow import vlan_cards
 from app.switch_choice import selected_switch_id
 from app.switch_connection import SwitchConnection
+from app.switch_events import dashboard_changes
 from app.switch_setup import load_dashboard_status, read_switch
 from app.traffic import busiest_devices, device_traffic, port_device
 from app.users import get_user
@@ -206,6 +207,9 @@ def live_dashboard(
             else []
         )
         account = get_user(conn, username)
+        recent_changes, changes_new = dashboard_changes(
+            conn, account.id if account else None, connection.id
+        )
         attention, dismissed = (
             shown_attention(
                 conn,
@@ -233,6 +237,8 @@ def live_dashboard(
                 "data": data,
                 "attention": attention,
                 "attention_dismissed": dismissed,
+                "recent_changes": recent_changes,
+                "changes_new": changes_new,
                 "dashboard_back": "/" + dashboard_query(color),
                 "history_on": request.app.state.settings.history_interval > 0,
                 "live_at": int(max(answer.read_at, ports.read_at)),

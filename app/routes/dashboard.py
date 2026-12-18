@@ -55,6 +55,7 @@ from app.routes.live import (
 from app.routes.ports import ports_link
 from app.switch import Dashboard
 from app.switch_connection import set_switch_identity
+from app.switch_events import Recorded, dashboard_changes
 from app.switch_setup import ConnectionStatus, load_dashboard_status
 
 router = APIRouter()
@@ -90,6 +91,8 @@ def dashboard(
     tiles: list[HealthTile] = []
     attention: list[Attention] = []
     dismissed = 0
+    recent_changes: list[Recorded] = []
+    changes_new = 0
     ports_face = None
     ports_problem = ""
     color = strip_mode(color)
@@ -120,6 +123,9 @@ def dashboard(
                 floor=request.app.state.settings.live_min_interval,
             )
             account = current_account(request)
+            recent_changes, changes_new = dashboard_changes(
+                conn, account.id if account else None, connection.id
+            )
             attention, dismissed = shown_attention(
                 conn,
                 account.id if account else None,
@@ -144,6 +150,8 @@ def dashboard(
             "data": data,
             "attention": attention,
             "attention_dismissed": dismissed,
+            "recent_changes": recent_changes,
+            "changes_new": changes_new,
             "dashboard_back": "/" + dashboard_query(color),
             "history_on": request.app.state.settings.history_interval > 0,
             "live_page": HEALTH,

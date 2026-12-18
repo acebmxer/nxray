@@ -444,6 +444,42 @@ _MIGRATIONS: list[str] = [
     );
     ALTER TABLE alert_settings ADD COLUMN rule_config_changes INTEGER NOT NULL DEFAULT 0;
     """,
+    # 20 -> 21: the Changes page (app/switch_events.py, issue #186). switch_events holds
+    # one line per difference found between two reads of a switch; events_state the last
+    # read's links, features, port-channels, neighbors and restart (as JSON), which the
+    # next read is compared with; known_macs each address the switch has had and the port
+    # it was last seen on; events_seen when each NXray account last opened the page.
+    """
+    CREATE TABLE switch_events (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        switch_id INTEGER NOT NULL,
+        at        REAL NOT NULL,
+        kind      TEXT NOT NULL,
+        words     TEXT NOT NULL,
+        href      TEXT NOT NULL DEFAULT '',
+        port      TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX switch_events_by_switch ON switch_events (switch_id, id);
+    CREATE TABLE events_state (
+        switch_id INTEGER PRIMARY KEY,
+        state     TEXT NOT NULL,
+        at        REAL NOT NULL
+    );
+    CREATE TABLE known_macs (
+        switch_id INTEGER NOT NULL,
+        mac       TEXT NOT NULL,
+        vlan      TEXT NOT NULL,
+        port      TEXT NOT NULL,
+        last_seen REAL NOT NULL,
+        PRIMARY KEY (switch_id, mac, vlan)
+    );
+    CREATE TABLE events_seen (
+        user_id   INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        switch_id INTEGER NOT NULL,
+        seen_at   REAL NOT NULL,
+        PRIMARY KEY (user_id, switch_id)
+    );
+    """,
 ]
 
 

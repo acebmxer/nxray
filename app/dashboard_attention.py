@@ -33,7 +33,6 @@ import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from urllib.parse import quote
 
 from app.config_auto import KNOWN, outside_change
 from app.history import PORT_ERRORS, PORT_RESETS, recent_totals
@@ -46,6 +45,7 @@ from app.switch import (
     SystemInfo,
     health_problem_items,
 )
+from app.switch_events import port_page, port_title
 
 # How far back the ports are looked at.
 WINDOW_SECONDS = 3600
@@ -130,15 +130,9 @@ def config_attention(conn: sqlite3.Connection, switch_id: int) -> Attention | No
     )
 
 
-def port_page(name: str) -> str:
-    """A port's own page."""
-    return f"/ports/detail?name={quote(name, safe='')}"
-
-
 def _named(name: str, port: Port | None, labels: Mapping[str, str]) -> str:
     """ "Ethernet1/5 (NAS)": the port with its NXray label, else its description."""
-    what = labels.get(name, "").strip() or (port.description.strip() if port else "")
-    return f"{name} ({what})" if what else name
+    return port_title(name, port.description if port else "", labels)
 
 
 def _count(number: float, one: str, many: str) -> str:

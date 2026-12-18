@@ -64,7 +64,7 @@ configuration) and act on events with EEM applets, send its messages with Smart 
 and VLAN access maps, size the TCAM regions, set port security, DHCP snooping,
 the DHCP relay, dynamic ARP inspection and IP Source Guard, keep backups of the
 switch's configuration (taken by hand or by a schedule), compare them and roll back to one, be warned when the configuration changes outside NXray, restart the switch,
-see who changed what in an activity log, be told by e-mail or webhook
+see who changed what in an activity log, see on a Changes page what changed on the switch while nobody was watching (a link that went down or came up, a new or moved device, a neighbor that appeared or went, a port-channel's members, a feature turned on or off, a restart), be told by e-mail or webhook
 (JSON, Slack or Discord) when the switch cannot be reached, runs hot, loses a
 fan or power supply, runs out of CPU or memory, or a port goes down or
 collects errors, turn switch features

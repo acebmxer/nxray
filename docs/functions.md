@@ -949,6 +949,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `config_reload` | `(request, username, csrf, admin_user, admin_password, ssh_port, save, confirm) -> Response` | `POST /config/reload`: with the restart rules in the role (v18) and nothing unsaved, restarts at once over NX-API; otherwise shows what is unsaved, saves first when asked (NXray's account) and restarts over NX-API, or over SSH with the switch admin login (never stored) while the role is older; admins only | router | v0.1.0 |
 | `activity_page` | `(request, username, user, area, search) -> Response` | `GET /activity?user=&area=&search=`: who changed what through NXray, newest first; admins only | router | v0.1.0 |
 | `activity_download` | `(request, username, user, area, search) -> Response` | `GET /activity.csv`: the same list as a CSV file | router | v0.1.0 |
+| `changes_page` | `(request, username, kind, when, search) -> Response` | `GET /changes?kind=&when=&search=`: what changed on the switch, newest first, with what is new since this account's last visit; opening it counts as a visit | router | v0.4.4 |
 | `alerts_page` | `(request, username) -> Response` | `GET /alerts`: the problems open now, the rules, e-mail, webhooks and the alerts sent; admins only | router | v0.1.0 |
 | `alerts_rules` | `(request, username) -> Response` | `POST /alerts/rules`: what NXray alerts on | router | v0.1.0 |
 | `alerts_email` | `(request, username, csrf, host, port, security, smtp_username, smtp_password, clear_password, sender, recipients) -> Response` | `POST /alerts/email`: the mail server and addresses; an empty password keeps the stored one | router | v0.1.0 |
@@ -2287,6 +2288,25 @@ and deleted from the page).
 | `accept_changes` | `(conn, switch_id, running, now) -> None` | Takes the running configuration as the one NXray knows; the notice goes | `routes/config_page` | v0.4.4 |
 | `check_running` | `(conn, switch_id, running, started) -> OutsideChange \| None` | Compares one read of the running configuration with the one NXray knew; a difference counts as outside once a second read still sees it and NXray made no change since | `history.Sampler` | v0.4.4 |
 
+## `app/switch_events.py` — what changed on the switch since anyone last looked
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `read_events` | `(client, ports) -> Reading` | One read of the tables the comparison needs (features, MAC table, port-channels, last restart, CDP and LLDP neighbors) plus each interface's link state from the sample | `history.Sampler` | v0.4.4 |
+| `port_title` | `(name, description, labels) -> str` | A port's name with its NXray label, else its description: `Ethernet1/5 (NAS)` | `watch`, `dashboard_attention` | v0.4.4 |
+| `port_page` | `(name) -> str` | A port's own page's address | `compare`, `address_events`, `dashboard_attention` | v0.4.4 |
+| `compare` | `(old, new, title) -> list[Event]` | The differences between two states: restart, links, port-channel members, neighbors, features; a part either state does not know is not a change | `watch` | v0.4.4 |
+| `address_events` | `(known, macs, title) -> tuple[list[Event], dict]` | New and moved addresses against those the switch has had, at most `MAC_LINES_PER_READ` lines and one summing up the rest; the table to remember | `watch` | v0.4.4 |
+| `load_state` | `(conn, switch_id) -> State \| None` | What the last read found; None for a switch not read before | `watch` | v0.4.4 |
+| `load_known_macs` | `(conn, switch_id) -> dict` | Each (address, VLAN) a switch has had and the port it was last seen on | `watch` | v0.4.4 |
+| `watch` | `(conn, switch_id, reading, labels, now) -> list[Event]` | Compares a read with the one before, stores the lines and remembers the read; the first read stores nothing but what is there | `history.Sampler` | v0.4.4 |
+| `purge` | `(conn, now, keep_days=30) -> int` | Deletes the lines, and the addresses not seen in that long, of every switch | `history.purge` | v0.4.4 |
+| `list_events` | `(conn, switch_id, *, kind="", since=0.0, search="", limit=500) -> list[Recorded]` | A switch's lines newest first, filtered by kind, time and text (taken literally) | `dashboard_changes`, `routes/changes` | v0.4.4 |
+| `last_visit` | `(conn, user_id, switch_id) -> float` | When an account last opened the Changes page; 0 when never | `dashboard_changes`, `routes/changes` | v0.4.4 |
+| `mark_visited` | `(conn, user_id, switch_id, now) -> None` | Notes that an account opened the Changes page | `routes/changes` | v0.4.4 |
+| `count_since` | `(conn, switch_id, since) -> int` | How many lines are newer than a time | `dashboard_changes` | v0.4.4 |
+| `dashboard_changes` | `(conn, user_id, switch_id, limit=5) -> tuple[list[Recorded], int]` | The Dashboard's newest lines of the last seven days, and how many are new since the account's last visit | `routes/dashboard`, `routes/live` | v0.4.4 |
+
 ## `app/activity.py` — the activity log
 
 | Function | Signature | Does | Used by | Since |
@@ -2428,7 +2448,7 @@ and keeps the committed copy when the IEEE cannot be reached.
 | `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
 | `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
 | `config_attention` | `(conn, switch_id) -> Attention \| None` | The line for a change made outside NXray to the switch's configuration, linked to the comparison of the configuration NXray knew with the running one; kept under the moment it was first seen | `needs_attention` | v0.4.4 |
-| `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
+| `port_page` | `(name) -> str` | A port's own page's address; defined in `switch_events` and imported by `dashboard_attention` | `port_attention`, `switch_events.compare` | v0.4.3 |
 | `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
 | `shown_attention` | `(conn, user_id, switch_id, lines) -> tuple[list[Attention], int]` | The lines an account has not dismissed and how many it has; forgets a dismissal whose problem is no longer in `lines`, so it shows again if it comes back | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `undismiss` | `(conn, user_id, switch_id) -> None` | Shows every problem an account dismissed on a switch again | `routes/dashboard.dashboard_attention` | v0.4.3 |

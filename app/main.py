@@ -38,6 +38,7 @@ from app.routes import (
     analytics,
     auth,
     callhome,
+    changes,
     commands,
     config_page,
     copp,
@@ -330,6 +331,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(config_page.router)
     app.include_router(commands.router)
     app.include_router(activity.router)
+    app.include_router(changes.router)
     app.include_router(alerts.router)
     app.include_router(features.router)
     app.include_router(users.router)

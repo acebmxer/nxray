@@ -11,6 +11,22 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **A Changes page: what changed on the switch since anyone last looked (#186).** Each time
+  history reads the switch, NXray also reads its links, MAC address table, CDP and LLDP
+  neighbors, port-channels, features and last restart, compares them with the read before and
+  keeps one line for each difference: a link that went down or came up, a device seen for the
+  first time or on another port, a neighbor that appeared, changed or went, a port-channel that
+  gained or lost a member, a feature turned on or off, a restart. The new **Changes** page (in
+  the Monitor menu, for every account) lists them newest first, filtered by kind, time (the last
+  hour to 30 days, or since the account's last visit) and text, marks the lines newer than the
+  account's last visit as New, and links each line to the port, the Features page, the
+  port-channels or the switch log. The Dashboard has a **Recent changes** card with the newest
+  five and how many are new. A change is found even if NXray was stopped when it happened. A
+  MAC address counts as new only the first time the switch has it, and as moved when it shows
+  on another port, not when it ages out and returns; more than 20 new or moved addresses in one
+  read are summed up in one line. Lines are kept for 30 days; the first read of a switch only
+  records what is there. Not tried on a switch: the extra reads each minute.
+
 - **Automatic config backups, and a warning when the switch's configuration changes outside
   NXray (#185).** The Config page's **Automatic backups** card has NXray take a backup of the
   running configuration every day or every week at an hour of the time zone chosen on the

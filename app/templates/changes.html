@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Changes — NXray{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Changes</h1>
+<p class="lead">What changed on the switch while nobody was watching, found by NXray's regular reads: a link that went down or came up, a device seen for the first time or on another port, a neighbor that appeared, changed or went, a port-channel that gained or lost a member, a feature turned on or off, a restart. Newest first; kept for {{ keep_days }} days. Changes made through NXray are listed too; the Activity page says who made them.</p>
+
+{% if not connection %}
+<section class="card"><p>No switch is set up yet.</p></section>
+{% else %}
+{% if not history_on %}
+<p class="alert alert-error" role="alert">History is switched off (<code>NXRAY_HISTORY_INTERVAL=0</code>), so nothing is read in the background and nothing new is found.</p>
+{% endif %}
+<section class="card">
+  <form method="get" action="/changes" class="row-form search-form">
+    <select name="kind" aria-label="Kind of change">
+      <option value="" {% if not kind %}selected{% endif %}>Every kind</option>
+      {% for key, label in kinds.items() %}<option value="{{ key }}" {% if kind == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="when" aria-label="When">
+      {% for key, label in ranges.items() %}<option value="{{ key }}" {% if when == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      <option value="{{ since_visit }}" {% if when == since_visit %}selected{% endif %}>Since my last visit</option>
+    </select>
+    <input name="search" aria-label="Search" type="text" value="{{ search }}" maxlength="100" spellcheck="false" placeholder="A port, an address, a name">
+    <button type="submit" class="btn btn-quiet">Show</button>
+    {% if kind or search or when != "30d" %}<a class="btn btn-quiet" href="/changes">Show all</a>{% endif %}
+  </form>
+  {% if entries %}
+  <p class="note">{{ entries|length }} change{{ "" if entries|length == 1 else "s" }}{% if entries|length == limit %} (the newest {{ limit }}; narrow the list to see older ones){% endif %}.{% if visited %} You last looked {{ visited|local_time(seconds=False) }}; lines newer than that are marked New.{% endif %}</p>
+  <table class="table table-devices">
+    <thead><tr><th>When</th><th>Kind</th><th>Change</th><th></th></tr></thead>
+    <tbody>
+      {% for e in entries %}
+      <tr>
+        <td class="mono">{{ e.at|local_time }}</td>
+        <td>{{ e.kind_label }}</td>
+        <td class="wrap">{{ e.words }}{% if visited and e.at > visited %} <span class="badge badge-warn">New</span>{% endif %}</td>
+        <td>{% if e.href %}<a href="{{ e.href }}">Look</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif kind or search or when != "30d" %}
+  <p>No change matches.</p>
+  {% else %}
+  <p>No change has been found yet. NXray records what is on the switch at its first read and lists what differs from then on.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}
