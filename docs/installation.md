@@ -356,7 +356,8 @@ instead, its average over the last 30 seconds only.
 
 ## Alerts
 
-The **Alerts** page (admins only) sends an e-mail, a webhook or both when a
+The **Alerts** page (admins only) sends an e-mail, a webhook, a push to a phone
+(ntfy, Telegram or Pushover) or any of them when a
 switch needs attention, and again when the problem is over. With several
 switches every alert names its switch (`leaf1 (192.0.2.10)`), and the rules
 and destinations are the same for all of them. It is checked
@@ -379,7 +380,7 @@ What can be alerted on:
 
 Each problem is sent once when it starts and once when it is resolved, also
 across a restart of NXray. Everything found in one check goes out as one
-e-mail and one POST to each webhook. The page lists what is open now and the
+e-mail, one POST to each webhook and one push to each push channel. The page lists what is open now and the
 alerts sent in the last 90 days with how each delivery went; **Send a test**
 buttons send one at once.
 
@@ -397,13 +398,32 @@ Anything that answers with a 2xx status counts as delivered. NXray's own
 format can be signed: with a signing secret, each POST carries
 `X-NXray-Signature: sha256=<HMAC-SHA256 of the body with the secret>`.
 
-The SMTP password and each webhook's URL and secret are stored encrypted with
+**Push channels**, up to ten, send the same text as the e-mail to a phone, each
+with its own **Send a test** button, the same rules and the same Sent list as
+the webhooks. A channel is one of:
+
+- **ntfy**: the topic, optionally the address of your own server (empty is the
+  public `https://ntfy.sh`) and an access token. On a public server the topic
+  is the password, so pick a long one nobody can guess. A token is sent only
+  over `https://`. A problem goes out with ntfy's high priority.
+- **Telegram**: the token of a bot made with @BotFather and a chat id (a number,
+  or `@name` for a channel the bot is an administrator of). Send the bot a
+  message first, or it cannot write to you.
+- **Pushover**: the application token and your user key, 30 letters and digits
+  each.
+
+When a service refuses an alert, the Sent list says what it answered (such as
+`Telegram ... failed: it answered HTTP 401: Unauthorized`).
+
+The SMTP password, each webhook's URL and secret and each push channel's
+topic, tokens and keys are stored encrypted with
 a key derived from `NXRAY_SECRET_KEY`, like the switch login; after a change
-of that key, type the password and add the webhooks again (the page says so
+of that key, type the password and add the webhooks and channels again (the page says so
 when an alert cannot be sent for that reason). The page shows only a
 webhook's scheme and host, since a Slack or Discord URL is itself the
-password. NXray reaches the mail server and the webhooks from the container: e-mail
-directly, webhooks through the proxy in `HTTPS_PROXY` when one is set.
+password, and only the service and host of a push channel. NXray reaches the mail
+server, the webhooks and the push services from the container: e-mail
+directly, the rest through the proxy in `HTTPS_PROXY` when one is set.
 
 ## Building from a clone
 

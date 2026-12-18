@@ -120,7 +120,7 @@ prose columns; those are a reviewer's job.
 | Keep a backup of the switch's configuration, compare two configurations, or roll back | `app/config_tools.py` (`store_backup`, `config_diff`, `load_configs`); commands from `NxapiClient.create_checkpoint`, `delete_checkpoint`, `rollback_to_checkpoint` |
 | Split a configuration's text into its top-level lines and the lines under them | `app/config_tools.py`, `config_sections` |
 | Record a change in the activity log, or list the log | `dependencies.note_activity` from a route; `app/activity.py` (`record_activity`, `list_activity`) |
-| Send an alert by e-mail or webhook, notice a problem in a sample, or keep the alert settings | `app/alerts.py` (`AlertMonitor`, `dispatch`, `notify_change`, `deliver`, `send_test`); checked from `history.Sampler` |
+| Send an alert by e-mail, webhook or push (ntfy, Telegram, Pushover), notice a problem in a sample, or keep the alert settings | `app/alerts.py` (`AlertMonitor`, `dispatch`, `notify_change`, `deliver`, `send_test`); checked from `history.Sampler` |
 | Read the switch's route table | `app/routing_protocols.py`, `load_overview` / `parse_routes` |
 | Read, add or remove static routes | `app/routing.py` (`load_routing`, `plan_add_static_route`, `plan_remove_static_route`); command from `NxapiClient.set_static_route` |
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
@@ -950,7 +950,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `activity_page` | `(request, username, user, area, search) -> Response` | `GET /activity?user=&area=&search=`: who changed what through NXray, newest first; admins only | router | v0.1.0 |
 | `activity_download` | `(request, username, user, area, search) -> Response` | `GET /activity.csv`: the same list as a CSV file | router | v0.1.0 |
 | `changes_page` | `(request, username, kind, when, search) -> Response` | `GET /changes?kind=&when=&search=`: what changed on the switch, newest first, with what is new since this account's last visit; opening it counts as a visit | router | v0.4.4 |
-| `alerts_page` | `(request, username) -> Response` | `GET /alerts`: the problems open now, the rules, e-mail, webhooks and the alerts sent; admins only | router | v0.1.0 |
+| `alerts_page` | `(request, username) -> Response` | `GET /alerts`: the problems open now, the rules, e-mail, webhooks, push channels and the alerts sent; admins only | router | v0.1.0 |
 | `alerts_rules` | `(request, username) -> Response` | `POST /alerts/rules`: what NXray alerts on | router | v0.1.0 |
 | `alerts_email` | `(request, username, csrf, host, port, security, smtp_username, smtp_password, clear_password, sender, recipients) -> Response` | `POST /alerts/email`: the mail server and addresses; an empty password keeps the stored one | router | v0.1.0 |
 | `alerts_email_delete` | `(request, username, csrf) -> Response` | `POST /alerts/email/delete`: forgets the e-mail settings | router | v0.1.0 |
@@ -958,6 +958,9 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `alerts_webhook_add` | `(request, username, csrf, name, url, format, secret) -> Response` | `POST /alerts/webhook/add`: keeps a webhook, URL and secret encrypted | router | v0.1.0 |
 | `alerts_webhook_delete` | `(request, username, csrf, id) -> Response` | `POST /alerts/webhook/delete`: forgets one webhook | router | v0.1.0 |
 | `alerts_webhook_test` | `(request, username, csrf, id) -> Response` | `POST /alerts/webhook/test`: sends a test to one webhook now | router | v0.1.0 |
+| `alerts_channel_add` | `(request, username) -> Response` | `POST /alerts/channel/add`: keeps an ntfy, Telegram or Pushover channel, its tokens, keys and topic encrypted | router | v0.4.4 |
+| `alerts_channel_delete` | `(request, username, csrf, id) -> Response` | `POST /alerts/channel/delete`: forgets one push channel | router | v0.4.4 |
+| `alerts_channel_test` | `(request, username, csrf, id) -> Response` | `POST /alerts/channel/test`: sends a test to one push channel now | router | v0.4.4 |
 | `check_stp_place` | `(page, ident) -> None` | Refuses a port that is not a switched front port or port-channel on the switch, or a VLAN the switch lacks | `SITE.check_place` | v0.1.0 |
 | `render_routing_page` | `(request, username, *, error=None, notice=None) -> Response` | Reads the switch and shows the Routing page with a message | `switch_save` | v0.1.0 |
 | `routing_page` | `(request, username) -> Response` | `GET /routing?vlan=`: VLAN interfaces and routed ports with their addresses, the VRFs and the static routes, read live; every role looks, operators and admins change; `vlan` picks that VLAN in the make form | router | v0.1.0 |
@@ -2316,7 +2319,7 @@ and deleted from the page).
 | `activity_choices` | `(conn) -> tuple[list[str], list[str]]` | The accounts and areas in the log, for the filters | `routes/activity` | v0.1.0 |
 | `activity_csv` | `(entries) -> str` | The entries as CSV, with cells that start like a formula made inert | `routes/activity` | v0.1.0 |
 
-## `app/alerts.py` — alerts by e-mail and webhook
+## `app/alerts.py` — alerts by e-mail, webhook and push
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
@@ -2333,6 +2336,10 @@ and deleted from the page).
 | `add_webhook` | `(conn, name, url, fmt, secret, secret_key) -> int` | Stores a webhook with its URL and secret encrypted, at most `MAX_WEBHOOKS` | `routes/alerts.alerts_webhook_add` | v0.1.0 |
 | `list_webhooks` | `(conn) -> list[Webhook]` | The webhooks without their URLs and secrets | `routes/alerts` | v0.1.0 |
 | `delete_webhook` | `(conn, webhook_id) -> Webhook \| None` | Deletes one webhook | `routes/alerts.alerts_webhook_delete` | v0.1.0 |
+| `validate_channel` | `(kind, name, values) -> tuple[str, dict, str]` | Checks a push channel (ntfy, Telegram or Pushover): name, its settings and what the page may show of it; refuses a token over plain http | `routes/alerts.alerts_channel_add` | v0.4.4 |
+| `add_channel` | `(conn, kind, name, config, shown, secret_key) -> int` | Stores a push channel with its settings encrypted, at most `MAX_CHANNELS` | `routes/alerts.alerts_channel_add` | v0.4.4 |
+| `list_channels` | `(conn) -> list[Channel]` | The push channels without their tokens, keys and topics | `routes/alerts` | v0.4.4 |
+| `delete_channel` | `(conn, channel_id) -> Channel \| None` | Deletes one push channel | `routes/alerts.alerts_channel_delete` | v0.4.4 |
 | `list_open` | `(conn, switch_id=None) -> list[OpenProblem]` | The problems open now on one switch or (None) every switch, oldest first; each names its switch when there are several | `AlertMonitor`, `save_rules`, `routes/alerts` | v0.1.0 |
 | `update_open` | `(conn, switch_id, now, found) -> list[AlertEvent]` | Stores the problems found now on a switch: new ones are alerts, open ones not found are resolved | `AlertMonitor` | v0.1.0 |
 | `log_alerts` | `(conn, now, events, delivery, switch="") -> list[int]` | Keeps events in the alert log with the switch they name, and deletes lines older than `KEEP_DAYS` | `dispatch`, `send_test` | v0.1.0 |
@@ -2345,12 +2352,14 @@ and deleted from the page).
 | `webhook_payload` | `(fmt, events, switch, now) -> dict` | The JSON body: NXray's own (text and events), Slack's `text` or Discord's `content` | `post_webhook` | v0.1.0 |
 | `signature` | `(secret, body) -> str` | `sha256=<HMAC-SHA256 of the body>`, the `X-NXray-Signature` header | `post_webhook` | v0.1.0 |
 | `send_email` | `(email, password, subject, text, now=None) -> None` | Sends one e-mail over STARTTLS, SSL/TLS or plain, checking the certificate; raises on failure | `deliver` | v0.1.0 |
+| `channel_request` | `(kind, config, events, switch, now) -> tuple[str, dict, dict]` | The address, JSON body and headers that send an alert to ntfy, Telegram or Pushover, cut to each service's length limit | `post_channel` | v0.4.4 |
+| `post_channel` | `(kind, config, events, switch, now, transport=None) -> None` | Sends one alert to a push channel; raises with the service's own reason and without the address, token or keys | `deliver` | v0.4.4 |
 | `post_webhook` | `(url, fmt, secret, events, switch, now, transport=None) -> None` | POSTs one alert, signed when there is a secret; raises without the URL in the message | `deliver` | v0.1.0 |
-| `deliver` | `(conn, secret_key, events, switch, now, transport=None, *, webhook_id=None, email_only=False) -> str` | Sends by e-mail and to every webhook (or one, for a test); how it went, in words | `dispatch`, `send_test` | v0.1.0 |
+| `deliver` | `(conn, secret_key, events, switch, now, transport=None, *, webhook_id=None, channel_id=None, email_only=False) -> str` | Sends by e-mail, to every webhook and to every push channel (or one, for a test); how it went, in words | `dispatch`, `send_test` | v0.1.0 |
 | `switch_label` | `(connection: SwitchConnection \| None) -> str` | A switch as alerts name it, `leaf1 (192.0.2.10)`; empty for none | `history.Sampler`, `dependencies.note_activity`, `routes/alerts` | v0.1.0 |
 | `dispatch` | `(settings, events, switch, transport=None, *, background=True, now=None) -> None` | Logs events about the switch named `switch` and sends them on a thread of their own; never raises | `history.Sampler`, `notify_change` | v0.1.0 |
 | `notify_change` | `(settings, username, area, what, switch="", transport=None, *, background=True) -> None` | Sends a change made through NXray to that switch (empty: to NXray itself) when the rules ask for it; never raises | `dependencies.note_activity` | v0.1.0 |
-| `send_test` | `(settings, transport=None, *, switch="", webhook_id=None, email_only=False) -> str` | Sends a test alert naming that switch now and waits for it | `routes/alerts` | v0.1.0 |
+| `send_test` | `(settings, transport=None, *, switch="", webhook_id=None, channel_id=None, email_only=False) -> str` | Sends a test alert naming that switch now and waits for it | `routes/alerts` | v0.1.0 |
 
 `AlertMonitor(switch_id)` (class) remembers, for one switch, between samples which ports were up, how long
 CPU or memory has been over its limit and how many reads failed in a row:

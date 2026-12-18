@@ -480,6 +480,19 @@ _MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, switch_id)
     );
     """,
+    # 21 -> 22: push channels for alerts (app/alerts.py, issue #187): ntfy, Telegram and
+    # Pushover. config_encrypted holds the tokens, keys and topic (as JSON, AES-GCM
+    # encrypted like a webhook's URL); shown is what the Alerts page may say of it.
+    """
+    CREATE TABLE alert_channels (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        name             TEXT NOT NULL,
+        kind             TEXT NOT NULL,
+        config_encrypted TEXT NOT NULL,
+        shown            TEXT NOT NULL,
+        created_at       REAL NOT NULL
+    );
+    """,
 ]
 
 

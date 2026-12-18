@@ -64,8 +64,8 @@ configuration) and act on events with EEM applets, send its messages with Smart 
 and VLAN access maps, size the TCAM regions, set port security, DHCP snooping,
 the DHCP relay, dynamic ARP inspection and IP Source Guard, keep backups of the
 switch's configuration (taken by hand or by a schedule), compare them and roll back to one, be warned when the configuration changes outside NXray, restart the switch,
-see who changed what in an activity log, see on a Changes page what changed on the switch while nobody was watching (a link that went down or came up, a new or moved device, a neighbor that appeared or went, a port-channel's members, a feature turned on or off, a restart), be told by e-mail or webhook
-(JSON, Slack or Discord) when the switch cannot be reached, runs hot, loses a
+see who changed what in an activity log, see on a Changes page what changed on the switch while nobody was watching (a link that went down or came up, a new or moved device, a neighbor that appeared or went, a port-channel's members, a feature turned on or off, a restart), be told by e-mail, webhook
+(JSON, Slack or Discord) or a push to your phone (ntfy, Telegram or Pushover) when the switch cannot be reached, runs hot, loses a
 fan or power supply, runs out of CPU or memory, or a port goes down or
 collects errors, turn switch features
 such as LLDP on and off, change the switch's address or repair NXray's switch login
@@ -467,7 +467,7 @@ default: *(built)*.
     dynamic ARP inspection, IP Source Guard, an activity log of who changed
     what in NXray, config diff, backup, rollback and restarting the switch.
     *(built)*
-19. **Alerts** by e-mail and webhook. *(built)*
+19. **Alerts** by e-mail, webhook, ntfy, Telegram and Pushover. *(built)*
 20. **Several switches** in one NXray: add more on the Switch page, pick one
     in the top bar; each has its own history, port labels, backups and
     alerts. *(built)*

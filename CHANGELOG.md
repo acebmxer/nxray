@@ -11,6 +11,19 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **More alert channels: ntfy, Telegram and Pushover (#187).** The Alerts page has a new **Phone
+  push** section, next to e-mail and webhooks, for up to ten channels: an ntfy topic (on the public
+  ntfy.sh or your own server, with an optional access token, which is refused over plain http), a
+  Telegram chat (bot token and chat id, or `@channel`) or a Pushover user (application token and
+  user key). Each gets the same alerts as the e-mail and the webhooks, by the same rules and
+  with the same Sent list, and has its own **Send a test** and **Delete** buttons; a problem goes
+  to ntfy with high priority. The topic, tokens and keys are stored encrypted like the e-mail
+  password and never shown again (the page shows the service and host only), and a refusal by a
+  service is reported with its own reason, such as `Telegram chat failed: it answered HTTP 401:
+  Unauthorized`, never with the address or a key in it. After a change of `NXRAY_SECRET_KEY`
+  the channels are added again, like the webhooks. Tried against mocked services only, not
+  against ntfy, Telegram or Pushover themselves.
+
 - **A Changes page: what changed on the switch since anyone last looked (#186).** Each time
   history reads the switch, NXray also reads its links, MAC address table, CDP and LLDP
   neighbors, port-channels, features and last restart, compares them with the read before and

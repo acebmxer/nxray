@@ -26,6 +26,9 @@ from tests.conftest import load_fixture
 from tests.fake_switch import ADMIN_PASSWORD, FakeSwitch
 
 HOOK_URL = "https://hooks.example.com/services/T000/B000/secret-token"
+BOT_TOKEN = "123456789:AAEhBP0av28bQ_pTo-secretsecretsecret"
+PUSHOVER_KEY = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG"
+PUSHOVER_APP = "azGDORePK8gMaC0QOYAMyEEuzJnyUi"
 
 
 def _text(page: str) -> str:
@@ -417,7 +420,7 @@ def test_failures_are_reported_without_the_webhook_url(settings: Settings, smtp)
 def test_nothing_set_up_is_said(settings: Settings) -> None:
     with _db(settings) as conn:
         outcome = alerts.deliver(conn, settings.secret_key, [AlertEvent("test", "x")], "", 0.0)
-    assert outcome == "Not sent: no e-mail or webhook is set up."
+    assert outcome == "Not sent: no e-mail, webhook or push channel is set up."
 
 
 def test_a_stored_secret_that_cannot_be_read_says_so(settings: Settings, smtp) -> None:
@@ -663,3 +666,234 @@ def test_the_page_lists_open_problems_and_warns_when_history_is_off(
     page = _text(logged_in.get("/alerts").text)
     assert "Fan Fan2 reports Failure." in page
     assert "History is off" in page  # the test settings turn history off
+
+
+# ---- push channels: ntfy, Telegram, Pushover (#187) ----
+
+NTFY = {"server": "", "topic": "nxray-topic-9f3a", "token": "tk_abcdefghijk"}
+TELEGRAM = {"bot_token": BOT_TOKEN, "chat_id": "-100123456"}
+PUSHOVER = {"app_token": PUSHOVER_APP, "user_key": PUSHOVER_KEY}
+
+
+def _add_channel(settings: Settings, conn, kind: str, values: dict[str, str], name: str = "phone"):
+    name, config, shown = alerts.validate_channel(kind, name, values)
+    return alerts.add_channel(conn, kind, name, config, shown, settings.secret_key)
+
+
+def test_validate_channel_checks_each_service() -> None:
+    name, config, shown = alerts.validate_channel("ntfy", " My  phone ", NTFY)
+    assert (name, shown) == ("My phone", "https://ntfy.sh/…")
+    assert config == {
+        "server": "https://ntfy.sh",
+        "topic": "nxray-topic-9f3a",
+        "token": "tk_abcdefghijk",
+    }
+    assert (
+        alerts.validate_channel("telegram", "t", TELEGRAM)[2] == "api.telegram.org, chat -100123456"
+    )
+    assert alerts.validate_channel("telegram", "t", {**TELEGRAM, "chat_id": "@mychannel"})[1][
+        "chat_id"
+    ]
+    assert alerts.validate_channel("pushover", "p", PUSHOVER)[2] == "api.pushover.net"
+    own = alerts.validate_channel("ntfy", "n", {**NTFY, "server": "https://ntfy.example.com/sub/"})
+    assert own[1]["server"] == "https://ntfy.example.com/sub"
+    # a plain-http server is fine without a token
+    assert alerts.validate_channel(
+        "ntfy", "n", {**NTFY, "server": "http://10.0.0.5:8080", "token": ""}
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ("sms", "x", NTFY),
+        ("ntfy", "", NTFY),
+        ("ntfy", "x" * 65, NTFY),
+        ("ntfy", "x", {**NTFY, "topic": ""}),
+        ("ntfy", "x", {**NTFY, "topic": "a/b"}),
+        ("ntfy", "x", {**NTFY, "topic": "to\npic"}),
+        ("ntfy", "x", {**NTFY, "server": "ftp://ntfy.sh"}),
+        ("ntfy", "x", {**NTFY, "server": "https://user:pw@ntfy.sh"}),
+        ("ntfy", "x", {**NTFY, "server": "https://ntfy.sh/?x=1"}),
+        ("ntfy", "x", {**NTFY, "server": "http://ntfy.example.com"}),  # token over http
+        ("ntfy", "x", {**NTFY, "token": "has space"}),
+        ("telegram", "x", {**TELEGRAM, "bot_token": "nope"}),
+        ("telegram", "x", {**TELEGRAM, "bot_token": BOT_TOKEN[:10] + "\n" + BOT_TOKEN[10:]}),
+        ("telegram", "x", {**TELEGRAM, "chat_id": "abc"}),
+        ("pushover", "x", {**PUSHOVER, "user_key": "short"}),
+        ("pushover", "x", {**PUSHOVER, "app_token": ""}),
+    ],
+)
+def test_validate_channel_refuses_bad_values(bad) -> None:
+    with pytest.raises(AlertSettingsError):
+        alerts.validate_channel(*bad)
+
+
+def test_channel_requests_follow_each_services_api() -> None:
+    events = [AlertEvent("problem", "Fan Fan2 reports Failure.", "fan:Fan2")]
+    url, body, headers = alerts.channel_request(
+        "ntfy", alerts.validate_channel("ntfy", "n", NTFY)[1], events, "leaf1", 0.0
+    )
+    assert url == "https://ntfy.sh"
+    assert body["topic"] == "nxray-topic-9f3a"
+    assert body["priority"] == 4
+    assert "Fan Fan2 reports Failure." in str(body["message"])
+    assert headers == {"Authorization": "Bearer tk_abcdefghijk"}
+    resolved = [AlertEvent("resolved", "Fan Fan2 reports Failure.", "fan:Fan2", 0.0)]
+    body = alerts.channel_request(
+        "ntfy", {**NTFY, "server": "https://ntfy.sh"}, resolved, "", 60.0
+    )[1]
+    assert body["priority"] == 3
+    url, body, _ = alerts.channel_request("telegram", TELEGRAM, events, "leaf1", 0.0)
+    assert url == f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    assert body["chat_id"] == "-100123456" and "Fan Fan2" in str(body["text"])
+    url, body, _ = alerts.channel_request("pushover", PUSHOVER, events, "leaf1", 0.0)
+    assert url == "https://api.pushover.net/1/messages.json"
+    assert (body["token"], body["user"]) == (PUSHOVER_APP, PUSHOVER_KEY)
+    long = [AlertEvent("problem", "x" * 900, f"k{i}") for i in range(10)]
+    assert (
+        len(str(alerts.channel_request("pushover", PUSHOVER, long, "", 0.0)[1]["message"])) <= 1024
+    )
+    assert len(str(alerts.channel_request("telegram", TELEGRAM, long, "", 0.0)[1]["text"])) <= 4096
+
+
+def test_deliver_sends_to_every_channel_and_one_for_a_test(settings: Settings) -> None:
+    receiver = Receiver()
+    events = [AlertEvent("problem", "Fan Fan2 reports Failure.", "fan:Fan2")]
+    with _db(settings) as conn:
+        ntfy = _add_channel(settings, conn, "ntfy", NTFY, "phone")
+        _add_channel(settings, conn, "telegram", TELEGRAM, "chat")
+        _add_channel(settings, conn, "pushover", PUSHOVER, "po")
+        alerts.add_webhook(conn, "ops", HOOK_URL, "json", "", settings.secret_key)
+        outcome = alerts.deliver(
+            conn, settings.secret_key, events, "leaf1", 0.0, receiver.transport()
+        )
+        only = alerts.deliver(
+            conn, settings.secret_key, events, "leaf1", 0.0, receiver.transport(), channel_id=ntfy
+        )
+    assert outcome == "webhook ops sent; ntfy phone sent; Telegram chat sent; Pushover po sent"
+    assert only == "ntfy phone sent"
+    assert [str(r.url).split("/")[2] for r in receiver.requests] == [
+        "hooks.example.com",
+        "ntfy.sh",
+        "api.telegram.org",
+        "api.pushover.net",
+        "ntfy.sh",
+    ]
+
+
+def test_channel_failures_say_why_without_the_secrets(settings: Settings) -> None:
+    events = [AlertEvent("test", "hello")]
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        # Whatever the library echoes: the address and, to be hard on the scrubbing, the body.
+        raise httpx.ConnectError(f"cannot connect to {request.url} with {request.content.decode()}")
+
+    def unauthorized(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.pushover.net":
+            return httpx.Response(400, json={"errors": ["user identifier is invalid"], "status": 0})
+        if request.url.host == "api.telegram.org":
+            return httpx.Response(
+                401, json={"ok": False, "description": f"Unauthorized {BOT_TOKEN}"}
+            )
+        return httpx.Response(403, text="<html>no</html>")
+
+    with _db(settings) as conn:
+        _add_channel(settings, conn, "ntfy", NTFY, "a")
+        _add_channel(settings, conn, "telegram", TELEGRAM, "b")
+        _add_channel(settings, conn, "pushover", PUSHOVER, "c")
+        down = alerts.deliver(
+            conn, settings.secret_key, events, "", 0.0, httpx.MockTransport(refuse)
+        )
+        said = alerts.deliver(
+            conn, settings.secret_key, events, "", 0.0, httpx.MockTransport(unauthorized)
+        )
+    assert "ntfy a failed: " in down and "Pushover c failed: " in down
+    assert "ntfy a failed: it answered HTTP 403;" in said
+    assert "Pushover c failed: it answered HTTP 400: user identifier is invalid" in said
+    assert "Telegram b failed: it answered HTTP 401: Unauthorized …" in said
+    for secret in (BOT_TOKEN, PUSHOVER_KEY, PUSHOVER_APP, "nxray-topic-9f3a", "tk_abcdefghijk"):
+        assert secret not in down + said
+
+
+def test_channel_settings_are_stored_encrypted_and_unreadable_ones_say_so(
+    settings: Settings,
+) -> None:
+    with _db(settings) as conn:
+        _add_channel(settings, conn, "telegram", TELEGRAM, "chat")
+        _add_channel(settings, conn, "pushover", PUSHOVER, "po")
+        _add_channel(settings, conn, "ntfy", NTFY, "phone")
+        dump = "\n".join(conn.iterdump())
+        outcome = alerts.deliver(conn, "another-key", [AlertEvent("test", "x")], "", 0.0)
+    for secret in (BOT_TOKEN, PUSHOVER_KEY, PUSHOVER_APP, "nxray-topic-9f3a", "tk_abcdefghijk"):
+        assert secret not in dump
+    assert outcome.count("its settings cannot be read; add it again") == 3
+
+
+def test_there_is_a_limit_of_push_channels(settings: Settings) -> None:
+    with _db(settings) as conn:
+        for number in range(alerts.MAX_CHANNELS):
+            _add_channel(settings, conn, "pushover", PUSHOVER, f"c{number}")
+        with pytest.raises(AlertSettingsError, match="at most"):
+            _add_channel(settings, conn, "pushover", PUSHOVER, "one too many")
+
+
+def test_channels_are_added_tested_and_deleted(logged_in: TestClient, settings: Settings) -> None:
+    receiver = Receiver()
+    logged_in.app.state.alert_transport = receiver.transport()  # type: ignore[attr-defined]
+    added = logged_in.post(
+        "/alerts/channel/add",
+        data={"csrf": _csrf(logged_in), "kind": "telegram", "name": "chat", **TELEGRAM},
+    )
+    assert added.status_code == 200
+    page = logged_in.get("/alerts").text
+    assert "api.telegram.org, chat -100123456" in page
+    assert BOT_TOKEN not in page
+    with open_db(settings.db_path) as conn:
+        item = alerts.list_channels(conn)[0]
+        activity = conn.execute("SELECT what FROM activity").fetchone()["what"]
+    assert BOT_TOKEN not in activity and "Telegram channel chat" in activity
+    tested = logged_in.post(
+        "/alerts/channel/test", data={"csrf": _csrf(logged_in), "id": str(item.id)}
+    )
+    assert "Test: Telegram chat sent." in _text(tested.text)
+    assert "test alert" in receiver.bodies()[0]["text"]
+    gone = logged_in.post(
+        "/alerts/channel/delete", data={"csrf": _csrf(logged_in), "id": str(item.id)}
+    )
+    assert "Channel chat deleted." in gone.text
+    missing = logged_in.post(
+        "/alerts/channel/test", data={"csrf": _csrf(logged_in), "id": str(item.id)}
+    )
+    assert missing.status_code == 404
+
+
+def test_a_bad_channel_is_refused_with_the_reason(logged_in: TestClient) -> None:
+    refused = logged_in.post(
+        "/alerts/channel/add",
+        data={
+            "csrf": _csrf(logged_in),
+            "kind": "pushover",
+            "name": "po",
+            **PUSHOVER,
+            "user_key": "x",
+        },
+    )
+    assert refused.status_code == 400
+    assert "user key is 30 letters and digits" in refused.text
+    assert (
+        logged_in.post("/alerts/channel/add", data={"csrf": "wrong", "kind": "ntfy"}).status_code
+        == 403
+    )
+
+
+def test_changes_go_to_channels_too(logged_in: TestClient, settings: Settings) -> None:
+    receiver = Receiver()
+    logged_in.app.state.alert_transport = receiver.transport()  # type: ignore[attr-defined]
+    logged_in.app.state.alerts_background = False  # type: ignore[attr-defined]
+    logged_in.post(
+        "/alerts/channel/add",
+        data={"csrf": _csrf(logged_in), "kind": "ntfy", "name": "n", **NTFY},
+    )
+    logged_in.post("/alerts/rules", data={"csrf": _csrf(logged_in), "changes": "yes"})
+    assert "Set what is alerted on: changes" in receiver.bodies()[0]["message"]

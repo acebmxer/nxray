@@ -1,4 +1,4 @@
-"""Alerts: telling someone by e-mail or webhook when a switch needs attention.
+"""Alerts: telling someone by e-mail, webhook or phone push when a switch needs attention.
 
 What is watched is checked each time history samples the switch
 (``app/history.py``), from the same three read-only commands, so alerts cost
@@ -13,10 +13,12 @@ alert sent, with how its delivery went, is kept in ``alert_log`` for
 ``KEEP_DAYS``. Every alert names the switch it is about; the rules and the
 destinations are the same for every switch.
 
-The e-mail settings and the webhooks live in the database, set on the Alerts
-page by an admin. The SMTP password, each webhook's URL (Slack and Discord
-URLs are themselves the secret) and its signing secret are stored encrypted
-(``app/crypto.py``) and never shown again.
+The e-mail settings, the webhooks and the push channels (ntfy, Telegram,
+Pushover) live in the database, set on the Alerts page by an admin. The SMTP
+password, each webhook's URL (Slack and Discord URLs are themselves the secret)
+and its signing secret, and every token, key and topic of a push channel are
+stored encrypted (``app/crypto.py``) and never shown again. A push channel gets
+the same text as an e-mail, in the way its service takes it.
 
 Delivery happens on a thread of its own, so a slow mail server never holds up
 history or a page.
@@ -58,6 +60,7 @@ KEEP_DAYS = 90
 # How many sent alerts the Alerts page lists.
 LOG_LIMIT = 100
 MAX_WEBHOOKS = 10
+MAX_CHANNELS = 10
 MAX_RECIPIENTS = 10
 SEND_TIMEOUT = 15
 # Failed reads in a row before "cannot reach the switch" is sent: one timeout
@@ -78,6 +81,16 @@ FORMATS = {
     "slack": "Slack",
     "discord": "Discord",
 }
+# The push services an alert can go to, and the values each one is set up with.
+CHANNEL_KINDS = {"ntfy": "ntfy", "telegram": "Telegram", "pushover": "Pushover"}
+CHANNEL_FIELDS = {
+    "ntfy": ("server", "topic", "token"),
+    "telegram": ("bot_token", "chat_id"),
+    "pushover": ("app_token", "user_key"),
+}
+NTFY_SERVER = "https://ntfy.sh"
+TELEGRAM_API = "https://api.telegram.org"
+PUSHOVER_API = "https://api.pushover.net/1/messages.json"
 PORT_WATCH = {
     "off": "Off",
     "described": "Ports with a description or a label",
@@ -98,6 +111,11 @@ _HOST = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 _ADDRESS = re.compile(
     r"^[A-Za-z0-9.!#$%&*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"
 )
+_TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_TOKEN = re.compile(r"[\x21-\x7e]{1,256}")
+_BOT_TOKEN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}")
+_CHAT_ID = re.compile(r"-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31}")
+_PUSHOVER_KEY = re.compile(r"[A-Za-z0-9]{30}")
 # Used with fullmatch: with match, the "$" also accepts a line break at the very
 # end, so a password or secret ending in one was let through.
 _PRINTABLE = re.compile(r"[^\x00-\x1f\x7f]*")
@@ -149,6 +167,16 @@ class Webhook:
     shown: str
     format: str
     signed: bool
+
+
+@dataclass(frozen=True)
+class Channel:
+    """A push channel as the page shows it: what it is and where, no token."""
+
+    id: int
+    name: str
+    kind: str
+    shown: str
 
 
 @dataclass(frozen=True)
@@ -485,6 +513,120 @@ def delete_webhook(conn: sqlite3.Connection, webhook_id: int) -> Webhook | None:
     found = next((hook for hook in list_webhooks(conn) if hook.id == webhook_id), None)
     if found is not None:
         conn.execute("DELETE FROM alert_webhooks WHERE id = ?", (webhook_id,))
+        conn.commit()
+    return found
+
+
+def _channel_value(
+    values: Mapping[str, str], field: str, what: str, pattern: re.Pattern[str]
+) -> str:
+    value = values.get(field, "").strip()
+    if not pattern.fullmatch(value):
+        raise AlertSettingsError(what)
+    return value
+
+
+def _check_ntfy_server(text: str) -> str:
+    server = text.strip().rstrip("/") or NTFY_SERVER
+    if len(server) > 500 or any(c.isspace() or ord(c) < 32 for c in server):
+        raise AlertSettingsError("The ntfy server must be an address without spaces.")
+    try:
+        parts = urlsplit(server)
+        parts.port  # noqa: B018 - raises for a port that is not a number
+    except ValueError as exc:
+        raise AlertSettingsError("That ntfy server address cannot be read.") from exc
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise AlertSettingsError("The ntfy server must start with https:// (or http://).")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise AlertSettingsError("The ntfy server is its address only: no login, query or #.")
+    return server
+
+
+def validate_channel(
+    kind: str, name: str, values: Mapping[str, str]
+) -> tuple[str, dict[str, str], str]:
+    """A push channel's name, its settings (by field, see ``CHANNEL_FIELDS``) and
+    what the page shows of it, checked; raises AlertSettingsError."""
+    if kind not in CHANNEL_KINDS:
+        raise AlertSettingsError("Choose ntfy, Telegram or Pushover.")
+    name = " ".join(name.split())
+    if not name or len(name) > 64:
+        raise AlertSettingsError("Give the channel a name of 1 to 64 characters.")
+    config: dict[str, str]
+    if kind == "ntfy":
+        server = _check_ntfy_server(values.get("server", ""))
+        topic = _channel_value(
+            values, "topic", "The topic is 1 to 64 letters, digits, - or _.", _TOPIC
+        )
+        token = values.get("token", "").strip()
+        if token and not _TOKEN.fullmatch(token):
+            raise AlertSettingsError("The access token holds characters it cannot.")
+        if token and server.startswith("http://"):
+            raise AlertSettingsError(
+                "NXray sends an access token only over an encrypted connection: use https://."
+            )
+        config = {"server": server, "topic": topic, "token": token}
+        shown = shown_url(f"{server}/{topic}")
+    elif kind == "telegram":
+        config = {
+            "bot_token": _channel_value(
+                values, "bot_token", "That is not a bot token (like 123456:ABC-...).", _BOT_TOKEN
+            ),
+            "chat_id": _channel_value(
+                values, "chat_id", "The chat id is a number, or @name for a channel.", _CHAT_ID
+            ),
+        }
+        shown = f"{urlsplit(TELEGRAM_API).hostname}, chat {config['chat_id']}"
+    else:
+        config = {
+            "app_token": _channel_value(
+                values,
+                "app_token",
+                "The application token is 30 letters and digits.",
+                _PUSHOVER_KEY,
+            ),
+            "user_key": _channel_value(
+                values, "user_key", "The user key is 30 letters and digits.", _PUSHOVER_KEY
+            ),
+        }
+        shown = str(urlsplit(PUSHOVER_API).hostname)
+    return name, config, shown
+
+
+def add_channel(
+    conn: sqlite3.Connection,
+    kind: str,
+    name: str,
+    config: Mapping[str, str],
+    shown: str,
+    secret_key: str,
+) -> int:
+    """Store a checked push channel, its settings encrypted. Returns its id."""
+    count = conn.execute("SELECT COUNT(*) FROM alert_channels").fetchone()[0]
+    if count >= MAX_CHANNELS:
+        raise AlertSettingsError(f"NXray keeps at most {MAX_CHANNELS} push channels.")
+    cursor = conn.execute(
+        "INSERT INTO alert_channels (name, kind, config_encrypted, shown, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (name, kind, encrypt(json.dumps(dict(config)), secret_key), shown, time.time()),
+    )
+    conn.commit()
+    return int(cursor.lastrowid or 0)
+
+
+def list_channels(conn: sqlite3.Connection) -> list[Channel]:
+    """The push channels, oldest first, without their tokens."""
+    return [
+        Channel(r["id"], r["name"], r["kind"], r["shown"])
+        for r in conn.execute("SELECT id, name, kind, shown FROM alert_channels ORDER BY id")
+    ]
+
+
+def delete_channel(conn: sqlite3.Connection, channel_id: int) -> Channel | None:
+    """Delete one push channel; the one deleted, or None when there was none."""
+    found = next((item for item in list_channels(conn) if item.id == channel_id), None)
+    if found is not None:
+        conn.execute("DELETE FROM alert_channels WHERE id = ?", (channel_id,))
         conn.commit()
     return found
 
@@ -835,6 +977,94 @@ def send_email(
         server.send_message(message)
 
 
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def channel_request(
+    kind: str,
+    config: Mapping[str, str],
+    events: Sequence[AlertEvent],
+    switch: str,
+    now: float,
+) -> tuple[str, dict[str, object], dict[str, str]]:
+    """The address, JSON body and extra headers that send ``events`` to a push
+    channel. The text is the e-mail's; each service's own length limit applies."""
+    subject, text = compose(events, switch, now)
+    if kind == "ntfy":
+        problem = any(event.kind == PROBLEM for event in events)
+        headers = {"Authorization": f"Bearer {config['token']}"} if config.get("token") else {}
+        body: dict[str, object] = {
+            "topic": config["topic"],
+            "title": _clip(subject, 250),
+            "message": _clip(text, 4000),
+            "priority": 4 if problem else 3,
+            "tags": ["warning"] if problem else ["information_source"],
+        }
+        return config["server"], body, headers
+    if kind == "telegram":
+        url = f"{TELEGRAM_API}/bot{config['bot_token']}/sendMessage"
+        return url, {"chat_id": config["chat_id"], "text": _clip(f"{subject}\n\n{text}", 4096)}, {}
+    if kind == "pushover":
+        body = {
+            "token": config["app_token"],
+            "user": config["user_key"],
+            "title": _clip(subject, 250),
+            "message": _clip(text, 1024),
+        }
+        return PUSHOVER_API, body, {}
+    raise ValueError(f"unknown push channel {kind!r}")
+
+
+def _service_reason(response: httpx.Response) -> str:
+    """What a push service says went wrong, from its JSON answer; empty when it
+    says nothing readable."""
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    reason = data.get("description") or data.get("error") or data.get("errors") or ""
+    if isinstance(reason, list):
+        reason = ", ".join(str(item) for item in reason)
+    return " ".join(str(reason).split())[:100]
+
+
+def _post_json(
+    url: str,
+    body: bytes,
+    headers: Mapping[str, str],
+    transport: httpx.BaseTransport | None,
+    hidden: Mapping[str, str],
+    *,
+    explain: bool = False,
+) -> None:
+    """POST ``body`` and raise RuntimeError unless the answer is 2xx. Each key of
+    ``hidden`` is replaced by its value in the message, so no URL, token or key
+    reaches the alert log. ``explain`` adds the service's own reason."""
+
+    def hide(text: str) -> str:
+        for secret, shown in hidden.items():
+            text = text.replace(secret, shown)
+        return text
+
+    all_headers = {
+        "Content-Type": "application/json",
+        "User-Agent": f"NXray/{__version__}",
+        **headers,
+    }
+    try:
+        with httpx.Client(transport=transport, timeout=SEND_TIMEOUT) as client:
+            response = client.post(url, content=body, headers=all_headers)
+    except httpx.HTTPError as exc:
+        raise RuntimeError(hide(str(exc)) or type(exc).__name__) from None
+    if not 200 <= response.status_code < 300:
+        reason = _service_reason(response) if explain else ""
+        said = f"it answered HTTP {response.status_code}" + (f": {reason}" if reason else "")
+        raise RuntimeError(hide(said))
+
+
 def post_webhook(
     url: str,
     fmt: str,
@@ -847,16 +1077,26 @@ def post_webhook(
     """POST one alert to a webhook. Raises on failure, with the URL kept out of
     the message."""
     body = json.dumps(webhook_payload(fmt, events, switch, now)).encode("utf-8")
-    headers = {"Content-Type": "application/json", "User-Agent": f"NXray/{__version__}"}
-    if secret:
-        headers["X-NXray-Signature"] = signature(secret, body)
-    try:
-        with httpx.Client(transport=transport, timeout=SEND_TIMEOUT) as client:
-            response = client.post(url, content=body, headers=headers)
-    except httpx.HTTPError as exc:
-        raise RuntimeError(str(exc).replace(url, shown_url(url)) or type(exc).__name__) from None
-    if not 200 <= response.status_code < 300:
-        raise RuntimeError(f"it answered HTTP {response.status_code}")
+    headers = {"X-NXray-Signature": signature(secret, body)} if secret else {}
+    _post_json(url, body, headers, transport, {url: shown_url(url)})
+
+
+def post_channel(
+    kind: str,
+    config: Mapping[str, str],
+    events: Sequence[AlertEvent],
+    switch: str,
+    now: float,
+    transport: httpx.BaseTransport | None = None,
+) -> None:
+    """Send one alert to a push channel. Raises on failure, with the address, token
+    and keys kept out of the message and the service's own reason added."""
+    url, payload, headers = channel_request(kind, config, events, switch, now)
+    # The address first: for Telegram it holds the bot token, which would otherwise be
+    # replaced inside it before the address itself is.
+    hidden = {url: shown_url(url)}
+    hidden.update({value: "…" for value in config.values() if len(value) >= 6})
+    _post_json(url, json.dumps(payload).encode("utf-8"), headers, transport, hidden, explain=True)
 
 
 def _failure(exc: BaseException) -> str:
@@ -873,16 +1113,19 @@ def deliver(
     transport: httpx.BaseTransport | None = None,
     *,
     webhook_id: int | None = None,
+    channel_id: int | None = None,
     email_only: bool = False,
 ) -> str:
-    """Send ``events`` by e-mail and to every webhook; how it went, in words.
+    """Send ``events`` by e-mail, to every webhook and to every push channel; how
+    it went, in words.
 
-    ``webhook_id`` sends to that webhook only, ``email_only`` by e-mail only:
-    the Alerts page's test buttons.
+    ``webhook_id`` sends to that webhook only, ``channel_id`` to that push
+    channel only, ``email_only`` by e-mail only: the Alerts page's test buttons.
     """
     results: list[str] = []
     email = load_email(conn)
-    if email.configured and webhook_id is None:
+    single = webhook_id is not None or channel_id is not None
+    if email.configured and not single:
         subject, text = compose(events, switch, now)
         try:
             stored = _row(conn)["smtp_password_encrypted"]
@@ -893,7 +1136,7 @@ def deliver(
             results.append("e-mail not sent: the stored password cannot be read; type it again")
         except (smtplib.SMTPException, OSError, ValueError) as exc:
             results.append(f"e-mail failed: {_failure(exc)}")
-    if not email_only:
+    if not email_only and channel_id is None:
         rows = conn.execute(
             "SELECT id, name, url_encrypted, format, secret_encrypted FROM alert_webhooks "
             "ORDER BY id"
@@ -914,8 +1157,27 @@ def deliver(
                 )
             except RuntimeError as exc:
                 results.append(f"webhook {row['name']} failed: {_failure(exc)}")
+    if not email_only and webhook_id is None:
+        rows = conn.execute(
+            "SELECT id, name, kind, config_encrypted FROM alert_channels ORDER BY id"
+        ).fetchall()
+        for row in rows:
+            if channel_id is not None and row["id"] != channel_id:
+                continue
+            try:
+                config = json.loads(decrypt(row["config_encrypted"], secret_key))
+                post_channel(row["kind"], config, events, switch, now, transport)
+                results.append(f"{CHANNEL_KINDS[row['kind']]} {row['name']} sent")
+            except (DecryptionError, ValueError, KeyError):
+                results.append(
+                    f"channel {row['name']} not sent: its settings cannot be read; add it again"
+                )
+            except RuntimeError as exc:
+                results.append(
+                    f"{CHANNEL_KINDS[row['kind']]} {row['name']} failed: {_failure(exc)}"
+                )
     if not results:
-        return "Not sent: no e-mail or webhook is set up."
+        return "Not sent: no e-mail, webhook or push channel is set up."
     return "; ".join(results)
 
 
@@ -999,6 +1261,7 @@ def send_test(
     *,
     switch: str = "",
     webhook_id: int | None = None,
+    channel_id: int | None = None,
     email_only: bool = False,
 ) -> str:
     """Send a test alert now and wait for it; how it went, in words. It names
@@ -1014,6 +1277,7 @@ def send_test(
             now,
             transport,
             webhook_id=webhook_id,
+            channel_id=channel_id,
             email_only=email_only,
         )
         log_alerts(conn, now, events, outcome, switch)

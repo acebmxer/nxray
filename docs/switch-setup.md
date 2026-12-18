@@ -121,8 +121,8 @@ picked, and try again. This way a change can never land on a switch other
 than the one the page showed.
 
 History reads every switch each minute, one after the other, and alerts name
-the switch they are about. The alert rules, the e-mail settings and the
-webhooks are the same for every switch.
+the switch they are about. The alert rules, the e-mail settings, the
+webhooks and the push channels are the same for every switch.
 
 ## Changing the address, and Run setup again
 
