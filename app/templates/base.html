@@ -19,79 +19,8 @@
 {# After a form was sent the address is that form's; go to the dashboard then. #}
 {#- A long query (an overlong search) is left out rather than written back into the page. -#}
 {% set back_to = (request.url.path ~ ("?" ~ request.url.query if request.url.query and request.url.query|length <= 200 else "")) if request.method == "GET" else "/" %}
-{#- (group, address, words, icon, the address prefix that lights it, admins only) -#}
-{% set nav = [
-  ("Monitor", "/", "Dashboard", "dashboard", "/", false),
-  ("Monitor", "/ports", "Ports", "ports", "/ports", false),
-  ("Monitor", "/neighbors", "Neighbors", "neighbors", "/neighbors", false),
-  ("Monitor", "/health-check", "Health check", "dashboard", "/health-check", false),
-  ("Monitor", "/changes", "Changes", "history", "/changes", false),
-  ("Monitor", "/messages", "Messages", "alerts", "/messages", false),
-  ("Monitor", "/history", "History", "history", "/history", false),
-  ("Monitor", "/traffic", "Traffic", "traffic", "/traffic", false),
-  ("Monitor", "/alerts", "Alerts", "alerts", "/alerts", true),
-  ("Configure", "/vlans", "VLANs", "vlans", "/vlans", false),
-  ("Configure", "/private-vlans", "Private VLANs", "vlans", "/private-vlans", false),
-  ("Configure", "/vtp", "VTP", "vlans", "/vtp", false),
-  ("Configure", "/igmp-snooping", "IGMP snooping", "vlans", "/igmp-snooping", false),
-  ("Configure", "/vmtracker", "VM Tracker", "vlans", "/vmtracker", false),
-  ("Configure", "/evb", "Edge Virtual Bridging", "vlans", "/evb", false),
-  ("Configure", "/interface-settings", "Interface settings", "ports", "/interface-settings", false),
-  ("Configure", "/port-channels", "Port-channels", "channels", "/port-channels", false),
-  ("Configure", "/flexlink", "Flex Links", "channels", "/flexlink", false),
-  ("Configure", "/vpc", "vPC", "channels", "/vpc", false),
-  ("Configure", "/vxlan", "VXLAN", "channels", "/vxlan", false),
-  ("Configure", "/trm", "Multicast over VXLAN", "channels", "/trm", false),
-  ("Configure", "/tunnel-encryption", "VXLAN tunnel encryption", "channels", "/tunnel-encryption", false),
-  ("Configure", "/ngoam", "VXLAN OAM", "channels", "/ngoam", false),
-  ("Configure", "/monitor", "Monitor sessions", "channels", "/monitor", false),
-  ("Configure", "/ip-sla", "IP SLA", "traffic", "/ip-sla", false),
-  ("Configure", "/system-settings", "Switch-wide settings", "traffic", "/system-settings", false),
-  ("Configure", "/twamp", "TWAMP server", "traffic", "/twamp", false),
-  ("Configure", "/rmon", "RMON", "traffic", "/rmon", false),
-  ("Configure", "/analytics", "Flow analytics", "traffic", "/analytics", false),
-  ("Configure", "/qos", "QoS", "channels", "/qos", false),
-  ("Configure", "/pfc", "Priority flow control", "channels", "/pfc", false),
-  ("Configure", "/copp", "Control-plane policing", "channels", "/copp", false),
-  ("Configure", "/spanning-tree", "Spanning tree", "stp", "/spanning-tree", false),
-  ("Configure", "/udld", "UDLD", "stp", "/udld", false),
-  ("Configure", "/errdisable", "Errdisable", "stp", "/errdisable", false),
-  ("Configure", "/routing", "Routing", "routing", "/routing", false),
-  ("Configure", "/loopbacks", "Loopbacks", "routing", "/loopbacks", false),
-  ("Configure", "/tunnels", "Tunnels", "routing", "/tunnels", false),
-  ("Configure", "/pbr", "Policy routing", "routing", "/pbr", false),
-  ("Configure", "/itd", "ITD", "routing", "/itd", false),
-  ("Configure", "/epbr", "Enhanced policy routing", "routing", "/epbr", false),
-  ("Configure", "/mpls", "MPLS", "routing", "/mpls", false),
-  ("Configure", "/nat", "NAT", "routing", "/nat", false),
-  ("Configure", "/track", "Tracked objects", "routing", "/track", false),
-  ("Configure", "/nbm", "Non-blocking multicast", "routing", "/nbm", false),
-  ("Configure", "/routing/protocols", "Protocols", "protocols", "/routing/protocols", false),
-  ("Configure", "/security/acls", "Security", "security", "/security", false),
-  ("Configure", "/dot1x", "802.1X", "security", "/dot1x", false),
-  ("Configure", "/features", "Features", "features", "/features", false),
-  ("Switch", "/switch-admin", "Switch admin", "switch-admin", "/switch-admin", false),
-  ("Switch", "/scheduler", "Scheduler", "switch-admin", "/scheduler", false),
-  ("Switch", "/eem", "EEM", "switch-admin", "/eem", false),
-  ("Switch", "/callhome", "Call Home", "switch-admin", "/callhome", false),
-  ("Switch", "/ptp", "PTP", "switch-admin", "/ptp", false),
-  ("Switch", "/telemetry", "Telemetry", "switch-admin", "/telemetry", false),
-  ("Switch", "/programmability", "Programmability", "switch-admin", "/programmability", false),
-  ("Switch", "/licensing", "Smart Licensing", "switch-admin", "/licensing", false),
-  ("Switch", "/maintenance", "Maintenance mode", "switch-admin", "/maintenance", false),
-  ("Switch", "/aaa", "AAA", "switch-admin", "/aaa", false),
-  ("Switch", "/pki", "SSH and certificates", "switch-admin", "/pki", false),
-  ("Switch", "/files", "Files", "switch-admin", "/files", false),
-  ("Switch", "/software", "Software", "switch-admin", "/software", false),
-  ("Switch", "/tech-support", "Tech support", "switch-admin", "/tech-support", false),
-  ("Switch", "/commands", "Commands", "switch-admin", "/commands", true),
-  ("Switch", "/on-switch", "NXray on the switch", "switch-admin", "/on-switch", true),
-  ("Switch", "/config", "Config", "config", "/config", true),
-  ("Switch", "/switch", "Switch", "switch", "/switch", true),
-  ("Admin", "/users", "Users", "users", "/users", true),
-  ("Admin", "/activity", "Activity", "activity", "/activity", true),
-  ("Admin", "/settings", "Settings", "settings", "/settings", true),
-] %}
+{#- The pages are listed in app/navigation.py. -#}
+{% set nav = menu_items %}
 {% set path = request.url.path %}
 {% set lit = namespace(prefix="") %}
 {% for item in nav %}
@@ -107,7 +36,7 @@
       <span class="brand-name">NX<span class="brand-accent">ray</span></span>
     </a>
     <nav class="nav" aria-label="Main">
-      {% for group in ["Monitor", "Configure", "Switch", "Admin"] %}
+      {% for group in menu_groups %}
       {% set shown = [] %}
       {% for item in nav if item[0] == group and (not item[5] or nav_role == "admin") %}{% set _ = shown.append(item) %}{% endfor %}
       {% if shown %}
@@ -168,6 +97,15 @@
       <span class="strip-host"><span class="led led-unknown"></span>No switch set up</span>
       {% endif %}
       <span class="strip-gap"></span>
+      {#- A newer NXray, for an admin: the update itself is applied on the Settings page. -#}
+      {% set update_words = update_badge(request) %}
+      {% if update_words %}
+      <a class="strip-update" href="/settings#updates" title="A newer NXray is available. Open Settings to update it.">{{ update_words }}</a>
+      {% endif %}
+      <form method="get" action="/search" class="strip-search" role="search">
+        <label for="search_q" class="sr-only">Search pages, settings and switch commands</label>
+        <input id="search_q" name="q" type="search" maxlength="60" placeholder="Search pages, settings, commands" autocomplete="off" spellcheck="false" value="{{ request.query_params.get('q', '')[:60] if request.url.path == '/search' else '' }}">
+      </form>
       {% if here and here.unsaved_changes %}
       <span class="strip-unsaved" title="NXray changed the switch since its configuration was last saved">Unsaved changes</span>
       {% endif %}
@@ -177,7 +115,7 @@
       {% set live_own = live_page is defined and live_page %}
       {% set live_whole = not live_own and refreshes_whole_page(request.method, request.url.path) %}
       {% set live_floor = request.app.state.settings.live_clients_min_interval if live_own and live_page == "clients" else request.app.state.settings.live_min_interval %}
-      <form method="post" action="/preferences" class="live-picker" data-live-picker{% if live_own %} data-live-url="{{ live_url }}"{% elif live_whole %} data-live-url="{{ back_to }}" data-live-whole{% else %} data-live-none{% endif %} data-live-floor="{{ live_floor }}" data-time-zone="{{ time_zone_name() }}" data-clock-format="{{ clock_format() }}" aria-label="Refresh">
+      <form method="post" action="/preferences" class="live-picker" data-live-picker{% if live_own %} data-live-url="{{ live_url }}"{% elif live_whole %} data-live-url="{{ back_to }}" data-live-whole{% else %} data-live-none{% endif %} data-live-floor="{{ live_floor }}" data-server-now="{{ server_now() }}"{% if request.method == "GET" and read_age(request) is not none %} data-read-age="{{ read_age(request)|round(1) }}"{% endif %} data-time-zone="{{ time_zone_name() }}" data-clock-format="{{ clock_format() }}" aria-label="Refresh">
         <input type="hidden" name="csrf" value="{{ form_token(request) }}">
         <input type="hidden" name="next" value="{{ back_to }}">
         <span class="live-stamp" data-live-stamp aria-live="off"></span>

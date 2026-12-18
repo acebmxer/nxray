@@ -298,6 +298,26 @@ code {
 .live-stamp { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .live-stamp.live-warn { color: var(--crit); }
 .live-pause[hidden] { display: none; }
+.strip-update {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--r);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.strip-update:hover { text-decoration: underline; }
+.strip-search { margin: 0; }
+.search-hits { margin: 0; padding-left: 18px; }
+.search-hits li { margin: 3px 0; }
+.search-hits .hint { margin-left: 6px; }
+.strip-search input { width: 15rem; max-width: 22vw; }
 .live-picker.live-js .live-set { display: none; }
 
 /* ---- page layout ---- */

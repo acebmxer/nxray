@@ -106,11 +106,16 @@ class PageReads:
             self._answers.clear()
 
     def reader(
-        self, seconds: int
+        self, seconds: int, ages: list[float] | None = None
     ) -> Callable[
         [Switch, list[str], Callable[[list[str]], list[dict[str, Any]]]], list[dict[str, Any]]
     ]:
-        """The function ``nxapi.page_reads`` holds for one page being opened."""
+        """The function ``nxapi.page_reads`` holds for one page being opened.
+
+        ``ages``, when given, gets one number per read the page made: how many seconds old
+        the oldest answer it used was (0 when every one was just read), for the top bar's
+        "read N seconds ago".
+        """
 
         def reuse(
             switch: Switch,
@@ -119,6 +124,7 @@ class PageReads:
         ) -> list[dict[str, Any]]:
             found: dict[str, dict[str, Any]] = {}
             missing: list[str] = []
+            oldest = 0.0
             now = self._clock()
             with self._lock:
                 for command in commands:
@@ -126,6 +132,7 @@ class PageReads:
                     life = lifetime(command, seconds)
                     if life and answer is not None and now - answer[0] < life:
                         found[command] = answer[1]
+                        oldest = max(oldest, now - answer[0])
                     elif command not in missing:
                         missing.append(command)
             if missing:
@@ -137,6 +144,8 @@ class PageReads:
                         if lifetime(command, seconds):
                             self._answers[(switch, command)] = (stamp, body)
                     self._forget_old(stamp)
+            if ages is not None:
+                ages.append(oldest)
             # Each page parses its own copy: nothing it does can reach another's.
             return [copy.deepcopy(found[command]) for command in commands]
 

@@ -247,6 +247,18 @@ def current_state(conn: sqlite3.Connection) -> UpdateState:
     )
 
 
+def update_on_offer(conn: sqlite3.Connection) -> tuple[bool, str]:
+    """Whether a newer NXray is on offer, and its version (empty when only a newer image is
+    known). Read only, unlike ``current_state``, so every page may ask; false while an
+    update is running."""
+    row = conn.execute(
+        "SELECT available, in_progress, target_version FROM update_state WHERE id = 1"
+    ).fetchone()
+    if row is None or not row["available"] or row["in_progress"]:
+        return False, ""
+    return True, row["target_version"] or ""
+
+
 def set_include_beta(conn: sqlite3.Connection, include: bool) -> None:
     """Store the Include beta versions choice. It installs nothing by itself.
 

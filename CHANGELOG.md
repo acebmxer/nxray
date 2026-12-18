@@ -11,6 +11,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Added
 
+- **Three small top bar improvements (#191).** An NXray admin sees a green *v0.5.0 available*
+  badge in the top bar of every page while a newer NXray is on offer; it links to Settings,
+  Updates. Every page that shows figures from the switch says *Read 7 seconds ago* next to the
+  Refresh box, counting up by itself and starting again from 0 each time a refresh reads the
+  switch (it replaces *Updated hh:mm:ss*, which is now the tooltip); a page opened shortly after
+  another that read the same lists says how old those lists are. A search box in the top bar
+  finds a page, a setting or a switch command by word (*ntp*, *storm control*) and links to the
+  page, or, for an admin, the Commands page, that has it. It reads nothing from the switch.
 - **A Health check page (#190).** The new **Health check** page (Monitor menu, every role) reads
   the switch and gives each of ten common weak settings a pass, warning or fail, with one line on
   why it matters and a link to the page that changes it: NTP set and followed by the clock, a

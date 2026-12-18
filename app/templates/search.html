@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Search — NXray{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Search</h1>
+{% if not query %}
+<p class="lead">Type a word in the box at the top: a page, a setting or a switch command, for example <a href="/search?q=ntp">ntp</a> or <a href="/search?q=storm+control">storm control</a>.</p>
+{% else %}
+<p class="lead">Pages, settings and switch commands that hold “{{ query }}”.</p>
+
+{% if not pages and not settings and not commands %}
+<div class="card empty-state">
+  <span class="empty-mark">◇</span>
+  <h2>Nothing found</h2>
+  <p>No page, setting or command holds all of those words. Try fewer words or part of a word.</p>
+</div>
+{% endif %}
+
+{% if pages %}
+<section class="card">
+  <h2 class="card-title">Pages</h2>
+  <ul class="search-hits">
+    {% for hit in pages %}
+    <li><a href="{{ hit.url }}">{{ hit.title }}</a> <span class="hint">{{ hit.where }}</span></li>
+    {% endfor %}
+  </ul>
+  {% if page_more > 0 %}<p class="hint">{{ page_more }} more. Add a word to narrow it down.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if settings %}
+<section class="card">
+  <h2 class="card-title">Settings</h2>
+  <ul class="search-hits">
+    {% for hit in settings %}
+    <li><a href="{{ hit.url }}">{{ hit.title }}</a> <span class="hint">{{ hit.where }}</span></li>
+    {% endfor %}
+  </ul>
+  {% if setting_more > 0 %}<p class="hint">{{ setting_more }} more. Add a word to narrow it down.</p>{% endif %}
+</section>
+{% endif %}
+
+{% for heading, hits, more, all_url in commands %}
+<section class="card">
+  <h2 class="card-title">{{ heading }}</h2>
+  <ul class="search-hits">
+    {% for hit in hits %}
+    <li><a href="{{ hit.url }}"><code>{{ hit.title }}</code></a></li>
+    {% endfor %}
+  </ul>
+  {% if more %}<p class="hint"><a href="{{ all_url }}">More on the Commands page</a></p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -257,7 +257,7 @@ NXray shows every time in UTC on a 24-hour clock until an admin picks otherwise:
 **Time zone and clock**, choose the zone from the list (`America/New_York`, `Europe/Berlin` and
 so on; summer time follows by itself), 24-hour (18:30) or 12-hour (6:30 PM), and **Save**. It
 applies to everyone, to the graph labels, the activity log, the alert history, the times in alert
-e-mails and messages, the "Updated" time at the top of a page, and the other times the pages
+e-mails and messages, the time shown when you point at "Read N seconds ago" at the top of a page, and the other times the pages
 show. The activity CSV's `time_utc` column and the alert webhooks' times stay UTC.
 
 The switch keeps its own zone and clock. On the **Switch admin** page, under **Clock**, **Time

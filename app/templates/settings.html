@@ -15,11 +15,11 @@
 <p class="alert alert-ok" role="status">{{ notice }}</p>
 {% endif %}
 
-<section class="card">
+<section class="card" id="time-zone">
   <h2 class="card-title">Time zone and clock</h2>
   <p>NXray shows every time in <strong>{{ time_zone }}</strong>, on a
   <strong>{{ "12-hour" if clock_choice == "12" else "24-hour" }}</strong> clock: the graphs, the
-  activity log, the alert history, the "Updated" time at the top and the times in alert
+  activity log, the alert history, the time shown when you point at "Read N seconds ago" at the top and the times in alert
   messages. Summer time follows the zone by itself. This only changes how NXray writes times:
   the switch keeps its own time zone and clock, which you set on Switch admin, under Clock.</p>
   <form method="post" action="/settings/time-zone" class="stack form-narrow">
@@ -76,7 +76,7 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="https">
   <h2 class="card-title">HTTPS</h2>
   {% if enable_https %}
   <p><span class="badge badge-ok">on</span> NXray serves its pages over HTTPS on
@@ -122,7 +122,7 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card" id="updates">
   <h2 class="card-title">Updates</h2>
   {% if updates_on %}
   {% if on_switch %}

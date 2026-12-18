@@ -202,6 +202,8 @@ really invalidates rather than merely asking the browser to forget.
 | `share_switch_reads` | `(request, call_next) -> Response` | HTTP middleware: a whole-page refresh (`X-Requested-With: nxray-live` on a page `refreshes_whole_page` names) reads the switch through the live cache, so many open pages cost one read per interval; any other request reads the switch itself | `main.create_app` | v0.2.0 |
 | `reuse_page_reads` | `(request, call_next) -> Response` | HTTP middleware: a page a person opens reads the switch through the recent answers (`page_reads.PageReads`), so moving between pages does not ask for the same things again; a request that is not a GET, and a browser reload, forget them all; pages refreshing themselves are left alone | `main.create_app` | v0.3.0 |
 | `reload_asked` | `(request) -> bool` | True when the browser reloaded the page (`Cache-Control: max-age=0` or `no-cache`) | `dependencies.reuse_page_reads` | v0.3.0 |
+| `update_badge` | `(request) -> str` | The top bar's update badge words (`v0.5.0 available`) for an admin when the check found a newer NXray, else empty; a template global | `base.html` | v0.4.4 |
+| `read_age` | `(request) -> float \| None` | Seconds since the oldest switch answer the page shows was read (`PageReads.reader`'s `ages`), or `None` when it read nothing; a template global | `base.html` | v0.4.4 |
 | `live_login_required` | `(request) -> str` | Like `login_required` for self-refreshing figures: does not slide the session | `routes/live` | v0.2.0 |
 | `token_account` | `(request) -> User` | FastAPI dependency for the read-only API routes: the account whose API token (`Authorization: Bearer`) the request carries; 401 for none, an unknown one or a disabled account | `routes/api` | v0.4.4 |
 | `note_activity` | `(request, username, area, what, switch="") -> None` | Records one change in the activity log after it worked (`activity.record_activity`), and sends it as an alert when the Alerts page asks for changes (`alerts.notify_change`) | every route that changes something | v0.1.0 |
@@ -459,7 +461,7 @@ expected to take only while the nve feature is on.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `abbreviation` | `(moment) -> str` | The zone's short name at that moment (`UTC`, `EST`, `CEST`) | `local_time` | v0.4.0 |
-| `clock_format` | `() -> str` | How a time of day is written: `24` or `12`; the `clock_format()` template global, read by the live "Updated" time | templates, `settings_page` | v0.4.1 |
+| `clock_format` | `() -> str` | How a time of day is written: `24` or `12`; the `clock_format()` template global, read by the live "Read N seconds ago" time | templates, `settings_page` | v0.4.1 |
 | `clock` | `(moment, pattern) -> str` | A Unix time written with a strftime pattern on the zone's clock | `local_time`, `charts.time_label` | v0.4.0 |
 | `load_zone` | `(conn) -> str` | Takes the stored zone and clock format into use at start; a name this machine lacks falls back to UTC, a format it does not know to 24-hour | `main.lifespan` | v0.4.0 |
 | `local_seconds` | `(moment) -> float` | A Unix time shifted so reading it as UTC gives the zone's clock | `clock`, `charts.time_ticks`, `charts.time_label` | v0.4.0 |
@@ -1142,6 +1144,7 @@ times, so out of step is worked out without one.
 | `check_for_updates` | `(conn, *, dev_build=False, on_switch=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; on the switch always the releases, and the newest one is stored for the page; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
 | `clear_result` | `(conn) -> None` | Forgets the last update result | `routes/settings_page.settings_update_dismiss` | v0.1.0 |
 | `current_state` | `(conn) -> UpdateState` | The update row, with an old success hidden | `routes/settings_page`, `watch_update` | v0.1.0 |
+| `update_on_offer` | `(conn) -> tuple[bool, str]` | Whether a newer NXray is on offer and its version, read only, false while an update runs | `dependencies.update_badge` | v0.4.4 |
 | `deployed_digests` | `(image_id) -> set[str] \| None` | Registry digests of the image the container runs; `None` for an image built locally | `check_for_updates` | v0.1.0 |
 | `deployment` | `() -> Deployment \| None` | Asks Docker what this container was made from and which compose project owns it | `check_for_updates`, `start_update` | v0.1.0 |
 | `finish_pending_update` | `(conn, *, switch_log=None) -> None` | At start: an update still running means this is its replacement, so record success; on the switch, success only when the version chosen runs, else what the install tool printed | `main.lifespan` | v0.1.0 |
@@ -1220,7 +1223,7 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | --- | --- | --- | --- | --- |
 | `lifetime` | `(command: str, seconds: int) -> int` | How many seconds the answer to a show command is kept: `seconds` for the listed whole-switch and per-port reads, longer for `show version`, 0 for everything else (counters, running figures, state a page is opened to look at) | `page_reads.PageReads` | v0.3.0 |
 
-`PageReads` keeps the answers per switch, account and command; `reader(seconds)` is the function `nxapi.page_reads` holds for one page being opened, asking the switch only for the commands it has no recent answer to and handing each page its own copy. `clear()` forgets everything (a form sent, a browser reload). Held in `app.state.page_reads`; the lifetime is `NXRAY_PAGE_READ_SECONDS`.
+`PageReads` keeps the answers per switch, account and command; `reader(seconds, ages)` is the function `nxapi.page_reads` holds for one page being opened (it adds how old the oldest answer it used was to `ages`, for the top bar's "read N seconds ago"), asking the switch only for the commands it has no recent answer to and handing each page its own copy. `clear()` forgets everything (a form sent, a browser reload). Held in `app.state.page_reads`; the lifetime is `NXRAY_PAGE_READ_SECONDS`.
 
 ## `app/switch_health.py` — the Health check
 
@@ -2589,3 +2592,20 @@ and keeps the committed copy when the IEEE cannot be reached.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `history_page` | `(request, username, period) -> Response` | `GET /history`: the charts for the chosen range, from the database; the Live window (the default) also reads the switch through the live cache | the router | v0.1.0 |
+
+## `app/search.py` — the top bar's search box
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `normalise` | `(text) -> str` | Lower case, everything but letters and digits read as one space, so `storm control` finds `storm-control` | `find`, `page_entries`, `setting_entries` | v0.4.4 |
+| `page_entries` | `() -> list[Entry]` | The menu's pages (`app/navigation.py`) and NXray's own settings (`NXRAY_SETTINGS`), with what finds each | `routes/search._entries` | v0.4.4 |
+| `setting_entries` | `(pages) -> list[Entry]` | Every setting form of the given `(Protocol, address)` pages, found by label, group, help and the words of its line, linked to its scope's section | `routes/search._entries` | v0.4.4 |
+| `find` | `(entries, query, kind, limit) -> tuple[list[Hit], int]` | The best entries of one kind holding every word of the query, and how many matched | `routes/search.search_page` | v0.4.4 |
+
+## `app/routes/search.py` — the search page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `settings_pages` | `() -> list[tuple[Protocol, str]]` | Every page of settings with its address: the routing protocol pages, and each route module's `Protocol` paired with its `ProtocolSite`; read from the loaded modules | `_entries`, `tests/test_top_bar.py` | v0.4.4 |
+| `command_hits` | `(query) -> list[tuple[str, list[Hit], bool, str]]` | For an admin, the show commands, actions and troubleshooting commands that hold the words (`show_commands.find_commands`), each linked to the Commands page | `search_page` | v0.4.4 |
+| `search_page` | `(request, username, q) -> Response` | `GET /search`: pages, settings and (admins) switch commands holding the words typed; reads nothing from the switch | the router | v0.4.4 |

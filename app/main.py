@@ -85,6 +85,7 @@ from app.routes import (
     rmon,
     routing,
     scheduler,
+    search,
     security,
     settings_page,
     spanning_tree,
@@ -357,6 +358,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(changes.router)
     app.include_router(messages.router)
     app.include_router(switch_health.router)
+    app.include_router(search.router)
     app.include_router(alerts.router)
     app.include_router(features.router)
     app.include_router(users.router)
