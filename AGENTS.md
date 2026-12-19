@@ -23,14 +23,13 @@ so it is often days or weeks behind `dev`.
 
 ## Check that the work is not already done
 
-Before starting a roadmap stage or a feature, look at `dev`, not `main`:
+Before starting a feature, look at `dev`, not `main`:
 
-- the **Roadmap** in `README.md` (each stage is marked *built* or *planned*),
+- the **What it does** section in `README.md` (everything listed there is built),
 - `## [Unreleased]` in `CHANGELOG.md`,
 - `git log origin/dev`.
 
-A stage marked *built* on `dev` is done, even when `main` still says
-*planned*. Pick the next stage that is *planned* on `dev`.
+Something built on `dev` is done, even when `main` does not have it yet.
 
 ## Rules
 
