@@ -9,6 +9,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - **Three small top bar improvements (#191).** An NXray admin sees a green *v0.5.0 available*
@@ -553,7 +555,7 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 - **The README is shorter and matches the project (#193).** The 50-line status sentence and the
   long Roadmap, with its per-stage notes, are replaced by a grouped *What it does* list and a short
-  *What has not been tried* section. The test count badge now says 10690, and the README, AGENTS.md
+  *What has not been tried* section. The test count badge now says 10685, and the README, AGENTS.md
   and the feature request template no longer describe the project as a list of stages to build.
 - **The switch package carries a newer Python and newer libraries (#179, #180):** Python 3.15.3
   (python-build-standalone build 20261211, was 3.15.2 build 20261201), fastapi 0.168.1 (was
