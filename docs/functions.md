@@ -2202,7 +2202,8 @@ switch at a time, in memory only, run at once in tests (`Jobs(background=False)`
 | `read_on_switch` | `(session) -> OnSwitch \| None` | Asks the switch over SSH what the tool says | `routes/on_switch` | v0.4.0 |
 | `action_work` | `(session, action, version="") -> Callable` | The job running one action; it ends well only when the tool printed that it went through | `on_switch_action` | v0.4.0 |
 | `on_switch_page` | `(request, username) -> Response` | `GET /on-switch`: what the install tool says about NXray on this switch; NXray admin only | router | v0.4.0 |
-| `on_switch_action` | `(request, action, username, csrf, confirm, version) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start | router | v0.4.0 |
+| `on_switch_read` | `(request, username, csrf, admin_user, admin_password) -> Response` | `POST /on-switch/read`: shows the install, read with the admin login typed on the page (NXray on this switch, no stored login); used once, never kept | router | v0.4.4 |
+| `on_switch_action` | `(request, action, username, csrf, confirm, version, admin_user, admin_password) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start (and for the admin login when NXray on this switch has none stored) | router | v0.4.0 |
 
 ## `app/vxlan.py` — VXLAN and EVPN: the NVE interface, VNIs, EVPN settings, and every setting
 

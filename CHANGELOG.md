@@ -558,6 +558,13 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ### Fixed
 
+- **The NXray on the switch page showed only a refusal on the switch itself (#192).** NXray running
+  on the switch asked for the stored admin login before it showed anything, and the red box told
+  the reader to change the Switch page's role setting. The page now asks for the switch's admin
+  username and password on the page; the switch checks them, and they are used for that one
+  request and never stored. Start, stop, restart, update and remove ask for them again on their
+  confirm page. An install with the stored login, or an NXray on another machine, works as before;
+  the refusal for that case is reworded.
 - **A Dashboard tile chart drew its line on the top edge (#184).** When the highest point was
   itself a round scale value, such as the Temperature tile at a steady 50°C (scale 0, 25, 50), the
   line lay along the top and the chart looked as if it had not rescaled. The scale now goes up to

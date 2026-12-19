@@ -268,8 +268,7 @@ web page itself answers, not only whether the program is running.
 
 ## The NXray on the switch page
 
-**Switch > NXray on the switch** (an NXray admin, with the stored admin login
-set up on the Switch page) shows what the install tool says: how it runs, the
+**Switch > NXray on the switch** (an NXray admin) shows what the install tool says: how it runs, the
 version, whether it runs now, the address, whether it starts after a reload (and
 whether the start rule is saved) and which VRF NX-API answers in. It starts,
 stops, restarts, updates and removes NXray on the switch, over SSH as the
@@ -282,9 +281,13 @@ switch's admin:
   same without the stored admin login.)
 - **Remove** is the install's undo, below.
 
-It works from any NXray that has the switch's admin login, including one on
-another machine. If you use it from the NXray that runs on the switch, stop,
-restart, update and remove take that page away for a minute or two.
+An NXray on another machine needs the switch's admin login stored on the Switch
+page ("Limited role, and store the switch admin login"). The NXray that runs on
+the switch needs nothing stored: the page asks for the switch's admin username
+and password, the switch checks them, and they are used for that one request and
+never kept. Start, stop, restart, update and remove ask for them again. If you
+use it from the NXray that runs on the switch, stop, restart, update and remove
+take that page away for a minute or two.
 
 ## Updating from the Settings page
 
