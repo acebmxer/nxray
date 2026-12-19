@@ -298,6 +298,26 @@ code {
 .live-stamp { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .live-stamp.live-warn { color: var(--crit); }
 .live-pause[hidden] { display: none; }
+.strip-update {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--r);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.strip-update:hover { text-decoration: underline; }
+.strip-search { margin: 0; }
+.search-hits { margin: 0; padding-left: 18px; }
+.search-hits li { margin: 3px 0; }
+.search-hits .hint { margin-left: 6px; }
+.strip-search input { width: 15rem; max-width: 22vw; }
 .live-picker.live-js .live-set { display: none; }
 
 /* ---- page layout ---- */
@@ -792,10 +812,22 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
 .tile-warn .tile-value { color: var(--warn); }
 .tile-crit .tile-value { color: var(--crit); }
 .tile-unknown .tile-value { color: var(--text-3); }
-.tile-text { flex: 1 0 110px; min-width: 0; }
+.tile-text { flex: 0 1 100px; min-width: 0; }
 .tile-detail { margin: 0; font-size: 11px; line-height: 1.35; color: var(--text-3); }
-.tile-spark { flex: 0 1 210px; min-width: 150px; margin-left: auto; }
-.spark { display: block; width: 100%; height: auto; overflow: visible; }
+.tile-spark { flex: 1 1 170px; min-width: 170px; }
+/* Fills the tile's width at a fixed height; the plot and the text over it as in
+   .chart-in-out, with this chart's margins (SPARK_* in app/charts.py). */
+.spark { position: relative; width: 100%; height: 104px; container-type: inline-size; }
+.spark .spark-wide, .spark .spark-wider { display: none; }
+@container (min-width: 240px) {
+  .spark .spark-narrow { display: none; }
+  .spark .spark-wide { display: inline; }
+}
+@container (min-width: 300px) {
+  .spark .spark-wide { display: none; }
+  .spark .spark-wider { display: inline; }
+}
+.spark .chart-plot { top: 6px; right: 38px; bottom: 14px; left: 2px; width: calc(100% - 40px); height: calc(100% - 20px); }
 .spark .chart-area { fill-opacity: 0.18; }
 .spark .chart-text { font-size: 10px; }
 .spark .chart-line { stroke-width: 1.5; }
@@ -921,6 +953,23 @@ meter { width: 8rem; height: 8px; vertical-align: middle; margin-right: 6px; }
   background: var(--bg-sunk);
   white-space: pre;
 }
+
+/* ---- Commands page: the command being built, and the words that may come next ---- */
+
+.builder-line { margin: 0 0 8px; font-size: 14px; word-break: break-word; }
+.builder-line a { color: var(--text); }
+.builder-line a:hover { color: var(--accent); }
+.word-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.word-list a {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font: 12px/22px var(--mono);
+  color: var(--text);
+}
+.word-list a:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.value-form { margin: 8px 0; flex-wrap: wrap; }
+.value-form input[type="text"] { width: 16rem; }
 
 /* ---- front panel (app/face.py draws the SVG; colours live here) ---- */
 

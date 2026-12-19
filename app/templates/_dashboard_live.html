@@ -77,6 +77,20 @@
 <p class="note health-status">{{ status.message }} Temperatures, fans and power supplies are all OK. The last restart was a normal one.{% if history_on %} No port had new errors or went up and down in the last hour.{% endif %}</p>
 {% endif %}
 {% endif %}
+{#- The newest changes found on the switch (#186); the Changes page has them all. -#}
+{% if recent_changes %}
+<section class="card changes-card">
+  <div class="box-head">
+    <h2 class="card-title">Recent changes</h2>
+    {% if changes_new %}<span class="badge badge-warn">{{ changes_new }} new since you last looked</span>{% endif %}
+    <span class="box-gap"></span>
+    <a class="btn btn-quiet" href="/changes">Every change</a>
+  </div>
+  <ul class="problems changes-list">
+    {% for e in recent_changes %}<li><span class="mono">{{ e.at|local_time(seconds=False) }}</span> <span>{{ e.words }}{% if e.href %} <a href="{{ e.href }}">Look</a>{% endif %}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% include "_traffic_cards.html" %}
 {% if data %}
 {% set env = data.environment %}
@@ -145,7 +159,7 @@
         <dt>Total draw</dt><dd>{% if env.total_draw_w is not none %}{{ env.total_draw_w }} W from the mains{% else %}unknown{% endif %}</dd>
         <dt>Total output</dt><dd>{% if env.total_output_w is not none %}{{ env.total_output_w }} W{% else %}unknown{% endif %}</dd>
         <dt>Usable capacity</dt><dd>{% if env.total_capacity_w is not none %}{{ env.total_capacity_w }} W{% else %}unknown{% endif %}</dd>
-        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}</dd>
+        <dt>Mode</dt><dd>{{ env.redundancy_mode or "unknown" }}{% if env.configured_mode and env.configured_mode != env.redundancy_mode %} (set to {{ env.configured_mode }}){% endif %}</dd>
       </dl>
     </details>
     {% endif %}

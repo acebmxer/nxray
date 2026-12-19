@@ -11,8 +11,8 @@
 <p class="alert alert-ok" role="status">{{ notice }}</p>
 {% endif %}
 
-<p class="lead">NXray sends an e-mail, a webhook or both when the switch needs attention, and
-again when the problem is over. Each problem is sent once when it starts, not every check.</p>
+<p class="lead">NXray sends an e-mail, a webhook, a push to your phone (ntfy, Telegram or
+Pushover) or any of them when the switch needs attention, and again when the problem is over. Each problem is sent once when it starts, not every check.</p>
 
 {% if interval %}
 <p class="hint">The switch is checked each time history reads it, every {{ interval }} seconds,
@@ -22,6 +22,7 @@ with the same four read-only commands; nothing more is asked of the switch.</p>
 switch on its own and no problem is noticed. Changes made through NXray are still sent when that is
 ticked below. Set <code>NXRAY_HISTORY_INTERVAL</code> in <code>nxray.env</code> to check the switch.</p>
 {% endif %}
+<p class="hint">Messages the switch sends by itself (syslog and SNMP traps) can alert too, the moment they arrive: choose which under <a href="/settings#messages">Settings</a>, Messages from the switch.</p>
 
 <section class="card">
   <h2 class="card-title">What to alert on</h2>
@@ -54,6 +55,12 @@ ticked below. Set <code>NXRAY_HISTORY_INTERVAL</code> in <code>nxray.env</code> 
     <label for="port_errors">New errors and discards on a port in one check</label>
     <input id="port_errors" name="port_errors" type="text" inputmode="numeric" value="{{ rules.port_errors or '' }}" placeholder="off">
     <p class="hint">1 to 1000000. Empty is off.</p>
+
+    <fieldset class="choice">
+      <legend>The switch's configuration</legend>
+      <label class="check"><input type="checkbox" name="config_changes" value="yes" {% if rules.config_changes %}checked{% endif %}> A change made outside NXray (over SSH, by another tool or by another person)</label>
+      <p class="hint">Found by comparing the running configuration with the one NXray last knew, each time history reads the switch; a change made through NXray does not count. Resolved when the change is accepted on the Config page or undone.</p>
+    </fieldset>
 
     <fieldset class="choice">
       <legend>NXray itself</legend>
@@ -185,6 +192,89 @@ ticked below. Set <code>NXRAY_HISTORY_INTERVAL</code> in <code>nxray.env</code> 
   </form>
   {% else %}
   <p class="note">NXray keeps at most {{ max_webhooks }} webhooks.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">Phone push: ntfy, Telegram, Pushover</h2>
+  {% if channels %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Service</th><th>Address</th><th></th></tr></thead>
+    <tbody>
+      {% for item in channels %}
+      <tr>
+        <td>{{ item.name }}</td>
+        <td>{{ channel_kinds[item.kind] or item.kind }}</td>
+        <td class="mono">{{ item.shown }}</td>
+        <td class="row-actions">
+          <form method="post" action="/alerts/channel/test" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="id" value="{{ item.id }}">
+            <button type="submit" class="btn btn-quiet">Send a test</button>
+          </form>
+          <form method="post" action="/alerts/channel/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="id" value="{{ item.id }}">
+            <button type="submit" class="btn btn-quiet">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No push channel yet.</p>
+  {% endif %}
+  <p class="hint">Each channel gets the same alerts as the e-mail and the webhooks, by the same
+  rules. Topics, tokens and keys are stored encrypted and never shown again.</p>
+
+  {% if channels|length < max_channels %}
+  <h3>Add an ntfy topic</h3>
+  <form method="post" action="/alerts/channel/add" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="ntfy">
+    <label for="ntfy_name">Name</label>
+    <input id="ntfy_name" name="name" type="text" maxlength="64" required placeholder="My phone">
+    <label for="ntfy_server">Server</label>
+    <input id="ntfy_server" name="server" type="text" maxlength="500" spellcheck="false" placeholder="https://ntfy.sh">
+    <p class="hint">Empty is the public ntfy.sh; or the address of your own server.</p>
+    <label for="ntfy_topic">Topic</label>
+    <input id="ntfy_topic" name="topic" type="password" maxlength="64" autocomplete="off" required>
+    <p class="hint">On a public server the topic is the password: pick a long one that cannot be guessed.</p>
+    <label for="ntfy_token">Access token (optional)</label>
+    <input id="ntfy_token" name="token" type="password" maxlength="256" autocomplete="new-password">
+    <button type="submit" class="btn btn-primary">Add ntfy topic</button>
+  </form>
+
+  <h3>Add a Telegram chat</h3>
+  <form method="post" action="/alerts/channel/add" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="telegram">
+    <label for="tg_name">Name</label>
+    <input id="tg_name" name="name" type="text" maxlength="64" required placeholder="My phone">
+    <label for="tg_bot_token">Bot token</label>
+    <input id="tg_bot_token" name="bot_token" type="password" maxlength="130" autocomplete="off" required placeholder="123456:ABC-DEF...">
+    <label for="tg_chat_id">Chat id</label>
+    <input id="tg_chat_id" name="chat_id" type="text" maxlength="40" spellcheck="false" required placeholder="123456789">
+    <p class="hint">Make a bot with @BotFather, send it a message, then use your chat id (or
+    <code>@channelname</code> for a channel the bot is an admin of).</p>
+    <button type="submit" class="btn btn-primary">Add Telegram chat</button>
+  </form>
+
+  <h3>Add a Pushover user</h3>
+  <form method="post" action="/alerts/channel/add" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="pushover">
+    <label for="po_name">Name</label>
+    <input id="po_name" name="name" type="text" maxlength="64" required placeholder="My phone">
+    <label for="po_app_token">Application token</label>
+    <input id="po_app_token" name="app_token" type="password" maxlength="30" autocomplete="off" required>
+    <label for="po_user_key">User key</label>
+    <input id="po_user_key" name="user_key" type="password" maxlength="30" autocomplete="off" required>
+    <button type="submit" class="btn btn-primary">Add Pushover user</button>
+  </form>
+  {% else %}
+  <p class="note">NXray keeps at most {{ max_channels }} push channels.</p>
   {% endif %}
 </section>
 

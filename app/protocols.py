@@ -91,6 +91,8 @@ KINDS = (
     "maddr4",  # one IPv4 multicast group address: 239.1.1.1
     "port",  # a front port or port-channel, switched (layer 2): spanning tree
     "channel",  # a port-channel that exists on the switch: port-channel20 (or po20)
+    "ethport",  # a front port by name, switched or routed: Ethernet1/3 (or eth1/3)
+    "maddr6",  # one IPv6 multicast group address: ff1e::1
     "numlist",  # whole numbers and ranges from minimum to maximum: 46 or 8,10-12
     "vlan",  # one VLAN number, 1 to 3967 (the switch keeps 3968-4094 for itself)
     "vlans",  # VLAN numbers and ranges, 1 to 3967: 10 or 10,20-30
@@ -139,6 +141,12 @@ KINDS = (
     # and . _ @ -, up to 64, such as administrator@vsphere.local (a VM Tracker connection)
     "hexkey",  # an even number of hexadecimal digits, 2 to 64: a tunnel encryption key's ID
     "oid",  # an SNMP object's number, dotted: 1.3.6.1.2.1.2.2.1.10.436234240 (an RMON alarm)
+    "anymac",  # any MAC address, multicast and masks too, written 0100.5e00.0001
+    "decimal",  # a number that may have a fraction, from minimum to maximum: 12.5
+    "hexnum",  # a hexadecimal number written 0x1f, up to 8 digits
+    "uri",  # a file on the switch (bootflash:cores) or on a server (tftp://192.0.2.9/cores)
+    "ifrange",  # front ports as ranges, joined by commas: Ethernet1/1-8 or 1/1-4,1/9
+    "otherif",  # an interface of other Nexus hardware, by name: vethernet1, vfc1, fc1/1
 )
 
 # The highest VLAN a spanning-tree line may name: NX-OS keeps 3968-4094 as its
@@ -416,6 +424,55 @@ def _source(value: str, label: str) -> str:
     return _interface(value, label)
 
 
+def _multicast_address6(value: str, label: str) -> str:
+    try:
+        address = ipaddress.IPv6Address(value)
+    except ValueError as exc:
+        raise ValueError(f"{label}: {value!r} is not an IPv6 address such as ff1e::1") from exc
+    if not address.is_multicast:
+        raise ValueError(f"{label}: {address} is not a multicast group (ff00::/8)")
+    return str(address)
+
+
+def _ethernet_port(value: str, label: str) -> str:
+    match = _ETHERNET.fullmatch(value)
+    try:
+        return validate_port_name(f"Ethernet{match.group(1)}" if match else value)
+    except ValueError as exc:
+        raise ValueError(f"{label} is a front port such as Ethernet1/3") from exc
+
+
+_OTHER_INTERFACE = re.compile(r"[A-Za-z][A-Za-z-]{1,24}[0-9]+(?:/[0-9]+){0,2}(?:\.[0-9]+)?")
+
+
+def _other_interface(value: str, label: str) -> str:
+    """The name of an interface type a Nexus 9000 may not have, as the switch writes it. The
+    switch decides whether it has one: this only refuses what is no interface name."""
+    if not _OTHER_INTERFACE.fullmatch(value):
+        raise ValueError(f"{label} is an interface name such as vethernet1, vfc1 or fc1/1")
+    return value
+
+
+_INTERFACE_RANGE = re.compile(
+    r"(?:[Ee]th(?:ernet)?)?([0-9]{1,3}/[0-9]{1,3}(?:/[0-9]{1,3})?)(?:-([0-9]{1,3}))?"
+)
+
+
+def _interface_range(value: str, label: str) -> str:
+    """Front ports given as ranges (``Ethernet1/1-8,Ethernet1/12``), each part written out in
+    full and joined by commas, as the switch's interface range lists take them."""
+    parts = []
+    for part in re.split(r"\s*,\s*", value.strip()):
+        match = _INTERFACE_RANGE.fullmatch(part)
+        if not match:
+            raise ValueError(f"{label} is front ports such as Ethernet1/1-8 or Ethernet1/1-4,1/9")
+        first, last = match.groups()
+        if last is not None and int(last) <= int(first.rsplit("/", 1)[1]):
+            raise ValueError(f"{label}: {part} ends before it starts")
+        parts.append(f"Ethernet{first}" + (f"-{last}" if last is not None else ""))
+    return ",".join(parts)
+
+
 def _mac(value: str, label: str) -> str:
     digits = normalize_mac(value)
     if digits is None:
@@ -555,7 +612,11 @@ def _url(value: str, label: str) -> str:
 # The longest life and the largest number of seconds an IP SLA line takes.
 SLA_SECONDS_MAX = 2147483647
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-_SLA_AT = re.compile(r"^([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)(?:\s+([A-Za-z]{3})\s+([0-9]{1,2}))?$")
+_MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+)  # fmt: skip
+_SLA_AT = re.compile(r"^([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)(?:\s+([A-Za-z]{3,9})\s+([0-9]{1,2}))?$")
 
 
 def _sla_life(value: str, label: str) -> str:
@@ -583,7 +644,7 @@ def _sla_start(value: str, label: str) -> str:
         return when
     month = match.group(2).capitalize()
     day = int(match.group(3))
-    if month not in _MONTHS or not 1 <= day <= 31:
+    if month not in _MONTHS and month not in _MONTH_NAMES or not 1 <= day <= 31:
         raise ValueError(f"{label}: the date is a month and a day, such as Nov 12")
     return f"{when} {month} {day}"
 
@@ -726,6 +787,10 @@ def check_value(spec: Field, raw: str) -> str:
         return _multicast_address(value, spec.label)
     if kind == "port":
         return _switch_port(value, spec.label)
+    if kind == "ethport":
+        return _ethernet_port(value, spec.label)
+    if kind == "maddr6":
+        return _multicast_address6(value, spec.label)
     if kind == "channel":
         return _channel_name(value, spec.label)
     if kind == "vlan":
@@ -858,7 +923,45 @@ def check_value(spec: Field, raw: str) -> str:
         if not _ISIS_NET.fullmatch(value):
             raise ValueError(f"{spec.label} is written like 49.0001.1920.0000.2001.00")
         return value.lower()
+    if kind == "anymac":
+        return _any_mac(value, spec.label)
+    if kind == "decimal":
+        return _decimal(value, spec.minimum, spec.maximum, spec.label)
+    if kind == "hexnum":
+        if not _HEXNUM.fullmatch(value):
+            raise ValueError(f"{spec.label} is 0x and 1 to 8 hexadecimal digits, such as 0x1f")
+        return value.lower()
+    if kind == "ifrange":
+        return _interface_range(value, spec.label)
+    if kind == "otherif":
+        return _other_interface(value, spec.label)
+    if kind == "uri":
+        if not _URI.fullmatch(value) or len(value) > 200:
+            raise ValueError(
+                f"{spec.label} is a place on the switch such as bootflash:cores, or a server such "
+                "as tftp://192.0.2.9/cores"
+            )
+        return value
     raise ValueError(f"unknown field kind {kind!r}")  # pragma: no cover - __post_init__
+
+
+def _decimal(value: str, low: int | None, high: int | None, label: str) -> str:
+    """A number with up to two places after the point, from ``low`` to ``high``."""
+    if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", value):
+        raise ValueError(f"{label} is a number such as 12 or 12.5")
+    number = float(value)
+    if (low is not None and number < low) or (high is not None and number > high):
+        raise ValueError(f"{label} is from {low} to {high}")
+    return value
+
+
+# A hexadecimal number as the switch takes it: 0x and up to 8 digits.
+_HEXNUM = re.compile(r"^0[xX][0-9a-fA-F]{1,8}$")
+# A file on one of the switch's own disks, or on a server it copies to.
+_URI = re.compile(
+    r"^(?:(?:bootflash|logflash|usb1|usb2|volatile):[A-Za-z0-9._/-]*"
+    r"|(?:tftp|ftp|scp|sftp)://[A-Za-z0-9._~%@:/-]+)$"
+)
 
 
 _FORBIDDEN = re.compile(r"[;?\r\n]")
@@ -986,6 +1089,10 @@ class Scope:
     delete: tuple[str, ...] | None = None
     delete_warning: str = ""
     help: str = ""
+    # True: a scope with so many settings that its forms are drawn for one place at a time. The
+    # page offers a form to pick the place (GET ``?scope=<key>&id_<name>=<value>``) and lists the
+    # places that have something set as links; only the picked one gets its forms.
+    pick: bool = False
 
     def __post_init__(self) -> None:
         names = {f.name for f in self.ident}
@@ -1042,6 +1149,8 @@ class Instance:
     title: str
     facts: tuple[tuple[str, str], ...] = ()
     values: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The place a ``Scope.pick`` page was asked to show: it alone gets its forms.
+    picked: bool = False
 
 
 @dataclass(frozen=True)
@@ -1201,6 +1310,99 @@ def build_change(
     )
 
 
+# ---- reading settings back from the configuration ------------------------------
+
+# What one blank of a template can be in the configuration, by field kind.
+_BLANK_TEXT = {
+    "int": r"[0-9]+",
+    "decimal": r"[0-9.]+",
+    "text": r".+?",
+    "quoted": r".+?",
+    "ifrange": r"Ethernet[0-9/]+(?:-[0-9]+)?(?:,Ethernet[0-9/]+(?:-[0-9]+)?)*",
+}
+_TEMPLATE_PART = re.compile(r"\[([^\[\]]*)\]|\{([a-z_0-9]+)\}|([^\[\]{}]+)")
+
+
+def setting_pattern(setting: Setting) -> re.Pattern[str]:
+    """The pattern of ``setting``'s line as ``show running-config`` prints it, built from
+    its template: each blank becomes a named group (a number for "int", one of the words
+    for "choice" and "flag", the rest of the line for "text", one word otherwise) and each
+    ``[...]`` part becomes optional. Settings whose line the switch prints differently from
+    the template keep a pattern of their own in their module."""
+    kinds = {f.name: f for f in setting.fields}
+    named: set[str] = set()
+
+    def blank(name: str) -> str:
+        if name in named:
+            return f"(?P={name})"
+        named.add(name)
+        spec = kinds.get(name)
+        if spec is not None and spec.kind in ("choice", "flag"):
+            words = sorted(spec.choices, key=len, reverse=True)
+            body = "|".join(re.escape(word) for word in words)
+        else:
+            body = _BLANK_TEXT.get(spec.kind if spec else "", r"\S+")
+        return f"(?P<{name}>{body})"
+
+    def parts(template: str) -> str:
+        out = []
+        for match in _TEMPLATE_PART.finditer(template):
+            optional, name, literal = match.groups()
+            if optional is not None:
+                out.append(f"(?:{parts(optional)})?")
+            elif name is not None:
+                out.append(blank(name))
+            else:
+                out.append(re.escape(literal))
+        return "".join(out)
+
+    return re.compile(parts(setting.line), re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class FoundLine:
+    """A configuration line that one of a page's settings makes."""
+
+    setting: Setting
+    line: str
+    values: dict[str, str]
+    off: bool = False  # the ``no`` form of a setting that is on by default
+
+
+def find_setting_lines(settings: Iterable[Setting], config: str) -> list[FoundLine]:
+    """Every top-level line of ``config`` (``show running-config`` as text) that one of
+    ``settings`` makes, in the order of the configuration. A line that is the ``no`` form
+    of a setting (``no lldp tlv-select port-vlan``, how the switch prints a setting that is
+    on by default and was turned off) is found too, marked ``off``."""
+    patterns = [(s, setting_pattern(s)) for s in settings if s.shown and s.config]
+    found: list[FoundLine] = []
+    for raw in config.splitlines():
+        if not raw.strip() or raw[:1].isspace() or raw.startswith("!"):
+            continue
+        line = " ".join(raw.split())
+        bare = line[3:] if line.startswith("no ") else ""
+        for setting, pattern in patterns:
+            if match := pattern.fullmatch(line):
+                values = {name: value for name, value in match.groupdict().items() if value}
+                found.append(FoundLine(setting, line, values))
+                break
+            if bare and not setting.line.startswith("no ") and pattern.fullmatch(bare):
+                found.append(FoundLine(setting, line, {}, off=True))
+                break
+    return found
+
+
+def found_values(settings: Iterable[Setting], lines: Iterable[str]) -> dict[str, dict[str, str]]:
+    """The settings of one place that its ``lines`` (the indented lines under its header,
+    stripped) set, as values by setting key: what an instance of a place shows. A ``no`` line
+    is not a value."""
+    return {
+        found.setting.key: found.values
+        for found in find_setting_lines(settings, "\n".join(lines))
+        if not found.off
+    }
+
+
 # ---- helpers for the protocol modules ------------------------------------------
 
 
@@ -1245,6 +1447,25 @@ def table_rows(body: Any, table: str, row: str) -> list[dict[str, Any]]:
         elif isinstance(value, list):
             found.extend(v for v in value if isinstance(v, dict))
     return found
+
+
+def number_field(
+    name: str,
+    label: str,
+    low: int | None,
+    high: int | None,
+    hint: str = "",
+    optional: bool = False,
+) -> Field:
+    """A whole number from ``low`` to ``high`` (None: no limit NXray knows of)."""
+    return Field(name, label, "int", low, high, hint=hint, optional=optional)
+
+
+def choice_field(
+    name: str, label: str, choices: tuple[str, ...], hint: str = "", optional: bool = False
+) -> Field:
+    """One of ``choices``, sent as written."""
+    return Field(name, label, "choice", choices=choices, hint=hint, optional=optional)
 
 
 def vrf_field(optional: bool = True) -> Field:
@@ -1321,7 +1542,9 @@ __all__ = [
     "build_change",
     "channel_field",
     "check_value",
+    "choice_field",
     "interface_field",
+    "number_field",
     "port_field",
     "render",
     "route_age",

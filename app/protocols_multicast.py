@@ -68,6 +68,7 @@ from app.protocols import (
     table_rows,
     vrf_field,
 )
+from app.protocols_multicast_more import MSDP_VRF_MORE, PIM6_VRF_MORE, PIM_VRF_MORE
 from app.routing import long_name
 from app.switch import duration_text, row_vrf, text
 
@@ -215,6 +216,7 @@ def _register_settings(ip: str) -> tuple[Setting, ...]:
 
 _PIM_VRF_SETTINGS: tuple[Setting, ...] = (
     *_rp_settings("ip", "ipv4", "group4", bidir=True),
+    *PIM_VRF_MORE,
     Setting(
         "ssm_range",
         "SSM range",
@@ -452,6 +454,14 @@ def _interface_settings(ip: str, ipv4: bool) -> tuple[Setting, ...]:
             group="PIM",
             help="Route multicast here but send and accept no PIM messages.",
         ),
+        Setting(
+            "border_router",
+            "Border router",
+            f"{ip} pim border-router",
+            group="PIM",
+            help="The interface faces another PIM domain: this switch is a border router "
+            "of its own domain.",
+        ),
         neighbor_policy,
         Setting(
             "jp_policy",
@@ -475,6 +485,16 @@ def _interface_settings(ip: str, ipv4: bool) -> tuple[Setting, ...]:
     if ipv4:
         settings.append(
             Setting(
+                "strict_rfc",
+                "Strict RFC 4601 checks",
+                "ip pim strict-rfc-compliant",
+                group="PIM",
+                help="Follow the PIM-SM RFC to the letter on this interface, even where "
+                "NX-OS usually allows more.",
+            )
+        )
+        settings.append(
+            Setting(
                 "bfd_instance",
                 "BFD for PIM here",
                 "ip pim bfd-instance [{disable}]",
@@ -489,6 +509,7 @@ def _interface_settings(ip: str, ipv4: bool) -> tuple[Setting, ...]:
 _PIM6_VRF_SETTINGS: tuple[Setting, ...] = (
     *_rp_settings("ipv6", "ipv6", "group6", bidir=False),
     *_register_settings("ipv6"),
+    *PIM6_VRF_MORE,
 )
 
 
@@ -1368,6 +1389,7 @@ def _peer_field() -> Field:
 
 
 _MSDP_VRF_SETTINGS: tuple[Setting, ...] = (
+    *MSDP_VRF_MORE,
     Setting(
         "peer",
         "Add a peer",
@@ -1547,6 +1569,183 @@ _BFD_INTERVAL = Setting(
     help="A session goes down after this many heartbeats in a row do not arrive.",
 )
 
+
+def _bfd_interface_more() -> tuple[Setting, ...]:
+    """The BFD interface lines the switch lists besides ``bfd interval``, ``echo`` and
+    ``authentication`` (#173): the IPv4 and IPv6 forms of each, echo receive timer, the local
+    address, per-link sessions and the sub-interface optimisation."""
+    found: list[Setting] = [
+        Setting(
+            "echo_rx",
+            "Echo receive interval",
+            "bfd echo-rx-interval {ms}",
+            (_int("ms", "Milliseconds", 50, 999),),
+            group="Echo",
+            help="How often this interface can take echo packets back.",
+        ),
+        Setting(
+            "auth_interop",
+            "Authentication interoperability",
+            "bfd authentication interop",
+            group="Authentication",
+            help="Talk to a neighbor that signs with a different SHA-1 variant.",
+        ),
+        Setting(
+            "local_address",
+            "Local address",
+            "bfd local-address {address}",
+            (Field("address", "Address", "ip", hint="Sent as the source of BFD packets"),),
+            group="Sessions",
+            help="The address this interface's BFD sessions are sent from.",
+        ),
+        Setting(
+            "optimize_subinterface",
+            "One session for the sub-interfaces",
+            "bfd optimize subinterface",
+            group="Sessions",
+            help="Run one BFD session for the port and all its sub-interfaces.",
+        ),
+        Setting(
+            "per_link",
+            "A session per member link",
+            "bfd per-link",
+            group="Sessions",
+            help="On a port-channel or sub-interface: one BFD session for every member link.",
+        ),
+    ]
+    for family, name in (("ipv4", "IPv4"), ("ipv6", "IPv6")):
+        short = family[-1]
+        found += [
+            Setting(
+                f"v{short}_on",
+                f"BFD for {name} only",
+                f"bfd {family}",
+                group=f"BFD for {name}",
+                help=f"Use BFD on this interface for {name} neighbors.",
+            ),
+            Setting(
+                f"v{short}_interval",
+                f"{name} timers",
+                f"bfd {family} interval {{tx}} min_rx {{rx}} multiplier {{multiplier}}",
+                (
+                    _int("tx", "Send every (ms)", 50, 999, hint="Default 50"),
+                    _int("rx", "Expect every (ms)", 50, 999, hint="Default 50"),
+                    _int("multiplier", "Missed before down", 1, 50, hint="Default 3"),
+                ),
+                group=f"BFD for {name}",
+            ),
+            Setting(
+                f"v{short}_echo",
+                f"{name} echo",
+                f"bfd {family} echo",
+                group=f"BFD for {name}",
+            ),
+            Setting(
+                f"v{short}_echo_rx",
+                f"{name} echo receive interval",
+                f"bfd {family} echo-rx-interval {{ms}}",
+                (_int("ms", "Milliseconds", 50, 999),),
+                group=f"BFD for {name}",
+            ),
+            Setting(
+                f"v{short}_authentication",
+                f"{name} authentication",
+                f"bfd {family} authentication {{algorithm}} key-id {{key_id}} {{form}} {{key}}",
+                (
+                    Field(
+                        "algorithm",
+                        "Kind",
+                        "choice",
+                        choices=("Keyed-SHA1", "Meticulous-Keyed-SHA1"),
+                    ),
+                    _int("key_id", "Key ID", 1, 255),
+                    Field(
+                        "form",
+                        "Key written as",
+                        "choice",
+                        choices=("key", "hex-key"),
+                        hint="hex-key: the key is given in hexadecimal",
+                    ),
+                    Field("key", "Key", "secret"),
+                ),
+                no_line=f"no bfd {family} authentication",
+                group=f"BFD for {name}",
+                warning="The neighbor must use the same kind, key ID and key, or the session "
+                "goes down.",
+            ),
+            Setting(
+                f"v{short}_per_link",
+                f"{name} session per member link",
+                f"bfd {family} per-link",
+                group=f"BFD for {name}",
+            ),
+        ]
+        if family == "ipv4":
+            found.append(
+                Setting(
+                    "v4_optimize_subinterface",
+                    "IPv4 one session for the sub-interfaces",
+                    "bfd ipv4 optimize subinterface",
+                    group="BFD for IPv4",
+                )
+            )
+    return tuple(found)
+
+
+def _bfd_global_more() -> tuple[Setting, ...]:
+    """The BFD lines of the whole switch besides ``interval``, ``slow-timer`` and
+    ``startup-timer`` (#174): the echo interface and receive timer, and the IPv4 and IPv6 forms
+    of the timers."""
+    found: list[Setting] = [
+        Setting(
+            "echo_interface",
+            "Echo interface",
+            "bfd echo-interface {interface}",
+            (Field("interface", "Interface", "ifname", hint="Its address is the echo source"),),
+            no_line="no bfd echo-interface",
+            group="Echo",
+            help="The interface whose address BFD echo packets are sent from.",
+        ),
+        Setting(
+            "echo_rx",
+            "Echo receive interval",
+            "bfd echo-rx-interval {ms}",
+            (_int("ms", "Milliseconds", 50, 999),),
+            group="Echo",
+        ),
+    ]
+    for family, name in (("ipv4", "IPv4"), ("ipv6", "IPv6")):
+        short = family[-1]
+        found += [
+            Setting(
+                f"v{short}_interval",
+                f"{name} timers",
+                f"bfd {family} interval {{tx}} min_rx {{rx}} multiplier {{multiplier}}",
+                (
+                    _int("tx", "Send every (ms)", 50, 999, hint="Default 50"),
+                    _int("rx", "Expect every (ms)", 50, 999, hint="Default 50"),
+                    _int("multiplier", "Missed before down", 1, 50, hint="Default 3"),
+                ),
+                group="Timers",
+            ),
+            Setting(
+                f"v{short}_echo_rx",
+                f"{name} echo receive interval",
+                f"bfd {family} echo-rx-interval {{ms}}",
+                (_int("ms", "Milliseconds", 50, 999),),
+                group="Echo",
+            ),
+            Setting(
+                f"v{short}_slow_timer",
+                f"{name} slow timer",
+                f"bfd {family} slow-timer {{milliseconds}}",
+                (_int("milliseconds", "Milliseconds", 1000, 30000, hint="Default 2000"),),
+                group="Timers",
+            ),
+        ]
+    return tuple(found)
+
+
 BFD = Protocol(
     key="bfd",
     name="BFD",
@@ -1579,6 +1778,7 @@ BFD = Protocol(
                     group="Timers",
                     help="Wait this long after the switch starts before bringing sessions up.",
                 ),
+                *_bfd_global_more(),
             ),
             help="Defaults for every BFD session; an interface's own settings win.",
         ),
@@ -1608,6 +1808,27 @@ BFD = Protocol(
                     warning="The neighbor must use the same key ID and key, or the session "
                     "goes down.",
                 ),
+                Setting(
+                    "authentication_hex",
+                    "Authentication, key in hexadecimal",
+                    "bfd authentication {algorithm} key-id {key_id} hex-key {key}",
+                    (
+                        Field(
+                            "algorithm",
+                            "Algorithm",
+                            "choice",
+                            choices=("Keyed-SHA1", "Meticulous-Keyed-SHA1"),
+                        ),
+                        _int("key_id", "Key ID", 1, 255),
+                        Field("key", "Key", "secret", hint="Hexadecimal digits"),
+                    ),
+                    no_line="no bfd authentication",
+                    group="Authentication",
+                    help="SHA-1 keyed authentication, the key written in hexadecimal.",
+                    warning="The neighbor must use the same key ID and key, or the session "
+                    "goes down.",
+                ),
+                *_bfd_interface_more(),
             ),
             help="BFD settings for one interface.",
         ),

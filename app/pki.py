@@ -28,6 +28,15 @@ stay) and ``crypto key zeroize rsa <l>`` (not ``label <l>``). Not tried, because
 replaces the key of a switch in production: a new SSH host key (``no feature ssh``, ``ssh
 key <type> <bits> force``, ``feature ssh``, from Cisco's NX-OS 9.3 Security Configuration
 Guide).
+
+Added for #162, built from ``show cli list recurse`` on cisco-25gb (NX-OS 9.3(16), 2026-12-13)
+and not tried on a switch: a trustpoint's ``ocsp url``, the other ``revocation-check`` orders
+and ``delete crl``; ``crypto ca lookup``, ``crypto ca remote ldap``, ``crypto ca crl request``,
+``crypto ca enroll`` (it asks questions NX-API cannot answer, so the switch may refuse it),
+``crypto ca export`` and ``crypto cert ssh-authorize``; the trust pool (``crypto ca trustpool
+policy``: ``cabundle url``, ``source-interface``, ``vrf``, ``http proxy server``); and
+certificate maps (``crypto certificatemap mapname`` with ``filter subject-name|altname-email|
+altname-upn``). Their values are read from ``show running-config | section crypto``.
 """
 
 from __future__ import annotations
@@ -40,6 +49,7 @@ from typing import Any
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
+from app.config_tools import config_sections
 from app.nxapi import FLASH_FILE, NxapiClient, NxapiCommandError
 from app.protocols import (
     Field,
@@ -51,6 +61,7 @@ from app.protocols import (
     Setting,
     Table,
     build_change,
+    find_setting_lines,
     table_rows,
 )
 from app.switch import text
@@ -65,7 +76,18 @@ SSH_OFF = "no feature ssh"
 SSH_ON = "feature ssh"
 SSH_KEYS = ("rsa 2048", "rsa 3072", "rsa 4096", "ecdsa 256", "ecdsa 384", "ecdsa 521")
 MODULI = ("2048", "3072", "4096")
-REVOCATION = ("crl", "none", "crl none")
+REVOCATION = (
+    "crl",
+    "none",
+    "crl none",
+    "ocsp",
+    "ocsp none",
+    "ocsp crl",
+    "ocsp crl none",
+    "crl ocsp",
+    "crl ocsp none",
+)
+CONFIG_COMMAND = "show running-config | section crypto"
 # File names an import is offered: PKCS#12 files.
 PKCS12_ENDINGS = (".p12", ".pfx")
 # The most certificates one paste takes (a CA and its intermediates).
@@ -174,7 +196,8 @@ _TRUSTPOINT = Scope(
                     "choice",
                     choices=REVOCATION,
                     hint="crl: the authority's revocation list; crl none: the list if it "
-                    "can be had",
+                    "can be had; ocsp: the authority's online answer; the rest try one, then "
+                    "the next",
                 ),
             ),
         ),
@@ -197,6 +220,24 @@ _TRUSTPOINT = Scope(
             ),
         ),
         Setting(
+            key="ocsp_url",
+            label="OCSP server",
+            line="ocsp url {url}",
+            no_line="no ocsp url {url}",
+            group="Settings",
+            fields=(Field("url", "Web address", "weburl", hint="http://ocsp.example.net"),),
+            help="Where the switch asks whether a certificate was revoked. Remove needs the "
+            "same address.",
+        ),
+        Setting(
+            key="delete_crl",
+            label="Delete the revocation list",
+            line="delete crl",
+            removable=False,
+            group="Certificates",
+            help="Takes out the revocation list the switch holds for this trustpoint.",
+        ),
+        Setting(
             key="delete_cert",
             label="Delete the switch's certificate",
             line="delete certificate force",
@@ -210,6 +251,221 @@ _TRUSTPOINT = Scope(
             removable=False,
             group="Certificates",
             help="Delete the switch's certificate first.",
+        ),
+    ),
+)
+
+_CHECKS = Scope(
+    key="checks",
+    label="Certificate lookups and requests",
+    ident=(),
+    enter=(),
+    help="Where the switch looks up certificates and revocation lists, and requests it makes "
+    "of a trustpoint.",
+    settings=(
+        Setting(
+            key="lookup",
+            label="Where certificates are looked up",
+            line="crypto ca lookup {where}",
+            no_line="no crypto ca lookup {where}",
+            group="Lookups",
+            fields=(
+                Field(
+                    "where",
+                    "Look",
+                    "choice",
+                    choices=("local", "remote", "both"),
+                    hint="local: the switch's own; remote: over LDAP",
+                ),
+            ),
+            help="Remove needs the same word.",
+        ),
+        Setting(
+            key="ldap",
+            label="Look up over LDAP",
+            line="crypto ca remote ldap",
+            group="Lookups",
+            help="Turns on the lookups of certificates and revocation lists on an LDAP "
+            "server group.",
+        ),
+        Setting(
+            key="ldap_group",
+            label="LDAP server group",
+            line="crypto ca remote ldap server-group {group}",
+            no_line="no crypto ca remote ldap server-group {group}",
+            group="Lookups",
+            fields=(Field("group", "Group", "name", hint="An LDAP server group (AAA page)"),),
+            help="Remove needs the same group.",
+        ),
+        Setting(
+            key="ldap_refresh",
+            label="Revocation list refresh",
+            line="crypto ca remote ldap crl-refresh-time {hours}",
+            no_line="no crypto ca remote ldap crl-refresh-time {hours}",
+            group="Lookups",
+            fields=(Field("hours", "Hours", "int", 1, None),),
+            help="How often the revocation lists fetched over LDAP are fetched again. Remove "
+            "needs the same number.",
+        ),
+        Setting(
+            key="crl_request",
+            label="Fetch a revocation list",
+            line="crypto ca crl request {trustpoint} {file}",
+            no_line="no crypto ca crl request {trustpoint} {file}",
+            group="Requests",
+            fields=(
+                Field("trustpoint", "Trustpoint", "name", maximum=64),
+                Field("file", "File", "uri", hint="Such as bootflash:crl.der"),
+            ),
+            help="Takes the revocation list in the file as the trustpoint's. Remove needs the "
+            "same trustpoint and file.",
+        ),
+        Setting(
+            key="enroll",
+            label="Request a certificate",
+            line="crypto ca enroll {trustpoint}",
+            removable=False,
+            group="Requests",
+            fields=(Field("trustpoint", "Trustpoint", "name", maximum=64),),
+            help="Makes the certificate request for the trustpoint (it must be set to enrol by "
+            "pasting). The switch asks questions NX-API cannot answer, so it may refuse.",
+        ),
+        Setting(
+            key="export",
+            label="Export to a PKCS#12 file",
+            line="crypto ca export {trustpoint} pkcs12 {file} {password}",
+            removable=False,
+            group="Requests",
+            fields=(
+                Field("trustpoint", "Trustpoint", "name", maximum=64),
+                Field("file", "File", "uri", hint="Such as bootflash:backup.p12"),
+                Field("password", "File password", "secret"),
+            ),
+            help="Writes the trustpoint's key pair and certificates to a file. The key pair "
+            "must have been made exportable.",
+        ),
+        Setting(
+            key="ssh_authorize",
+            label="Sign in over SSH with a certificate",
+            line="crypto cert ssh-authorize",
+            group="SSH certificates",
+            help="Lets the switch's SSH server accept a certificate as a login.",
+        ),
+        Setting(
+            key="ssh_authorize_default",
+            label="Certificate map for every account",
+            line="crypto cert ssh-authorize default map {map1}[ {map2}]",
+            no_line="no crypto cert ssh-authorize default map {map1}[ {map2}]",
+            group="SSH certificates",
+            fields=(
+                Field("map1", "Map", "name", hint="A certificate map made below"),
+                Field("map2", "Second map", "name", optional=True),
+            ),
+            help="Used for an account with no map of its own. Remove needs the same maps.",
+        ),
+        Setting(
+            key="ssh_authorize_map",
+            label="Certificate map for an account",
+            line="crypto cert ssh-authorize {account} map {map1}[ {map2}]",
+            no_line="no crypto cert ssh-authorize {account} map {map1}[ {map2}]",
+            group="SSH certificates",
+            fields=(
+                Field("account", "Account", "account"),
+                Field("map1", "Map", "name", hint="A certificate map made below"),
+                Field("map2", "Second map", "name", optional=True),
+            ),
+            help="Remove needs the same account and maps.",
+        ),
+    ),
+)
+
+_TRUSTPOOL = Scope(
+    key="trustpool",
+    label="Trust pool",
+    ident=(),
+    enter=("crypto ca trustpool policy",),
+    help="The bundle of certificate authorities the switch trusts, and where it fetches it.",
+    settings=(
+        Setting(
+            key="cabundle",
+            label="Bundle address",
+            line="cabundle url {url}",
+            no_line="no cabundle url {url}",
+            group="Trust pool",
+            fields=(Field("url", "Address", "weburl", hint="Such as https://example.net/ca.pem"),),
+            help="Remove needs the same address.",
+        ),
+        Setting(
+            key="source",
+            label="Source interface",
+            line="source-interface {interface}",
+            no_line="no source-interface",
+            group="Trust pool",
+            fields=(Field("interface", "Interface", "ifname", hint="Its address is the one used"),),
+        ),
+        Setting(
+            key="vrf",
+            label="VRF",
+            line="vrf {vrf}",
+            no_line="no vrf {vrf}",
+            group="Trust pool",
+            fields=(Field("vrf", "VRF", "name", hint="default, management or another VRF"),),
+            help="Remove needs the same VRF.",
+        ),
+        Setting(
+            key="proxy",
+            label="Web proxy",
+            line="http proxy server {host}[ port {port}]",
+            no_line="no http proxy server {host}[ port {port}]",
+            group="Trust pool",
+            fields=(
+                Field("host", "Proxy", "host", placeholder="192.0.2.10"),
+                Field("port", "Port", "int", 1, 65535, optional=True),
+            ),
+            help="Remove needs the same proxy and port.",
+        ),
+    ),
+)
+
+_CERTMAP = Scope(
+    key="certmap",
+    label="Certificate map",
+    ident=(Field("name", "Name", "name", maximum=64, hint="Letters, digits, . _ -"),),
+    enter=("crypto certificatemap mapname {name}", "filter"),
+    create=True,
+    create_label="Make a certificate map",
+    delete=("no crypto certificatemap mapname {name}",),
+    delete_warning="Accounts that sign in over SSH with a certificate through this map can no "
+    "longer.",
+    help="Which certificates an account's SSH sign-in accepts: a map's filters match a "
+    "certificate's subject or alternative names.",
+    settings=(
+        Setting(
+            key="filter_subject",
+            label="Subject name",
+            line="filter subject-name {value}",
+            no_line="no filter subject-name {value}",
+            group="Filters",
+            fields=(Field("value", "Subject name", "text", maximum=100, placeholder="CN=admin"),),
+            help="Remove needs the same text.",
+        ),
+        Setting(
+            key="filter_email",
+            label="Alternative name: email",
+            line="filter altname-email {value}",
+            no_line="no filter altname-email {value}",
+            group="Filters",
+            fields=(Field("value", "Email address", "email"),),
+            help="Remove needs the same address.",
+        ),
+        Setting(
+            key="filter_upn",
+            label="Alternative name: user principal name",
+            line="filter altname-upn {value}",
+            no_line="no filter altname-upn {value}",
+            group="Filters",
+            fields=(Field("value", "Name", "text", maximum=100, placeholder="admin@example.net"),),
+            help="Remove needs the same name.",
         ),
     ),
 )
@@ -262,8 +518,47 @@ def parse_certificates(body: Any) -> list[Certificate]:
     return found
 
 
-def parse_pki(bodies: list[Any]) -> ProtocolView:
-    """The page from ``PAGE_COMMANDS``' bodies."""
+def _config_values(scope: Scope, lines: list[str]) -> dict[str, dict[str, str]]:
+    """The settings of ``scope`` that ``lines`` (top-level lines, or the lines under one place,
+    stripped) set."""
+    return {
+        found.setting.key: found.values
+        for found in find_setting_lines(scope.settings, "\n".join(lines))
+        if not found.off
+    }
+
+
+def config_places(config: str | None) -> tuple[Instance, ...]:
+    """The certificate lookups, the trust pool and each certificate map that ``config``
+    (``show running-config | section crypto``; None: not read) has lines for, with the
+    settings they have. A place with nothing set is not listed: its form is shown without
+    values."""
+    sections = config_sections(config or "")
+    top = [header for header, _kids in sections]
+    places: list[Instance] = []
+    if checks := _config_values(_CHECKS, top):
+        places.append(Instance("checks", {}, _CHECKS.label, (), checks))
+    for header, kids in sections:
+        if header == "crypto ca trustpool policy":
+            places.append(
+                Instance("trustpool", {}, _TRUSTPOOL.label, (), _config_values(_TRUSTPOOL, kids))
+            )
+        elif header.startswith("crypto certificatemap mapname "):
+            name = header.removeprefix("crypto certificatemap mapname ").strip()
+            places.append(
+                Instance(
+                    "certmap",
+                    {"name": name},
+                    f"Certificate map {name}",
+                    (),
+                    _config_values(_CERTMAP, kids),
+                )
+            )
+    return tuple(places)
+
+
+def parse_pki(bodies: list[Any], config: str | None = None) -> ProtocolView:
+    """The page from ``PAGE_COMMANDS``' bodies and, when read, the text of ``CONFIG_COMMAND``."""
     ssh_body, keys_body, trust_body, cert_body = bodies[:4]
     ssh_rows = table_rows(ssh_body, "TABLE_sessions", "ROW_sessions")
     instances: list[Instance] = []
@@ -334,17 +629,18 @@ def parse_pki(bodies: list[Any]) -> ProtocolView:
             wrap_column=2,
         ),
     )
-    return ProtocolView(tuple(instances), tables)
+    return ProtocolView((*instances, *config_places(config)), tables)
 
 
 PKI = Protocol(
     key="pki",
     name="SSH and certificates",
-    summary="The switch's SSH host key, its key pairs, trustpoints and certificates",
+    summary="The switch's SSH host key, its key pairs, trustpoints, certificates, lookups, "
+    "trust pool and certificate maps",
     features=(),
     commands=(),
     parse=lambda bodies: ProtocolView(),
-    scopes=(_SSH, _KEYPAIR, _TRUSTPOINT),
+    scopes=(_SSH, _KEYPAIR, _TRUSTPOINT, _CHECKS, _TRUSTPOOL, _CERTMAP),
     about=(
         "SSH clients check the switch with its host key. Trustpoints hold the certificate "
         "authorities the switch trusts and the certificates it has from them."
@@ -380,7 +676,11 @@ def pkcs12_files(listing: dict[str, Any]) -> tuple[str, ...]:
 def load_pki_page(client: NxapiClient) -> PkiPage:
     """One request for the key, key pairs, trustpoints and certificates; the file list."""
     bodies = client.show(*PAGE_COMMANDS)
-    view = parse_pki(bodies)
+    try:
+        config: str | None = client.show_text(CONFIG_COMMAND)
+    except NxapiCommandError:
+        config = None  # the account may not read it: the lookups and maps show no values
+    view = parse_pki(bodies, config)
     problem = ""
     try:
         files = pkcs12_files(client.list_files())

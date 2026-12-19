@@ -27,6 +27,7 @@ from app.protocols_multicast import (
     parse_pim6,
 )
 from tests.conftest import load_fixture
+from tests.stage6b_cases import MULTICAST_CASES
 
 _BY_KEY = {p.key: p for p in PROTOCOLS}
 
@@ -469,6 +470,10 @@ _CASES: list[tuple[str, str, str, dict[str, str], str, str | None]] = [
     ("bfd", "interface", "echo", {}, "bfd echo", "no bfd echo"),
     ("bfd", "interface", "authentication", {"key_id": "1", "key": "bfdkey1"},
      "bfd authentication keyed-sha1 key-id 1 key bfdkey1", "no bfd authentication"),
+    ("bfd", "interface", "authentication_hex",
+     {"algorithm": "Meticulous-Keyed-SHA1", "key_id": "2", "key": "0a1b2c"},
+     "bfd authentication Meticulous-Keyed-SHA1 key-id 2 hex-key 0a1b2c", "no bfd authentication"),
+    *MULTICAST_CASES,
 ]  # fmt: skip
 
 

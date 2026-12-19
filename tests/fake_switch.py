@@ -205,6 +205,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
 from app.features import CATALOG
+from app.show_commands import ACTIONS, TROUBLESHOOT, step
 from app.switch_ssh import SshAuthError, SshCommandError, SshUnreachable
 from tests.conftest import FIXTURES, load_fixture
 
@@ -663,6 +664,10 @@ class FakeSwitch:
     # The Switch-wide settings page (logging source, TCP, DNS, HTTP, XML server, ACL log level):
     # the lines as show running-config prints them, at the top level.
     sys_lines: list[str] = field(default_factory=list)
+    # The Interface settings page (#164): the lines typed inside an interface or a port profile,
+    # kept as paths ("interface Ethernet1/5 ; ip proxy-arp", "port-profile type ethernet web ;
+    # mtu 9216"); a sub-interface or a profile with nothing in it is its own header.
+    iface_lines: list[str] = field(default_factory=list)
     time_ranges: dict[str, list[str]] = field(default_factory=dict)
     nxsdk_apps: set[str] = field(default_factory=set)
     # Stage E7: the TWAMP server, flow analytics and maintenance mode settings as paths like
@@ -726,6 +731,8 @@ class FakeSwitch:
     # Restarts over SSH, and whether the configuration was saved at each.
     reloads: int = 0
     saved_at_reload: list[bool] = field(default_factory=list)
+    # The actions of the Commands page the switch ran (admin only), as typed.
+    actions_ran: list[str] = field(default_factory=list)
     # show ip dhcp snooping binding, as text (after Cisco's guide).
     binding_text: str = field(
         default_factory=lambda: FIXTURES.joinpath("show_ip_dhcp_snooping_binding.txt").read_text()
@@ -917,8 +924,9 @@ class FakeSwitch:
         return _ok(ident, None), context
 
     _QOS_TOP = re.compile(
-        r"(?:no )?(?:class-map type (?:qos|network-qos)(?: match-(?:any|all))? \S+"
-        r"|policy-map type (?:qos|queuing|network-qos) \S+)"
+        r"(?:no )?(?:class-map type (?:qos|network-qos|queuing|control-plane)"
+        r"(?: match-(?:any|all))? \S+"
+        r"|policy-map type (?:qos|queuing|network-qos|control-plane) \S+|table-map \S+)"
     )
 
     _PFC = re.compile(
@@ -1171,7 +1179,9 @@ class FakeSwitch:
         kind = context[0] if context else None
         interface = context[1] if context and kind == "interface" else None
         bare = cmd.removeprefix("no ")
-        if self._QOS_TOP.fullmatch(cmd) or (kind is None and bare == "system qos"):
+        if self._QOS_TOP.fullmatch(cmd) or (
+            kind is None and bare in ("system qos", "control-plane", "control-plane dynamic")
+        ):
             path, enters = cmd, not cmd.startswith("no ")
         elif kind == "qos" and context:
             top = context[1].split(" ; ")[0]
@@ -1396,6 +1406,19 @@ class FakeSwitch:
         the rule for it, and ``show logging last <n>``, which any account may."""
         if any(cmd.startswith(prefix) for prefix in self.reject):
             return _error(ident, f"% Rejected by the fake switch: {cmd}\n")
+        if cmd == "terminal dont-ask":
+            return {"jsonrpc": "2.0", "result": {"msg": ""}, "id": ident}
+        words = tuple(cmd.split())
+        if not cmd.startswith("show ") and any(
+            (listed := step(words, group)) is not None and listed.complete
+            for group in (ACTIONS, TROUBLESHOOT)
+        ):
+            # One of the actions, or debugging and troubleshooting commands, the Commands
+            # page lists: only an admin may run it.
+            if "network-admin" not in self.roles_of(user):
+                return _error(ident, "% Permission denied for the role\n")
+            self.actions_ran.append(cmd)
+            return {"jsonrpc": "2.0", "result": {"msg": self.texts.get(cmd, "")}, "id": ident}
         if extras := self._vxlan_extras_text(user, cmd, ident):
             return extras
         if cmd == "show sflow":
@@ -1500,6 +1523,7 @@ class FakeSwitch:
         out += _nested(self.l2_lines)
         out += _nested(self.mgmt_lines)
         out += self.sys_lines
+        out += _nested(self.iface_lines)
         for name, entries in self.time_ranges.items():
             out += [f"time-range {name}", *(f"  {10 * (n + 1)} {e}" for n, e in enumerate(entries))]
         out += self.te_config()
@@ -1683,6 +1707,11 @@ class FakeSwitch:
     # alone is a syntax error).
     _SYS_SETTINGS = (
         (r"logging source-interface \S+", "logging source-interface", False),
+        # The power and fan lines: only network-admin may type them (#181).
+        (r"power redundancy-mode (?:combined|insrc-redundant|ps-redundant)", None, False),
+        (r"hardware fan-zone \d raise-speed \d+", None, False),
+        (r"hardware fan-sprom", "hardware fan-sprom", False),
+        (r"poweroff module \d+", None, False),
         (r"ip dns source-interface \S+", "ip dns source-interface", True),
         (r"ip http source-interface \S+", "ip http source-interface", True),
         (r"ip tcp path-mtu-discovery", "ip tcp path-mtu-discovery", False),
@@ -1736,6 +1765,25 @@ class FakeSwitch:
             False,
         ),
         (r"fips mode enable", "fips mode enable", False),
+        # A few of the other switch-wide lines (#161), each the way the page sends it: one
+        # value kept, several kept (host names), and a boot line.
+        (r"lldp timer \d+", "lldp timer", True),
+        (
+            r"port-channel load-balance \S+ \S+(?: rotate \d+)?(?: symmetric)?",
+            "port-channel load-balance",
+            False,
+        ),
+        (r"ip host \S+ \S+", None, False),
+        (r"boot nxos bootflash:\S+", "boot nxos", False),
+        # A management access line (#162) the broad role allows; the ``aaa`` lines it refuses
+        # land in ``aaa_lines`` like the AAA page's.
+        (r"ssh login-attempts \d+", "ssh login-attempts", True),
+        # A few monitoring lines (#163): a facility's level (kept per facility), an NTP line with
+        # a value, one without, and an SNMP value.
+        (r"logging level aaa \d", "logging level aaa", False),
+        (r"ntp authenticate", "ntp authenticate", False),
+        (r"snmp-server packetsize \d+", "snmp-server packetsize", False),
+        (r"event manager policy \S+", None, False),
     )
 
     def _time_range(
@@ -1767,6 +1815,118 @@ class FakeSwitch:
         self.time_ranges.setdefault(match.group(2), [])
         return _ok(ident, None), ("time-range", match.group(2))
 
+    # Interface lines the fake switch keeps (#164): (pattern, key). A line with a key replaces the
+    # one the place has with the same key; a line without one is kept once.
+    _IFACE_LINES = (
+        (r"ip proxy-arp", None),
+        (r"ip redirects", None),
+        (r"ip arp timeout \d+", "ip arp timeout"),
+        (r"ip arp gratuitous (?:update|request|hsrp duplicate)", None),
+        (r"link debounce(?: link-up)?(?: time \d+)?", "link debounce"),
+        (r"switchport block (?:unicast|multicast)", None),
+        (r"ipv6 mld query-interval \d+", "ipv6 mld query-interval"),
+        (r"ipv6 nd prefix default(?: \d+ \d+| infinite infinite)?", "ipv6 nd prefix default"),
+        (r"encapsulation dot1q \d+", "encapsulation dot1q"),
+        (r"speed auto \d+(?: \d+)*", "speed"),
+        (r"snmp trap link-status", None),
+        (r"inherit port-profile \S+", None),
+        (r"max-ports \d+", "max-ports"),
+        (r"state enabled", None),
+        (r"lacp max-bundle \d+", "lacp max-bundle"),
+        # VLAN interfaces (#165).
+        (r"autostate", None),
+        (r"carrier-delay(?: msec)? \d+", "carrier-delay"),
+        (r"ip drop-glean", None),
+        (r"ip arp refresh-adj-on-mac-delete \d+", "ip arp refresh-adj-on-mac-delete"),
+        (r"ipv6 nd local-proxy \S+ no-hw-flooding", None),
+    )
+    # What mgmt0 does not take: the switch's answer is "Invalid command".
+    _IFACE_NOT_MGMT = (
+        "ip proxy-arp",
+        "ip arp gratuitous",
+        "ip arp timeout",
+        "link debounce",
+        "switchport",
+        "lacp",
+    )
+
+    def _iface_settings(
+        self, user: str, is_admin: bool, cmd: str, ident: int, context: tuple[str, str] | None
+    ) -> tuple[dict[str, Any], tuple[str, str] | None] | None:
+        """Sub-interfaces, mgmt0, port profiles and the interface lines of ``_IFACE_LINES``
+        inside an interface or a profile, or None. As on the switch, a line a place cannot
+        take is "Invalid command", and a sub-interface exists only on a port or port-channel
+        that is there."""
+        denied = _error(ident, "% Permission denied for the role\n")
+        invalid = _error(ident, "% Invalid command at '^' marker.\n")
+        if context is None:
+            if match := re.fullmatch(
+                r"(no )?interface ((?:Ethernet\d+/\d+(?:/\d+)?|port-channel\d+)\.\d+)", cmd
+            ):
+                name = match.group(2)
+                parent = name.split(".")[0]
+                if parent not in [*self.port_names(), *(f"port-channel{n}" for n in self.channels)]:
+                    return _error(ident, "% Invalid interface\n"), None
+                if not (is_admin or self._role_matches(user, f"conf t ; {cmd}", parent)):
+                    return denied, None
+                header = f"interface {name}"
+                if match.group(1):
+                    self.iface_lines[:] = [
+                        p for p in self.iface_lines if p.split(" ; ")[0] != header
+                    ]
+                    return _ok(ident, None), None
+                if header not in self.iface_lines:
+                    self.iface_lines.append(header)
+                return _ok(ident, None), ("interface", name)
+            if cmd == "interface mgmt0":
+                return _ok(ident, None), ("interface", "mgmt0")
+            if match := re.fullmatch(r"(no )?port-profile(?: type (\S+))? (\S+)", cmd):
+                kind, name = match.group(2), match.group(3)
+                header = f"port-profile type {kind} {name}" if kind else f"port-profile {name}"
+                if not (is_admin or self._role_matches(user, f"conf t ; {cmd}", None)):
+                    return denied, None
+                if match.group(1):
+                    self.iface_lines[:] = [
+                        p for p in self.iface_lines if p.split(" ; ")[0] != header
+                    ]
+                    return _ok(ident, None), None
+                if not any(p.split(" ; ")[0] == header for p in self.iface_lines):
+                    self.iface_lines.append(header)
+                return _ok(ident, None), ("port-profile", header)
+            return None
+        kind, name = context
+        if kind not in ("interface", "port-profile"):
+            return None
+        bare = cmd.removeprefix("no ")
+        for pattern, key in self._IFACE_LINES:
+            if not (re.fullmatch(pattern, bare) or (cmd.startswith("no ") and bare == key)):
+                continue
+            if kind == "interface" and name == "mgmt0" and bare.startswith(self._IFACE_NOT_MGMT):
+                return invalid, context
+            place = name if kind == "port-profile" else f"interface {name}"
+            if not (
+                is_admin
+                or self._role_matches(
+                    user, f"conf t ; {place} ; {cmd}", name if kind == "interface" else None
+                )
+            ):
+                return denied, context
+            stem = key or bare
+            self.iface_lines[:] = [
+                p
+                for p in self.iface_lines
+                if not (
+                    p.startswith(f"{place} ; ")
+                    and (p == f"{place} ; {stem}" or p.startswith(f"{place} ; {stem} "))
+                )
+            ]
+            if not cmd.startswith("no ") and place not in self.iface_lines:
+                self.iface_lines.append(place)
+            if not cmd.startswith("no "):
+                self.iface_lines.append(f"{place} ; {bare}")
+            return _ok(ident, None), context
+        return None
+
     def _sys_setting(
         self, user: str, is_admin: bool, cmd: str, ident: int, context: tuple[str, str] | None
     ) -> tuple[dict[str, Any], tuple[str, str] | None] | None:
@@ -1781,7 +1941,12 @@ class FakeSwitch:
             whole = key is not None and bare == key
             if not (re.fullmatch(pattern, bare) or (negated and whole)):
                 continue
-            if not (is_admin or self._role_matches(user, f"conf t ; {cmd}", None)):
+            admin_only = bare.startswith(
+                ("power redundancy-mode", "hardware fan-", "poweroff module")
+            )
+            if not (
+                is_admin or (not admin_only and self._role_matches(user, f"conf t ; {cmd}", None))
+            ):
                 return _error(ident, "% Permission denied for the role\n"), context
             if negated and needs_value and whole:
                 return _error(ident, "Syntax error while parsing\n"), context
@@ -3328,16 +3493,34 @@ class FakeSwitch:
             obj[1:] = lines
             return _ok(ident, None), context
 
-        if delay := re.fullmatch(r"delay(?: up (\d+))?(?: down (\d+))?", line):
+        delay_line = r"delay(?: up (milliseconds )?(\d+))?(?: down (milliseconds )?(\d+))?"
+        if delay := re.fullmatch(delay_line, line):
             if undo:
                 return keep([i for i in inner if not i.startswith("delay")])
-            if any(v is not None and int(v) > 180 for v in delay.groups()):
+            up_unit, up, down_unit, down = delay.groups()
+            if any(
+                v is not None and int(v) > 180
+                for v, unit in ((up, up_unit), (down, down_unit))
+                if not unit
+            ):
                 return _error(ident, "% Invalid number, range is (0:180)\n"), context
+            if any(
+                v is not None and not 100 <= int(v) <= 60000
+                for v, unit in ((up, up_unit), (down, down_unit))
+                if unit
+            ):
+                return _error(ident, "% Invalid number, range is (100:60000)\n"), context
             old = next((i for i in inner if i.startswith("delay")), "")
-            was = re.fullmatch(r"delay(?: up (\d+))?(?: down (\d+))?", old) if old else None
-            up = delay.group(1) or (was.group(1) if was else None)
-            down = delay.group(2) or (was.group(2) if was else None)
-            merged = "delay" + (f" up {up}" if up else "") + (f" down {down}" if down else "")
+            was = re.fullmatch(delay_line, old) if old else None
+            if was and not up:
+                up_unit, up = was.group(1), was.group(2)
+            if was and not down:
+                down_unit, down = was.group(3), was.group(4)
+            merged = (
+                "delay"
+                + (f" up {up_unit or ''}{up}" if up else "")
+                + (f" down {down_unit or ''}{down}" if down else "")
+            )
             return keep([i for i in inner if not i.startswith("delay")] + [merged])
         if line.startswith("vrf member "):
             if kind != "route":
@@ -3807,6 +3990,8 @@ class FakeSwitch:
             return automation_reply
         if mpls_reply := self._mpls_set(user, is_admin, cmd, ident, context):
             return mpls_reply
+        if iface_reply := self._iface_settings(user, is_admin, cmd, ident, context):
+            return iface_reply
         if sys_reply := self._sys_setting(user, is_admin, cmd, ident, context):
             return sys_reply
         if match := re.fullmatch(r"(no |clear )?itd statistics (\S+)", cmd):

@@ -270,7 +270,7 @@ def test_the_clock_format_is_stored_loaded_and_chosen_on_settings(
         set_clock_format("24")
         load_zone(conn)
     assert time_of_day(WINTER) == "7:38 AM"
-    # the live "Updated" time uses the same zone and clock
+    # the live "Read N seconds ago" tooltip uses the same zone and clock
     assert (
         'data-time-zone="America/New_York" data-clock-format="12"'
         in logged_in.get("/settings").text

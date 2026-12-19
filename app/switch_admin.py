@@ -122,6 +122,51 @@ def _banner_check(values: dict[str, str]) -> None:
         raise ValueError(f'the banner cannot contain "{BANNER_DELIMITER}"')
 
 
+LOG_FACILITIES = (
+    "auth",
+    "authpriv",
+    "cron",
+    "daemon",
+    "ftp",
+    "kernel",
+    "local0",
+    "local1",
+    "local2",
+    "local3",
+    "local4",
+    "local5",
+    "local6",
+    "local7",
+    "lpr",
+    "mail",
+    "news",
+    "syslog",
+    "user",
+    "uucp",
+)
+
+
+def _logfile_check(values: dict[str, str]) -> None:
+    if values.get("threshold") and not values.get("persistent"):
+        raise ValueError("the flash warning needs Keep across restarts ticked")
+
+
+def _secure_check(values: dict[str, str]) -> None:
+    if values.get("trustpoint") and not values.get("secure"):
+        raise ValueError("a client certificate needs Secure (TLS) ticked")
+
+
+def _poll_check(values: dict[str, str]) -> None:
+    low, high = values.get("minpoll"), values.get("maxpoll")
+    if low and high and int(low) > int(high):
+        raise ValueError("the shortest wait cannot be longer than the longest wait")
+
+
+def _acl_check(values: dict[str, str]) -> None:
+    if not (values.get("ipv4acl") or values.get("ipv6acl")):
+        raise ValueError("give an IPv4 ACL, an IPv6 ACL, or both")
+
+
 def _vrf_needed(values: dict[str, str]) -> None:
     if not values["vrf"]:
         raise ValueError("pick the VRF it is reached in; the default VRF needs no line")
@@ -312,7 +357,7 @@ SYSTEM = Scope(
         Setting(
             "logfile",
             "Log file",
-            "logging logfile messages {level}[ size {size}]",
+            "logging logfile messages {level}[ size {size}][ {persistent}][ threshold {threshold}]",
             (
                 _level(),
                 Field(
@@ -325,7 +370,25 @@ SYSTEM = Scope(
                     hint=f"Bytes, {LOGFILE_SIZE_MIN} to {LOGFILE_SIZE_MAX}; empty: the "
                     "switch's default",
                 ),
+                Field(
+                    "persistent",
+                    "Keep across restarts",
+                    "flag",
+                    choices=("persistent",),
+                    hint="Also write the log to the switch's flash, so a restart keeps it",
+                ),
+                Field(
+                    "threshold",
+                    "Flash warning (%)",
+                    "int",
+                    0,
+                    None,
+                    optional=True,
+                    hint="Needs Keep across restarts: how full the log's flash space may get "
+                    "before the switch says so",
+                ),
             ),
+            check=_logfile_check,
             removable=False,
             help="What the switch keeps in its own log (the Switch log page shows it). "
             "Default level 5",
@@ -402,6 +465,27 @@ SYSTEM = Scope(
             help="Lets SNMP v2c managers read the switch",
             group="SNMP",
         ),
+        Setting(
+            "community_acl",
+            "SNMP community: only from addresses an ACL allows",
+            "snmp-server community {community}[ use-ipv4acl {ipv4acl}][ use-ipv6acl {ipv6acl}]",
+            (
+                Field(
+                    "community",
+                    "Community",
+                    "secret",
+                    maximum=COMMUNITY_MAX,
+                    hint="A community already made above",
+                ),
+                Field("ipv4acl", "IPv4 ACL", "name", optional=True),
+                Field("ipv6acl", "IPv6 ACL", "name", optional=True),
+            ),
+            no_line="no snmp-server community {community}",
+            check=_acl_check,
+            help="A manager can use the community only from an address the ACL permits. "
+            "Remove deletes the community.",
+            group="SNMP",
+        ),
     ),
     help="Settings for the whole switch, by group.",
 )
@@ -433,6 +517,48 @@ NTP_SERVER = Scope(
             ),
             removable=False,
             ident=("address",),
+        ),
+        Setting(
+            "server_polling",
+            "Key and polling interval",
+            "ntp server {address}[ {prefer}][ key {key}][ minpoll {minpoll}][ maxpoll {maxpoll}]"
+            "[ use-vrf {vrf}]",
+            (
+                Field("prefer", "Preferred", "flag", choices=("prefer",)),
+                Field(
+                    "key",
+                    "Key",
+                    "int",
+                    1,
+                    65535,
+                    optional=True,
+                    hint="The authentication key number the server is trusted with",
+                ),
+                Field(
+                    "minpoll",
+                    "Shortest wait",
+                    "int",
+                    4,
+                    16,
+                    optional=True,
+                    hint="A power of two in seconds: 4 is 16 s, 6 is 64 s",
+                ),
+                Field(
+                    "maxpoll",
+                    "Longest wait",
+                    "int",
+                    4,
+                    16,
+                    optional=True,
+                    hint="A power of two in seconds: 10 is 1024 s",
+                ),
+                _vrf_field(),
+            ),
+            removable=False,
+            ident=("address",),
+            help="The same server with an authentication key and how often the switch asks it "
+            "(the shortest and longest wait between two questions).",
+            check=_poll_check,
         ),
     ),
     delete=("no ntp server {address}",),
@@ -508,6 +634,39 @@ LOG_SERVER = Scope(
             removable=False,
             ident=("address",),
         ),
+        Setting(
+            "server_more",
+            "Port, secure connection and facility",
+            "logging server {address}[ {level}][ port {port}][ {secure}]"
+            "[ trustpoint client-identity {trustpoint}][ use-vrf {vrf}][ facility {facility}]",
+            (
+                _level(optional=True),
+                Field("port", "Port", "int", 1, 65535, optional=True, hint="Usually 514"),
+                Field("secure", "Secure (TLS)", "flag", choices=("secure",)),
+                Field(
+                    "trustpoint",
+                    "Client certificate",
+                    "name",
+                    optional=True,
+                    hint="The trustpoint of the certificate the switch signs in with; needs Secure",
+                ),
+                _vrf_field(),
+                Field(
+                    "facility",
+                    "Facility",
+                    "choice",
+                    choices=LOG_FACILITIES,
+                    optional=True,
+                    hint="The syslog facility the messages are sent as",
+                ),
+            ),
+            removable=False,
+            ident=("address",),
+            help="The same server with a port other than the usual one, a secure (TLS) "
+            "connection with the certificate the switch presents, and the facility the "
+            "messages carry.",
+            check=_secure_check,
+        ),
     ),
     delete=("no logging server {address}",),
     help="Syslog servers the switch sends its messages to. Level empty: the switch's default (5).",
@@ -544,6 +703,76 @@ SNMP_HOST = Scope(
             help="The VRF the traps leave in, when it is not the default one",
             check=_vrf_needed,
             ident=("address",),
+        ),
+        Setting(
+            "traps_more",
+            "Traps or informs, version and port",
+            "snmp-server host {address} {kind} version {version} {community}[ udp-port {udp_port}]",
+            (
+                Field("kind", "Send", "choice", choices=("traps", "informs")),
+                Field("version", "SNMP version", "choice", choices=("1", "2c")),
+                Field(
+                    "community",
+                    "Community",
+                    "secret",
+                    maximum=COMMUNITY_MAX,
+                    hint="The community the messages carry; type it again to remove them",
+                ),
+                Field("udp_port", "UDP port", "int", 0, 65535, optional=True, hint="Usually 162"),
+            ),
+            no_line="no snmp-server host {address} {kind} version {version} {community}",
+            ident=("address",),
+            help="Traps or informs, SNMP version 1 or 2c, on a port other than the usual one.",
+        ),
+        Setting(
+            "traps_v3",
+            "Traps or informs, SNMP version 3",
+            "snmp-server host {address} {kind} version 3 {level} {user}[ udp-port {udp_port}]",
+            (
+                Field("kind", "Send", "choice", choices=("traps", "informs")),
+                Field(
+                    "level",
+                    "Security",
+                    "choice",
+                    choices=("auth", "priv"),
+                    hint="auth: signed; priv: signed and encrypted",
+                ),
+                Field(
+                    "user",
+                    "SNMP user",
+                    "name",
+                    hint="A user made on the switch with its SNMP v3 keys",
+                ),
+                Field("udp_port", "UDP port", "int", 0, 65535, optional=True, hint="Usually 162"),
+            ),
+            no_line="no snmp-server host {address} {kind} version 3 {level} {user}",
+            ident=("address",),
+            help="Traps or informs signed with an SNMP v3 user, with or without encryption.",
+        ),
+        Setting(
+            "source_interface",
+            "Interface the traps leave from",
+            "snmp-server host {address} source-interface {interface}",
+            (
+                Field(
+                    "interface",
+                    "Interface",
+                    "source",
+                    hint="Its address is the one the receiver sees the traps come from",
+                ),
+            ),
+            no_line="no snmp-server host {address} source-interface {interface}",
+            ident=("address",),
+        ),
+        Setting(
+            "filter_vrf",
+            "Only traps of one VRF",
+            "snmp-server host {address} filter-vrf {vrf}",
+            (_vrf_field(),),
+            no_line="no snmp-server host {address} filter-vrf {vrf}",
+            check=_vrf_needed,
+            ident=("address",),
+            help="Send this receiver only the traps that belong to this VRF.",
         ),
     ),
     help="Where the switch sends SNMP traps.",

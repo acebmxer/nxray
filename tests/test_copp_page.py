@@ -1,5 +1,6 @@
 """The Control-plane policing page, end to end against the fake switch: reading it, and that
-it offers no changes."""
+its changes are off until the broad role or a stored admin login is on (the changes
+themselves are in test_policy_options.py)."""
 
 from __future__ import annotations
 
@@ -64,18 +65,19 @@ def test_page_reads_the_switch(logged_in: TestClient, switch: FakeSwitch) -> Non
     assert "Policy on the control plane: copp-system-p-policy-strict" in text
     assert "copp-system-p-class-important" in text and "2500 kbps" in text
     assert "Dropped (5 min)" in text
-    assert switch.requests == [["show policy-map interface control-plane"]]
+    assert switch.requests == [["show policy-map interface control-plane"], ["show running-config"]]
 
 
-def test_page_offers_no_changes(logged_in: TestClient, switch: FakeSwitch) -> None:
+def test_page_offers_changes_only_where_they_are_on(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
     page = logged_in.get("/copp")
     text = _text(page.text)
-    assert "/copp/change" not in page.text
-    assert "changes are off" not in text and "Each change asks" not in text
-    assert logged_in.post("/copp/change", data={"csrf": _csrf(logged_in)}).status_code in (
-        404,
-        405,
-    )
+    assert "Control-plane policing changes are off" in text
+    assert 'name="setting"' not in page.text
+    refused = logged_in.post("/copp/change", data={"csrf": _csrf(logged_in)})
+    assert refused.status_code == 400
+    assert "Control-plane policing changes are off" in _text(refused.text)
 
 
 def test_no_policy_on_the_control_plane(logged_in: TestClient, switch: FakeSwitch) -> None:

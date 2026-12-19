@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Health check — NXray{% endblock %}
+
+{% block content %}
+{% set role = current_role(request) %}
+<h1 class="page-title">Health check</h1>
+<p class="lead">Common weak settings, read from the switch just now. Nothing is changed here: each line says what was found, why it matters, and links to the page that changes it. The Dashboard's Needs attention box shows a line while a check fails.</p>
+
+{% if not connection %}
+<section class="card empty-state">
+  <span class="empty-mark">◇</span>
+  <h2>No switch connected yet</h2>
+  {% if role == "admin" %}<p class="actions"><a class="btn btn-primary" href="/switch">Set up the switch</a></p>{% else %}<p class="note">An NXray admin sets it up on the Switch page.</p>{% endif %}
+</section>
+{% elif problem %}
+<p class="alert alert-error" role="alert">{{ problem }}</p>
+{% else %}
+<p class="note">
+  {% if summary.failing %}<span class="badge badge-crit">{{ summary.failing }} fail</span>{% endif %}
+  {% if summary.warning %}<span class="badge badge-warn">{{ summary.warning }} warning{{ "" if summary.warning == 1 else "s" }}</span>{% endif %}
+  {% if summary.unknown %}<span class="badge">{{ summary.unknown }} could not be checked</span>{% endif %}
+  {% if not summary.failing and not summary.warning and not summary.unknown %}<span class="badge badge-ok">Every check passes</span>{% endif %}
+</p>
+<section class="card">
+  <table class="table table-devices">
+    <thead><tr><th>Check</th><th>Result</th><th>What was found</th><th>Fix it on</th></tr></thead>
+    <tbody>
+      {% for c in checks %}
+      <tr>
+        <td>{{ c.title }}<div class="note">{{ c.why }}</div></td>
+        <td>{% if c.status == fail %}<span class="badge badge-crit">{{ c.label }}</span>{% elif c.status == warning %}<span class="badge badge-warn">{{ c.label }}</span>{% elif c.status == unknown %}<span class="badge">{{ c.label }}</span>{% else %}<span class="badge badge-ok">{{ c.label }}</span>{% endif %}</td>
+        <td class="wrap">{{ c.found }}</td>
+        <td><a href="{{ c.href }}">{{ c.link_text }}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

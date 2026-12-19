@@ -193,6 +193,22 @@ _VRF = Scope(
             help="Cisco asks for it in every TRM VRF: equal paths are chosen per source, "
             "group and next hop.",
         ),
+        Setting(
+            "multipath_mode",
+            "Multicast multipath mode",
+            "ip multicast multipath {mode}",
+            (
+                Field(
+                    "mode",
+                    "Mode",
+                    "choice",
+                    choices=("legacy", "nbm", "none", "resilient", "s-g-hash"),
+                    hint="How equal paths are chosen for multicast: none picks no spreading",
+                ),
+            ),
+            group="Multicast",
+            help="Remove puts the VRF back to the switch's own choice.",
+        ),
     ),
 )
 

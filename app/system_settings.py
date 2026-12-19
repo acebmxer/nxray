@@ -1,10 +1,20 @@
 """Switch-wide settings: the logging source, the TCP, DNS and HTTP client settings, the XML
-server limits and the ACL log level.
+server limits, the ACL log level, the power mode and fan lines, and every other switch-wide
+command the switch lists that no other NXray page sends (``app/system_settings_more.py``), and
+the management access and sign-in security lines (``app/system_settings_access.py``), and the
+logging, NTP, SNMP, sFlow, diagnostic, ICAM, archive, VRF and port profile lines
+(``app/system_settings_monitor.py``), and the VLAN, MLD snooping, IPv6 first-hop security policy
+and multicast VLAN registration lines (``app/system_settings_vlan.py``), and the lines for
+hardware this switch does not have: VDCs, fabric extenders, the second serial port, VP groups,
+SRv6 locators and the rest of #171 (``app/system_settings_hardware.py``).
 
 These are single configuration lines that belong to no feature and to no other NXray page.
 The page reads ``show running-config`` (text) for the lines set and changes them with the
 same parts as the Monitor sessions page (``app/protocols.py``), sent by
-``NxapiClient.configure_system_settings``.
+``NxapiClient.configure_system_settings``. It also reads ``show interface brief`` and ``show
+vrf`` for the lists of interfaces, ports and VRFs its forms offer. The settings below read
+back with patterns of their own (``_LINES``); the rest are found from their templates
+(``protocols.find_setting_lines``). A table lists every line of the page the switch has.
 
 Tried on cisco-25gb (N9K-C92160YC-X, NX-OS 9.3(16), 2026-11-13), every line put back and
 nothing saved:
@@ -34,7 +44,10 @@ production, so nothing that changes forwarding, queues or needs a restart was tr
 ``as-format asdot``, ``ip load-sharing``, ``switching-mode``, the ``hardware`` lines,
 ``hw-module logging onboard``, ``congestion-control random-detect forward-nonecn``,
 ``link-level-flow-control watch-dog-interval``, ``sockets local-port-range``,
-``ttag-marker-interval`` and ``fips mode enable``. Each carries a warning where it can cut
+``ttag-marker-interval``, ``fips mode enable``, and ``power redundancy-mode``, ``hardware
+fan-zone N raise-speed N``, ``hardware fan-sprom`` and ``poweroff module N`` (read from ``show
+cli syntax`` on cisco-25gb, 2026-12-13; ``power redundancy-mode ps-redundant`` is the default
+and is printed only by ``show running-config all``). Each carries a warning where it can cut
 traffic or needs a restart.
 """
 
@@ -43,6 +56,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.monitor import all_port_names
 from app.nxapi import NxapiClient, NxapiCommandError
 from app.protocols import (
     Field,
@@ -52,10 +66,32 @@ from app.protocols import (
     ProtocolView,
     Scope,
     Setting,
+    Table,
     build_change,
+    find_setting_lines,
 )
+from app.switch_admin import vrf_choices
+from app.system_settings_access import (
+    ACCESS_SCOPES,
+    ACCESS_SETTINGS,
+    access_instances,
+    check_fabric_server,
+    fabric_instances,
+)
+from app.system_settings_features import FEATURE_SETTINGS
+from app.system_settings_hardware import HARDWARE_SCOPES, HARDWARE_SETTINGS, hardware_instances
+from app.system_settings_modes import MODE_SCOPES, mode_instances
+from app.system_settings_monitor import MONITOR_SCOPES, MONITOR_SETTINGS, monitor_instances
+from app.system_settings_more import SETTINGS as MORE_SETTINGS
+from app.system_settings_options import SCOPES as OPTION_SCOPES
+from app.system_settings_options import SETTINGS as OPTION_SETTINGS
+from app.system_settings_srte import SRTE_SCOPES, srte_instances
+from app.system_settings_vlan import VLAN_SCOPES, vlan_instances
+from app.track import track_interfaces
 
 CONFIG_COMMAND = "show running-config"
+# The interfaces, ports and VRFs the forms offer.
+PAGE_COMMANDS = ("show interface brief", "show vrf")
 
 _SOURCE = Field("interface", "Interface", "ifname", hint="Its address is the one used")
 
@@ -301,7 +337,7 @@ _SYSTEM = Scope(
                     "mode",
                     "Mode",
                     "choice",
-                    choices=("store-forward", "fast-to-slow-speed-cut-through"),
+                    choices=("store-forward", "fast-to-slow-speed-cut-through", "fabric-speed 40g"),
                 ),
             ),
             no_line="no switching-mode {mode}",
@@ -360,6 +396,63 @@ _SYSTEM = Scope(
             group="Hardware and queues",
         ),
         Setting(
+            "power_mode",
+            "Power redundancy mode",
+            "power redundancy-mode {mode}",
+            (
+                Field(
+                    "mode",
+                    "Mode",
+                    "choice",
+                    choices=("ps-redundant", "combined", "insrc-redundant"),
+                    hint="Default ps-redundant",
+                ),
+            ),
+            removable=False,
+            group="Power and fans",
+            help="ps-redundant: one supply is kept as a backup, so the switch counts on one "
+            "supply's worth and warns when a supply has no power. combined: the supplies are "
+            "used together and no backup is expected, for a switch run on one supply on "
+            "purpose; the Dashboard then shows an unplugged supply without turning red, as long "
+            "as the others can carry the switch. insrc-redundant: the supplies are fed from two "
+            "separate mains circuits (grid A and grid B) and one circuit is kept as a backup.",
+            warning="If the supplies in use cannot carry what the switch draws in the new "
+            "mode, the switch can turn off parts of itself.",
+        ),
+        Setting(
+            "fan_raise",
+            "Extra fan speed",
+            "hardware fan-zone {zone} raise-speed {speed}",
+            (
+                Field("zone", "Fan zone", "int", 1, 1, hint="This switch has zone 1"),
+                Field("speed", "Speed to add", "int", 0, 255, hint="0 to 255"),
+            ),
+            no_line="no hardware fan-zone {zone} raise-speed {speed}",
+            group="Power and fans",
+            help="Adds speed on top of the speed the switch picks for its fans. It can only "
+            "make the fans faster and louder: no setting makes them slower. Remove needs the "
+            "same values.",
+        ),
+        Setting(
+            "fan_sprom",
+            "Fan SPROM line",
+            "hardware fan-sprom",
+            group="Power and fans",
+            help="A hardware line the switch lists for its fan modules. Remove takes it out.",
+        ),
+        Setting(
+            "poweroff_module",
+            "Power off a module",
+            "poweroff module {module}",
+            (Field("module", "Module", "int", 1, 32),),
+            no_line="no poweroff module {module}",
+            group="Power and fans",
+            help="Remove powers the module back on.",
+            warning="Every port on the module stops. On a switch with one module (module 1) "
+            "that is every front port, and NXray itself loses the switch if it reaches it "
+            "through those ports.",
+        ),
+        Setting(
             "fips",
             "FIPS mode",
             "fips mode enable",
@@ -367,8 +460,52 @@ _SYSTEM = Scope(
             warning="The switch must be restarted to enter FIPS mode, and some algorithms "
             "stop working.",
         ),
+        *MORE_SETTINGS,
+        *ACCESS_SETTINGS,
+        *MONITOR_SETTINGS,
+        *HARDWARE_SETTINGS,
+        *FEATURE_SETTINGS,
+        *OPTION_SETTINGS,
     ),
 )
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY_NAMES = tuple(day.capitalize() for day in _WEEKDAYS)
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def _some_days(values: dict[str, str]) -> None:
+    if not any(values[day] for day in _WEEKDAYS):
+        raise ValueError("tick at least one day")
+
+
+def _moment(word: str, prefix: str = "") -> tuple[Field, ...]:
+    """The four blanks of an absolute time: time of day, day, month and year."""
+    return (
+        Field(f"{prefix}time" if prefix else "time", f"Time of day ({word})", "hhmm"),
+        Field(f"{prefix}day" if prefix else "day", f"Day ({word})", "int", 1, 31),
+        Field(
+            f"{prefix}month" if prefix else "month",
+            f"Month ({word})",
+            "choice",
+            choices=_MONTHS,
+        ),
+        Field(f"{prefix}year" if prefix else "year", f"Year ({word})", "int", 2000, 2037),
+    )
+
 
 _TIME_RANGE = Scope(
     key="time_range",
@@ -410,10 +547,81 @@ _TIME_RANGE = Scope(
             group="Entries",
             help="Remove needs the same days and times.",
         ),
+        Setting(
+            "periodic_days",
+            "Repeating entry on chosen days",
+            "periodic" + "".join(f"[ {{{day}}}]" for day in _WEEKDAYS) + " {start} to {end}",
+            (
+                *(
+                    Field(
+                        day,
+                        day.capitalize(),
+                        "flag",
+                        choices=(day.capitalize(),),
+                    )
+                    for day in _WEEKDAYS
+                ),
+                Field("start", "From", "hhmm"),
+                Field("end", "To", "hhmm"),
+            ),
+            check=_some_days,
+            group="Entries",
+            help="Tick the days this entry covers, each from the first time to the second. "
+            "Remove needs the same days and times.",
+        ),
+        Setting(
+            "periodic_span",
+            "Repeating entry from one day to another",
+            "periodic {start_day} {start} to {end_day} {end}",
+            (
+                Field("start_day", "From day", "choice", choices=_WEEKDAY_NAMES),
+                Field("start", "From", "hhmm"),
+                Field("end_day", "To day", "choice", choices=_WEEKDAY_NAMES),
+                Field("end", "To", "hhmm"),
+            ),
+            group="Entries",
+            help="Runs from a time on one day to a time on another, such as Friday 18:00 to "
+            "Monday 06:00. Remove needs the same days and times.",
+        ),
+        Setting(
+            "absolute_start",
+            "Start date",
+            "absolute start {time} {day} {month} {year}",
+            _moment("start"),
+            group="Entries",
+            help="The time range begins at this moment. Remove needs the same moment.",
+        ),
+        Setting(
+            "absolute_end",
+            "End date",
+            "absolute end {time} {day} {month} {year}",
+            _moment("end"),
+            group="Entries",
+            help="The time range ends at this moment. Remove needs the same moment.",
+        ),
+        Setting(
+            "absolute_range",
+            "Start and end date",
+            "absolute start {start_time} {start_day} {start_month} {start_year} "
+            "end {end_time} {end_day} {end_month} {end_year}",
+            (*_moment("start", "start_"), *_moment("end", "end_")),
+            group="Entries",
+            help="The time range runs between these two moments. Remove needs the same moments.",
+        ),
     ),
 )
 
-SCOPES = (_SYSTEM, _TIME_RANGE)
+SCOPES = (
+    _SYSTEM,
+    _TIME_RANGE,
+    *ACCESS_SCOPES,
+    *MONITOR_SCOPES,
+    *VLAN_SCOPES,
+    *HARDWARE_SCOPES,
+    *MODE_SCOPES,
+    *SRTE_SCOPES,
+    *OPTION_SCOPES,
+)
 
 # (setting key, the line as show running-config prints it, the field names in order)
 _LINES = (
@@ -450,7 +658,11 @@ _LINES = (
     ("router_guard4", r"router-guard ip multicast switchports", ()),
     ("router_guard6", r"router-guard ipv6 multicast switchports", ()),
     ("l2pt_cos", r"l2protocol tunnel cos (\d+)", ("cos",)),
-    ("switching_mode", r"switching-mode (\S+)", ("mode",)),
+    (
+        "switching_mode",
+        r"switching-mode (store-forward|fast-to-slow-speed-cut-through|fabric-speed 40g)",
+        ("mode",),
+    ),
     ("afd_profile", r"hardware qos afd profile (\S+)", ("profile",)),
     (
         "buffer_poll",
@@ -467,22 +679,62 @@ _LINES = (
     ("forward_nonecn", r"congestion-control random-detect forward-nonecn", ()),
     ("llfc_watchdog", r"link-level-flow-control watch-dog-interval (on|off)", ("state",)),
     ("fips", r"fips mode enable", ()),
+    # The switch prints a mode set to combined as "combined force" in the configuration.
+    (
+        "power_mode",
+        r"power redundancy-mode (ps-redundant|combined|insrc-redundant)(?: force)?",
+        ("mode",),
+    ),
+    ("fan_raise", r"hardware fan-zone (\d+) raise-speed (\d+)", ("zone", "speed")),
+    ("fan_sprom", r"hardware fan-sprom", ()),
+    ("poweroff_module", r"poweroff module (\d+)", ("module",)),
     ("onboard_logging", r"hw-module logging onboard(?: (\S+))?", ("kind",)),
 )
 
 
-def parse_system_config(config: str) -> dict[str, dict[str, str]]:
-    """The settings of this page that ``show running-config`` shows, as setting values."""
-    values: dict[str, dict[str, str]] = {}
+# The settings read back from their templates: every one without a pattern above.
+_OWN_PATTERN = frozenset(key for key, _pattern, _names in _LINES)
+_FROM_TEMPLATE = tuple(s for s in _SYSTEM.settings if s.key not in _OWN_PATTERN)
+_SETTINGS = {s.key: s for s in _SYSTEM.settings}
+_GROUP_ORDER = {group: n for n, (group, _settings) in enumerate(_SYSTEM.groups)}
+# The power and fan lines: the switch refuses them to NXray's broad role ("Permission denied for
+# the role", tried on cisco-25gb as the same default power mode, 2026-12-15), as it does ``reload``.
+POWER_KEYS = frozenset(s.key for s in _SYSTEM.settings if s.group == "Power and fans")
+
+
+def _own_lines(config: str) -> list[tuple[str, str, dict[str, str]]]:
+    """(setting key, line, values) for each line one of ``_LINES`` matches."""
+    found: list[tuple[str, str, dict[str, str]]] = []
     for raw in config.splitlines():
         if raw[:1].isspace():
             continue
         line = raw.strip()
         for key, pattern, names in _LINES:
             if match := re.fullmatch(pattern, line):
-                found = zip(names, match.groups(), strict=True)
-                values[key] = {name: value for name, value in found if value}
+                pairs = zip(names, match.groups(), strict=True)
+                found.append((key, line, {name: value for name, value in pairs if value}))
+    return found
+
+
+def parse_system_config(config: str) -> dict[str, dict[str, str]]:
+    """The settings of this page that ``show running-config`` shows, as setting values (the
+    last line of a setting that the switch can hold several of)."""
+    values: dict[str, dict[str, str]] = {}
+    for key, _line, found in _own_lines(config):
+        values[key] = found
+    for line in find_setting_lines(_FROM_TEMPLATE, config):
+        if not line.off:
+            values[line.setting.key] = line.values
     return values
+
+
+def set_lines(config: str) -> tuple[tuple[str, str, str], ...]:
+    """(group, setting, line) for every line of the configuration this page sets, sorted by
+    the page's groups; a ``no`` line is a setting on by default that was turned off."""
+    rows = [(_SETTINGS[key], line) for key, line, _values in _own_lines(config)]
+    rows += [(found.setting, found.line) for found in find_setting_lines(_FROM_TEMPLATE, config)]
+    rows.sort(key=lambda row: _GROUP_ORDER[row[0].group])
+    return tuple((setting.group, setting.label, line) for setting, line in rows)
 
 
 def parse_time_ranges(config: str) -> list[tuple[str, list[str], dict[str, str]]]:
@@ -521,6 +773,19 @@ def parse_system_settings(config: str | None) -> ProtocolView:
             "are not shown.",
         )
     instance = Instance("system", {}, "Switch-wide settings", (), values)
+    tables = ()
+    if config is not None:
+        tables = (
+            Table(
+                "Set on the switch",
+                ("Group", "Setting", "Line"),
+                set_lines(config),
+                empty="None of this page's settings is set: each is at the switch's default.",
+                note="Every line of the configuration that a setting below makes. A line "
+                "starting with no is a setting that is on by default and was turned off.",
+                wrap_column=2,
+            ),
+        )
     ranges = tuple(
         Instance(
             "time_range",
@@ -531,21 +796,40 @@ def parse_system_settings(config: str | None) -> ProtocolView:
         )
         for name, entries, periodic in parse_time_ranges(config or "")
     )
-    return ProtocolView((instance, *ranges), (), notes)
+    return ProtocolView(
+        (
+            instance,
+            *ranges,
+            *access_instances(config),
+            *fabric_instances(config),
+            *monitor_instances(config),
+            *vlan_instances(config),
+            *hardware_instances(config),
+            *mode_instances(config),
+            *srte_instances(config),
+        ),
+        tables,
+        notes,
+    )
 
 
 SYSTEM_SETTINGS = Protocol(
     key="system-settings",
     name="Switch-wide settings",
-    summary="Logging source, TCP, DNS, HTTP and XML server settings, ACL log level",
+    summary="LLDP, CDP, port-channel hashing, boot, hardware, ARP, multicast, logging, NTP, "
+    "SNMP, SSH, NX-API, password rules, sign-in security and the other settings for the whole "
+    "switch",
     features=(),
     commands=(),
     parse=lambda bodies: parse_system_settings(None),
     scopes=SCOPES,
     about=(
-        "Single settings for the whole switch that belong to no feature. Each shows its "
-        "current value when the switch has one set; a setting at its default is not stored "
-        "in the configuration."
+        "Single settings for the whole switch that belong to no feature and to no other page, "
+        "in groups: open a group to see its settings. Each shows its current value when the "
+        "switch has one set; a setting at its default is not stored in the configuration. "
+        "Boot lines, the lines that begin aaa, radius-server, tacacs-server or role, event "
+        "manager lines and the power and fan lines are sent with the switch's admin login: the "
+        "stored one, or one typed on the confirm page for that change."
     ),
 )
 
@@ -556,17 +840,27 @@ class SystemSettingsPage:
 
     protocol: Protocol
     view: ProtocolView
+    interfaces: tuple[str, ...] = ()  # mgmt0, the ports, port-channels, VLAN interfaces, loopbacks
+    ports: tuple[str, ...] = ()  # the front ports and port-channels
+    vrfs: tuple[str, ...] = ()  # default, management, then the others
     problem: str = ""
     missing: tuple[str, ...] = ()
 
 
 def load_system_settings_page(client: NxapiClient) -> SystemSettingsPage:
-    """``show running-config`` as text."""
+    """One request for the interfaces and VRFs, then ``show running-config`` as text."""
+    brief, vrf_body = client.show(*PAGE_COMMANDS)
     try:
         config: str | None = client.show_text(CONFIG_COMMAND)
     except NxapiCommandError:
         config = None
-    return SystemSettingsPage(SYSTEM_SETTINGS, parse_system_settings(config))
+    return SystemSettingsPage(
+        SYSTEM_SETTINGS,
+        parse_system_settings(config),
+        interfaces=tuple(dict.fromkeys(("mgmt0", *track_interfaces(brief)))),
+        ports=all_port_names(brief or {}),
+        vrfs=vrf_choices(vrf_body or {}),
+    )
 
 
 def check_system_settings_place(page: SystemSettingsPage, ident: dict[str, str]) -> None:
@@ -577,4 +871,6 @@ def build_system_settings_change(
     scope: str, setting: str, action: str, ident: dict[str, str], values: dict[str, str]
 ) -> ProtocolChange:
     """``build_change`` for the Switch-wide settings page."""
+    if action in ("create", "delete", "set"):
+        check_fabric_server(scope, ident)
     return build_change(SYSTEM_SETTINGS, scope, setting, action, ident, values)

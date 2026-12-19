@@ -26,10 +26,10 @@ assignees: ''
 - [ ] Documentation
 - [ ] Other: <!-- describe -->
 
-## Have you checked the roadmap?
+## Have you checked what NXray already does?
 
-<!-- The README's Roadmap section lists what is already planned. If it is
-     there, say which item and add what you need from it. -->
+<!-- The README's "What it does" section lists what is built. If your idea is
+     partly there, say which item and what is missing from it. -->
 
 ## Additional context
 

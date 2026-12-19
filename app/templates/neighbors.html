@@ -52,6 +52,7 @@
     <input id="q" name="q" aria-label="Search the MAC address table" type="text" value="{{ query }}" maxlength="{{ query_max }}" spellcheck="false" placeholder="MAC, maker, port or VLAN">
     <button type="submit" class="btn btn-quiet">Search</button>
     {% if query %}<a class="btn btn-quiet" href="/neighbors">Show all</a>{% endif %}
+    <a class="btn btn-quiet" href="/neighbors/macs.csv?q={{ query|urlencode }}">Download CSV</a>
   </form>
   <p class="hint">Part of a MAC address in any form (0cea, 0c:ea:14), part of a maker's name, a port (Ethernet1/3 or 1/3) or a VLAN number.</p>
   {{ live.macs_table() }}
@@ -155,6 +156,7 @@
 
 <section class="card">
   <h2 class="card-title">ARP table</h2>
+  {% if view.arps %}<p class="actions"><a class="btn btn-quiet" href="/neighbors/arp.csv">Download CSV</a></p>{% endif %}
   <p class="lead">The IPv4 address behind a MAC address. The switch learns these only in networks where it has an address of its own (mgmt0, a VLAN interface or a routed port).</p>
   {% if view.arps %}
   <table class="table table-devices">

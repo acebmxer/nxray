@@ -14,6 +14,7 @@ import pytest
 from app.protocols import build_change
 from app.protocols_bgp import BGP, PROTOCOLS, parse_bgp
 from tests.conftest import load_fixture
+from tests.stage6a_cases import BGP_CASES
 
 ASN = {"asn": "65001"}
 IN_VRF = {"asn": "65001", "vrf": "lab"}
@@ -29,6 +30,14 @@ ENTER = {
     "neighbor": ["router bgp 65001", "neighbor 192.0.2.2"],
     "neighbor_af": ["router bgp 65001", "neighbor 192.0.2.2", "address-family ipv4 unicast"],
     "vpn_af": ["router bgp 65001", "address-family vpnv4 unicast"],
+    "af_other": ["router bgp 65001", "address-family ipv4 labeled-unicast"],
+    "srv6": ["router bgp 65001", "address-family ipv4 unicast", "segment-routing srv6"],
+    "prefix_neighbor": ["router bgp 65001", "neighbor 192.0.2.0/24"],
+    "template_session": ["router bgp 65001", "template peer-session lab"],
+    "template_peer": ["router bgp 65001", "template peer lab"],
+    "template_peer_af": ["router bgp 65001", "template peer lab", "address-family ipv4 unicast"],
+    "template_policy": ["router bgp 65001", "template peer-policy lab"],
+    "bmp_server": ["router bgp 65001", "bmp-server 2"],
 }
 IDENT = {
     "process": ASN,
@@ -37,6 +46,14 @@ IDENT = {
     "neighbor": NEIGHBOR,
     "neighbor_af": NEIGHBOR_AF,
     "vpn_af": VPN_AF,
+    "af_other": {"asn": "65001", "af": "ipv4 labeled-unicast"},
+    "srv6": {"asn": "65001", "vrf": "default", "af": "ipv4 unicast"},
+    "prefix_neighbor": {"asn": "65001", "vrf": "", "peer_prefix": "192.0.2.0/24"},
+    "template_session": {"asn": "65001", "name": "lab"},
+    "template_peer": {"asn": "65001", "name": "lab"},
+    "template_peer_af": {"asn": "65001", "name": "lab", "af": "ipv4 unicast"},
+    "template_policy": {"asn": "65001", "name": "lab"},
+    "bmp_server": {"asn": "65001", "server": "2"},
 }
 
 
@@ -76,8 +93,16 @@ def test_protocol_reads_in_one_request_with_the_bgp_feature():
         "vrf",
         "af",
         "vpn_af",
+        "af_other",
+        "srv6",
         "neighbor",
         "neighbor_af",
+        "prefix_neighbor",
+        "template_session",
+        "template_peer",
+        "template_peer_af",
+        "template_policy",
+        "bmp_server",
     ]
 
 
@@ -546,12 +571,31 @@ CASES = [
     ("neighbor_af", "disable_peer_as_check", {}, "disable-peer-as-check"),
     ("neighbor_af", "rewrite_rt_asn", {}, "rewrite-rt-asn"),
     ("neighbor_af", "suppress_inactive", {}, "suppress-inactive"),
+    *BGP_CASES,
 ]
 
 # Settings whose "remove" line is not "no " + the set line.
 NO_LINES = {
     ("neighbor", "password"): "no password",
     ("neighbor_af", "soft_reconfiguration"): "no soft-reconfiguration inbound",
+    ("prefix_neighbor", "password"): "no password",
+    ("template_session", "password"): "no password",
+    ("template_peer", "password"): "no password",
+    ("template_peer_af", "soft_reconfiguration"): "no soft-reconfiguration inbound",
+    ("template_policy", "soft_reconfiguration"): "no soft-reconfiguration inbound",
+    ("process", "event_history_bytes"): "no event-history cli",
+    ("bmp_server", "address"): "no address",
+    ("bmp_server", "bmp_update_source"): "no update-source",
+    ("bmp_server", "bmp_description"): "no description",
+    ("process", "rd_dual"): "no rd dual",
+    ("neighbor", "bfd_multihop_interval"): "no bfd multihop interval",
+    ("neighbor", "bfd_multihop_authentication"): "no bfd multihop authentication",
+    ("prefix_neighbor", "bfd_multihop_interval"): "no bfd multihop interval",
+    ("prefix_neighbor", "bfd_multihop_authentication"): "no bfd multihop authentication",
+    ("template_session", "bfd_multihop_interval"): "no bfd multihop interval",
+    ("template_session", "bfd_multihop_authentication"): "no bfd multihop authentication",
+    ("template_peer", "bfd_multihop_interval"): "no bfd multihop interval",
+    ("template_peer", "bfd_multihop_authentication"): "no bfd multihop authentication",
 }
 
 

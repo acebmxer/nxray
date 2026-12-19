@@ -70,6 +70,12 @@ def _int(name: str, label: str, low: int, high: int, **kw: Any) -> Field:
 
 # ---- settings -------------------------------------------------------------------------
 
+
+def _check_keepalive(values: dict[str, str]) -> None:
+    if bool(values.get("interval")) != bool(values.get("timeout")):
+        raise ValueError("the send interval and the timeout go together")
+
+
 _DOMAIN = Scope(
     key="domain",
     label="vPC domain",
@@ -96,7 +102,10 @@ _DOMAIN = Scope(
         Setting(
             key="keepalive",
             label="Peer keepalive",
-            line="peer-keepalive destination {destination}[ source {source}][ vrf {vrf}]",
+            line="peer-keepalive destination {destination}[ source {source}]"
+            "[ udp-port {udp_port}][ interval {interval}][ timeout {timeout}]"
+            "[ hold-timeout {hold}][ tos-byte {tos}][ vrf {vrf}]",
+            check=_check_keepalive,
             no_line="no peer-keepalive destination {destination}",
             group="Peer keepalive",
             fields=(
@@ -114,6 +123,27 @@ _DOMAIN = Scope(
                     optional=True,
                     hint="Leave empty to use the address of the VRF's interface",
                 ),
+                Field("udp_port", "UDP port", "int", 1024, 65000, optional=True),
+                Field(
+                    "interval",
+                    "Send every (milliseconds)",
+                    "int",
+                    400,
+                    10000,
+                    optional=True,
+                    hint="Goes with the timeout",
+                ),
+                Field(
+                    "timeout",
+                    "Give up after (seconds)",
+                    "int",
+                    3,
+                    20,
+                    optional=True,
+                    hint="Goes with the send interval",
+                ),
+                Field("hold", "Hold timeout (seconds)", "int", 3, 10, optional=True),
+                Field("tos", "ToS byte", "int", 0, 255, optional=True),
                 Field(
                     "vrf",
                     "VRF",
@@ -225,6 +255,89 @@ _DOMAIN = Scope(
             fields=(_int("seconds", "Seconds", 1, 3600, hint="1 to 3600; default 10"),),
             help="How long a restarted switch waits before bringing its VLAN interfaces up.",
         ),
+        Setting(
+            key="delay_peer_link",
+            label="Delay after the peer link comes up",
+            line="delay peer-link {seconds}",
+            group="Recovery",
+            fields=(_int("seconds", "Seconds", 1, 600, hint="Default 0"),),
+            help="How long to wait after the peer link comes up before the vPC ports follow.",
+        ),
+        Setting(
+            key="dual_active_exclude",
+            label="Keep VLAN interfaces up when both switches are active",
+            line="dual-active exclude interface-vlan {vlans}",
+            group="Recovery",
+            fields=(
+                Field(
+                    "vlans",
+                    "VLAN interfaces",
+                    "numlist",
+                    1,
+                    4094,
+                    hint="VLAN numbers and ranges, such as 10,20-30",
+                ),
+            ),
+            help="After the peer link and the keepalive both fail, the secondary switch "
+            "shuts its VLAN interfaces except these. Remove needs the same list.",
+        ),
+        Setting(
+            key="fabricpath_multicast",
+            label="FabricPath multicast load balancing",
+            line="fabricpath multicast load-balance",
+            group="Behaviour",
+            help="Share FabricPath multicast traffic between the pair. Needs FabricPath.",
+        ),
+        Setting(
+            key="fabricpath_switch_id",
+            label="FabricPath emulated switch ID",
+            line="fabricpath switch-id {switch_id}",
+            group="Behaviour",
+            fields=(_int("switch_id", "Switch ID", 1, 4094),),
+            help="The switch ID the pair shows to FabricPath as one switch.",
+        ),
+        Setting(
+            key="graceful_consistency",
+            label="Graceful consistency check",
+            line="graceful consistency-check",
+            group="Behaviour",
+            help="Keep the vPC ports up when the two switches disagree, on the ones that "
+            "can still be checked.",
+        ),
+        Setting(
+            key="peer_router_syslog",
+            label="Log layer 3 peer router messages",
+            line="layer3 peer-router syslog[ interval {seconds}]",
+            group="Behaviour",
+            fields=(_int("seconds", "Every (seconds)", 1, 3600, optional=True),),
+            help="Write a system message about the layer 3 peer router timer.",
+        ),
+        Setting(
+            key="bpdu_source",
+            label="BPDU source MAC, version 2",
+            line="mac-address bpdu source version 2",
+            group="Behaviour",
+            help="Send spanning-tree BPDUs from the pair's version 2 MAC address.",
+        ),
+        Setting(
+            key="port_channel_limit",
+            label="Port-channel limit",
+            line="port-channel limit",
+            group="Behaviour",
+            help="Limit the vPC port-channels to what the switch's hardware supports.",
+        ),
+        Setting(
+            key="virtual_peer_link",
+            label="Virtual peer link",
+            line="virtual peer-link destination {destination} source {source}[ dscp {dscp}]",
+            group="Behaviour",
+            fields=(
+                Field("destination", "Destination", "ipv4", hint="The peer's address"),
+                Field("source", "Source", "ipv4", hint="This switch's address"),
+                _int("dscp", "DSCP", 1, 63, optional=True),
+            ),
+            help="Carry the peer link over an IP tunnel to the peer.",
+        ),
     ),
 )
 
@@ -324,9 +437,18 @@ def _keepalive(line: str) -> dict[str, str]:
     destination, source and vrf; the words the switch adds (timers) are skipped."""
     words = line.split()
     found = {"destination": "", "source": "", "vrf": ""}
+    names = {
+        "udp-port": "udp_port",
+        "interval": "interval",
+        "timeout": "timeout",
+        "hold-timeout": "hold",
+        "tos-byte": "tos",
+    }
     for key, value in zip(words, words[1:], strict=False):
         if key in found:
             found[key] = value
+        elif key in names:
+            found[names[key]] = value
     return found
 
 

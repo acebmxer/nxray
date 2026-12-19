@@ -44,7 +44,9 @@ from typing import Any
 
 import httpx
 
+from app.action_commands import DONT_ASK
 from app.oui import is_group_mac, normalize_mac
+from app.show_commands import ACTIONS, TROUBLESHOOT, step
 
 # A hostname (RFC 1123 labels) or an IPv4/IPv6 literal. Anything else, such
 # as a value with a path, scheme or credentials in it, is refused so the
@@ -876,6 +878,53 @@ class NxapiClient:
     def _read_text(self, cleaned: str) -> str:
         return self._exec_text(cleaned, self._target.timeout)
 
+    def show_line(self, command: str, timeout: float) -> str:
+        """One show command built by the Commands page (``app/show_commands.py`` checked
+        every word), printed as the CLI prints it, waiting up to ``timeout`` seconds (never
+        less than the login's own). Always asks the switch: the answer is never one shared
+        with, or kept for, another page."""
+        cleaned = validate_show_command(command)
+        return self._exec_text(cleaned, max(timeout, self._target.timeout))
+
+    def run_action(self, words: tuple[str, ...], timeout: float, group: str = ACTIONS) -> str:
+        """One action (#169) or, with ``group`` ``troubleshoot``, one debugging or
+        troubleshooting command (#170), built by the Commands page: ``terminal dont-ask`` and
+        then the command, as two commands of one request so the first still applies to the second,
+        printed as the CLI prints it, waiting up to ``timeout`` seconds (never less than the
+        login's own). Needs an admin login: the broad role permits no command outside
+        configuration mode.
+
+        The words are checked here again against the switch's list for the group
+        (``app/show_commands.py``), so only a whole listed form is ever sent. A refusal, or
+        the answer to either command being an error, raises ``NxapiCommandError``; no answer
+        at all raises ``NxapiUnreachable`` (for a restart, that is the answer).
+        """
+        if group not in (ACTIONS, TROUBLESHOOT):
+            raise ValueError(f"{group!r} is not a group of commands that change the switch")
+        reached = step(tuple(words), group)
+        if reached is None or not reached.complete or reached.words != tuple(words):
+            raise ValueError(f"{' '.join(words)!r} is not a command the switch lists for {group}")
+        command = " ".join(words)
+        if _FORBIDDEN_IN_COMMAND.search(command):
+            raise ValueError("a command must not contain ';' or a line break")
+        commands = [DONT_ASK, command]
+        payload = self._post(
+            build_payload(commands, "cli_ascii"), max(timeout, self._target.timeout)
+        )
+        entries = payload if isinstance(payload, list) else [payload]
+        by_id = {entry.get("id"): entry for entry in entries if isinstance(entry, dict)}
+        text = ""
+        for ident, name in enumerate(commands, start=1):
+            entry = by_id.get(ident)
+            if entry is None:
+                raise NxapiProtocolError(f"no answer for {name!r}")
+            if "error" in entry:
+                raise NxapiCommandError(f"{name!r}: {error_message(entry['error'])}")
+            result = entry.get("result")
+            message = result.get("msg") if isinstance(result, dict) else None
+            text = message if isinstance(message, str) else ""
+        return text
+
     def create_user(self, name: str, password: str, role: str) -> None:
         """Create a local switch account. Needs an admin login.
 
@@ -1624,6 +1673,27 @@ class NxapiClient:
         change = build_qos_change(scope, setting, action, ident, values)
         self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
 
+    def configure_copp(
+        self,
+        scope: str,
+        setting: str,
+        action: str,
+        ident: dict[str, str],
+        values: dict[str, str],
+    ) -> None:
+        """One change on the Control-plane policing page: a control-plane class-map or
+        policy-map and its classes, the policy applied to the control plane, or its scale
+        factor.
+
+        The lines are built from the page's description and the checked values
+        (``copp.build_copp_change``), as for the QoS page.
+        """
+        # Imported here: the CoPP description uses this module's checks.
+        from app.copp import build_copp_change
+
+        change = build_copp_change(scope, setting, action, ident, values)
+        self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
+
     def configure_pfc(
         self,
         scope: str,
@@ -2230,8 +2300,9 @@ class NxapiClient:
         ident: dict[str, str],
         values: dict[str, str],
     ) -> None:
-        """One change on the Switch-wide settings page: a logging, TCP, DNS, HTTP, XML server
-        or ACL log line, set or removed.
+        """One change on the Switch-wide settings page: a logging, TCP, DNS, HTTP, XML server,
+        ACL log, power, fan, LLDP, CDP, port-channel, boot, hardware or other switch-wide line,
+        set or removed.
 
         The lines are built from the page's description and the checked values
         (``system_settings.build_system_settings_change``), as for the Monitor sessions page.
@@ -2240,6 +2311,28 @@ class NxapiClient:
         from app.system_settings import build_system_settings_change
 
         change = build_system_settings_change(scope, setting, action, ident, values)
+        self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
+
+    def configure_interface_settings(
+        self,
+        scope: str,
+        setting: str,
+        action: str,
+        ident: dict[str, str],
+        values: dict[str, str],
+    ) -> None:
+        """One change on the Interface settings page: a line of an Ethernet port, a
+        port-channel, a sub-interface, mgmt0 or a port profile, set or removed, or a
+        sub-interface made or deleted.
+
+        The lines are built from the page's description and the checked values
+        (``interface_settings.build_interface_settings_change``), as for the Switch-wide
+        settings page.
+        """
+        # Imported here: the page's description uses this module's checks.
+        from app.interface_settings import build_interface_settings_change
+
+        change = build_interface_settings_change(scope, setting, action, ident, values)
         self._send(list(change.lines), list(change.labels), self._target.timeout, allow_text=True)
 
     def configure_rmon(

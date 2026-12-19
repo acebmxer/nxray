@@ -318,11 +318,13 @@ def _sample(spec: Field) -> str:
         "secret": "Sekr1t",
         "text": "note",
         "interface": "Vlan10",
+        "ifname": "Ethernet1/1",
         "source": "loopback0",
         "vrf": "lab",
         "net": "49.0001.1920.0000.2001.00",
         "mac": "0200.0000.0001",
         "maddr4": "239.1.1.1",
+        "maddr6": "ff1e::1",
         "flag": "yes",
     }
     if spec.kind == "choice":

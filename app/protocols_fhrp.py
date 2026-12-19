@@ -263,6 +263,32 @@ _HSRP_GROUP = Scope(
             ),
         ),
         Setting(
+            key="preempt_delay_reload",
+            label="Wait before taking over: after the switch starts",
+            line="preempt delay reload {reload}[ minimum {minimum}][ sync {sync}]",
+            fields=(
+                _int("reload", "After the switch starts (seconds)", 0, 3600),
+                _int("minimum", "After coming up (seconds)", 0, 3600, optional=True),
+                _int("sync", "For other software to catch up (seconds)", 0, 3600, optional=True),
+            ),
+            removable=False,
+            group="Who answers",
+            help="The same as the setting above, with only the waits that matter to you "
+            "given. To stop taking over, remove Take over when better.",
+        ),
+        Setting(
+            key="preempt_delay_sync",
+            label="Wait before taking over: for other software",
+            line="preempt delay sync {sync}[ minimum {minimum}][ reload {reload}]",
+            fields=(
+                _int("sync", "For other software to catch up (seconds)", 0, 3600),
+                _int("minimum", "After coming up (seconds)", 0, 3600, optional=True),
+                _int("reload", "After the switch starts (seconds)", 0, 3600, optional=True),
+            ),
+            removable=False,
+            group="Who answers",
+        ),
+        Setting(
             key="track",
             label="Lower priority when a tracked object goes down",
             line="track {object}[ decrement {decrement}]",
@@ -306,10 +332,17 @@ _HSRP_GROUP = Scope(
         Setting(
             key="auth_md5",
             label="MD5 key",
-            line="authentication md5 key-string 0 {key}[ timeout {timeout}]",
+            line="authentication md5 key-string 0 {key}[ {compatibility}][ timeout {timeout}]",
             no_line="no authentication",
             fields=(
                 Field("key", "Key", "secret"),
+                Field(
+                    "compatibility",
+                    "Also accept version 1 packets",
+                    "flag",
+                    choices=("compatibility",),
+                    hint="Lets a switch that has not got the key yet keep talking to this one",
+                ),
                 _int(
                     "timeout",
                     "Accept the old key for (seconds)",
@@ -647,6 +680,15 @@ _VRRP_GROUP = Scope(
             help="How often the master says it is there. 1 second if not set.",
         ),
         Setting(
+            key="bfd",
+            label="BFD to a peer",
+            line="vrrp bfd {peer}",
+            fields=(Field("peer", "Peer address", "ipv4", placeholder="192.0.2.2"),),
+            group="Other",
+            help="Follow the other switch of the group with BFD, so a failure is seen in "
+            "milliseconds. Needs the bfd feature. Remove needs the same address.",
+        ),
+        Setting(
             key="auth_text",
             label="Plain-text password",
             line="authentication text {password}",
@@ -853,6 +895,24 @@ _VRRPV3_GROUP = Scope(
             line="vrrp2",
             group="Other",
             help="Only while moving from VRRP version 2 to version 3.",
+        ),
+        Setting(
+            key="vrrpv2",
+            label="Also talk VRRP version 2 (as the switch spells it)",
+            line="vrrpv2",
+            group="Other",
+            help="The switch's own list names this line vrrpv2. Only while moving from VRRP "
+            "version 2 to version 3.",
+        ),
+        Setting(
+            key="vrrs_leader",
+            label="Lead a VRRS group",
+            line="vrrs leader {name}",
+            no_line="no vrrs leader {name}",
+            fields=(Field("name", "VRRS name", "name"),),
+            group="Other",
+            help="Make this group the leader other virtual router redundancy services follow. "
+            "Remove needs the same name.",
         ),
         Setting(
             key="description",

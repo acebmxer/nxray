@@ -9,6 +9,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.api_tokens import (
+    MAX_TOKENS,
+    NAME_MAX,
+    TokenError,
+    create_token,
+    list_tokens,
+    revoke_token,
+)
 from app.db import open_db
 from app.dependencies import (
     admin_required,
@@ -395,6 +403,7 @@ def _render_account(
     *,
     error: str | None = None,
     notice: str | None = None,
+    new_token: str | None = None,
     status_code: int = 200,
 ) -> Response:
     # Read again rather than the per-request cache: a form on this page may
@@ -402,6 +411,7 @@ def _render_account(
     with open_db(request.app.state.settings.db_path) as conn:
         account = get_user(conn, username)
         switch_accounts = switch_status(conn, account) if account else []
+        tokens = list_tokens(conn, account.id) if account else []
     return templates.TemplateResponse(
         request,
         "account.html",
@@ -413,9 +423,16 @@ def _render_account(
             "min_password": MIN_PASSWORD_LENGTH,
             "error": error,
             "notice": notice,
+            "tokens": tokens,
+            "new_token": new_token,
+            "max_tokens": MAX_TOKENS,
+            "name_max": NAME_MAX,
+            "metrics_on": request.app.state.settings.enable_metrics,
             "csrf_token": csrf_token(request),
         },
         status_code=status_code,
+        # A token just made is on this page and must not be kept by the browser.
+        headers=NO_STORE if new_token else None,
     )
 
 
@@ -495,6 +512,60 @@ def account_password(
             "on the Users page."
         )
     return _render_account(request, username, notice=notice)
+
+
+# ---- API tokens, on the Account page ------------------------------------------------
+
+
+@router.post("/account/tokens/create", response_class=HTMLResponse)
+def account_token_create(
+    request: Request,
+    username: str = Depends(login_required),
+    csrf: str = Form(""),
+    name: str = Form(""),
+    current_password: str = Form(""),
+) -> Response:
+    """Make an API token for yourself (``app/api_tokens.py``). Needs the current password;
+    the token is shown once, on the page that answers."""
+    require_csrf(request, csrf)
+    with open_db(request.app.state.settings.db_path) as conn:
+        account, refused = _check_current_password(request, conn, username, current_password)
+        if account is None:
+            assert refused is not None
+            return refused
+        try:
+            token, record = create_token(conn, account.id, name)
+        except TokenError as exc:
+            return _render_account(request, username, error=str(exc), status_code=400)
+    note_activity(request, username, "Account", f"Made the API token {record.name!r}")
+    return _render_account(
+        request,
+        username,
+        notice=f"The token {record.name!r} is made. Copy it now: it is not shown again.",
+        new_token=token,
+    )
+
+
+@router.post("/account/tokens/revoke", response_class=HTMLResponse)
+def account_token_revoke(
+    request: Request,
+    username: str = Depends(login_required),
+    csrf: str = Form(""),
+    token_id: int = Form(0),
+) -> Response:
+    """Revoke one of your own API tokens; whatever uses it is refused from now on."""
+    require_csrf(request, csrf)
+    account = current_account(request)
+    if account is None:
+        return _render_account(request, username, error="Your account was not found.")
+    with open_db(request.app.state.settings.db_path) as conn:
+        record = revoke_token(conn, account.id, token_id)
+    if record is None:
+        return _render_account(
+            request, username, error="That token no longer exists.", status_code=404
+        )
+    note_activity(request, username, "Account", f"Revoked the API token {record.name!r}")
+    return _render_account(request, username, notice=f"The token {record.name!r} is revoked.")
 
 
 # ---- two-factor sign-in, on the Account page ----------------------------------------

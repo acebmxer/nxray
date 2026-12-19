@@ -17,7 +17,13 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.acls import ACLS, AclPage, build_acl_change, load_acls_page, needs_v14
 from app.dependencies import login_required, operator_required
-from app.dhcp_security import DHCP, DhcpPage, build_dhcp_change, load_dhcp_page
+from app.dhcp_security import (
+    DHCP,
+    NEEDS_MORE_THAN_LIMITED,
+    DhcpPage,
+    build_dhcp_change,
+    load_dhcp_page,
+)
 from app.nxapi import NxapiClient
 from app.port_security import (
     PORT_SECURITY,
@@ -27,7 +33,7 @@ from app.port_security import (
 )
 from app.protocols import ProtocolChange
 from app.routes.protocols import ProtocolSite, form_fields, render_site_page, site_change
-from app.switch_connection import SwitchConnection
+from app.switch_connection import ROLE_LIMITED, SwitchConnection
 
 router = APIRouter()
 
@@ -148,6 +154,21 @@ PORT_SECURITY_SITE = ProtocolSite(
     ),
 )
 
+DHCP_NEEDS_MORE_THAN_LIMITED = (
+    "Not changed: the limited role has no rule for this line. An NXray admin picks Broad role, "
+    "or stores the switch admin login, on the Switch page."
+)
+
+
+def dhcp_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
+    """Why a DHCP line cannot be sent yet: the IPv6 relay options and the subnet selection
+    address have no rule in the limited role ("" when the broad role or the stored login is in
+    use)."""
+    if setting in NEEDS_MORE_THAN_LIMITED and connection.role_mode == ROLE_LIMITED:
+        return DHCP_NEEDS_MORE_THAN_LIMITED
+    return ""
+
+
 DHCP_SITE = ProtocolSite(
     url="/security/dhcp",
     back_url="/security/acls",
@@ -165,6 +186,8 @@ DHCP_SITE = ProtocolSite(
         ("/security/acls", "ACLs: which packets the switch lets through, and TCAM space"),
         ("/security/port-security", "Port security: which devices each port accepts"),
     ),
+    needs=dhcp_needs,
+    stored_login=True,
 )
 
 

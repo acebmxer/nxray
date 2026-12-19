@@ -263,6 +263,18 @@ def _server_fields(port_fields: tuple[Field, ...]) -> tuple[Field, ...]:
     )
 
 
+def _check_test_login(values: dict[str, str]) -> None:
+    if not (values["user"] or values["password"] or values["idle"]):
+        raise ValueError("fill in a test user, a test password or how often to test")
+    if bool(values["passtype"]) != bool(values["password"]):
+        raise ValueError("give the password and its form together")
+
+
+def _check_pac_key(values: dict[str, str]) -> None:
+    if bool(values["keytype"]) != bool(values["key"]):
+        raise ValueError("give the key and its form together")
+
+
 _RADIUS = Scope(
     key="radius",
     label="RADIUS servers",
@@ -308,6 +320,60 @@ _RADIUS = Scope(
             help="Set adds a server or changes one. Remove needs only the address.",
         ),
         Setting(
+            key="host_test",
+            label="Server: test sign-in",
+            line="radius-server host {host} test[ username {user}][ password {passtype} {password}]"
+            "[ idle-time {idle}]",
+            no_line="no radius-server host {host} test",
+            group="Servers",
+            fields=(
+                Field("host", "Server", "host", placeholder="192.0.2.10"),
+                Field("user", "Test user", "account", optional=True),
+                Field(
+                    "passtype",
+                    "Password form",
+                    "choice",
+                    choices=("0", "7"),
+                    optional=True,
+                    hint="0: typed here, 7: encrypted",
+                ),
+                Field("password", "Test password", "secret", optional=True),
+                Field(
+                    "idle",
+                    "Test every (minutes)",
+                    "int",
+                    1,
+                    1440,
+                    optional=True,
+                    hint="How often an idle server is tested",
+                ),
+            ),
+            check=_check_test_login,
+            help="The switch signs in to this server now and then with a test user, to find "
+            "out whether it still answers. Remove stops the test.",
+        ),
+        Setting(
+            key="host_pac",
+            label="Server: use a protected access credential",
+            line="radius-server host {host}[ key {keytype} {key}] pac",
+            no_line="no radius-server host {host} pac",
+            group="Servers",
+            fields=(
+                Field("host", "Server", "host", placeholder="192.0.2.10"),
+                Field(
+                    "keytype",
+                    "Key form",
+                    "choice",
+                    choices=("0", "7"),
+                    optional=True,
+                    hint="0: typed here, 7: encrypted",
+                ),
+                Field("key", "Shared key", "secret", optional=True),
+            ),
+            check=_check_pac_key,
+            help="The server hands the switch a credential (a PAC) for EAP-FAST.",
+        ),
+        Setting(
             key="key",
             label="Switch-wide key",
             line="radius-server key 0 {key}",
@@ -351,13 +417,54 @@ _TACACS = Scope(
         Setting(
             key="host",
             label="Server",
-            line="tacacs-server host {host}[ key 0 {key}][ port {port}][ timeout {timeout}]",
+            line="tacacs-server host {host}[ key 0 {key}][ port {port}][ timeout {timeout}]"
+            "[ {single}]",
             no_line="no tacacs-server host {host}",
             group="Servers",
-            fields=_server_fields(
-                (Field("port", "Port", "int", 1, 65535, optional=True, hint="Default 49"),)
+            fields=(
+                *_server_fields(
+                    (Field("port", "Port", "int", 1, 65535, optional=True, hint="Default 49"),)
+                ),
+                Field(
+                    "single",
+                    "One connection for every request",
+                    "flag",
+                    choices=("single-connection",),
+                    hint="Keep one TCP connection open instead of one for each request",
+                ),
             ),
             help="Set adds a server or changes one. Remove needs only the address.",
+        ),
+        Setting(
+            key="test_idle",
+            label="Server test: how often",
+            line="tacacs-server host {host} test idle-time {minutes}",
+            no_line="no tacacs-server host {host} test idle-time",
+            group="Server tests",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("minutes", "Minutes", "int", 1, 1440, hint="Between test requests"),
+            ),
+            help="Ask the server now and then whether it still answers, so a dead one is skipped.",
+        ),
+        Setting(
+            key="test_username",
+            label="Server test: user name",
+            line="tacacs-server host {host} test username {username}",
+            no_line="no tacacs-server host {host} test username",
+            group="Server tests",
+            fields=(Field("host", "Server", "host"), Field("username", "User name", "name")),
+        ),
+        Setting(
+            key="test_password",
+            label="Server test: password",
+            line="tacacs-server host {host} test password 0 {password}",
+            no_line="no tacacs-server host {host} test password",
+            group="Server tests",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("password", "Password", "secret", hint="Never shown back"),
+            ),
         ),
         Setting(
             key="key",
@@ -509,6 +616,30 @@ _LDAP = Scope(
             help="The account the switch signs in to the directory with to look users up.",
         ),
         Setting(
+            key="referral",
+            label="Do not follow referrals",
+            line=_LDAP_SERVER + " referral-disable",
+            fields=(Field("host", "Server", "host"),),
+            group="Servers",
+            help="Do not follow a referral to another directory server.",
+        ),
+        Setting(
+            key="probe",
+            label="Server test",
+            line=_LDAP_SERVER + ' test rootDN "{dn}"[ username {username}][ password {password}]'
+            "[ idle-time {minutes}]",
+            no_line="no " + _LDAP_SERVER + " test",
+            fields=(
+                Field("host", "Server", "host"),
+                Field("dn", "Bind DN", "quoted", maximum=128),
+                Field("username", "User name", "name", optional=True),
+                Field("password", "Password", "secret", optional=True, hint="Never shown back"),
+                Field("minutes", "How often (minutes)", "int", 1, 1440, optional=True),
+            ),
+            group="Servers",
+            help="Ask the server now and then whether it still answers, so a dead one is skipped.",
+        ),
+        Setting(
             key="timeout_all",
             label="Wait for an answer",
             line="ldap-server timeout {seconds}",
@@ -559,8 +690,77 @@ _LDAP_GROUP = _group_scope(
             no_line="no enable user-server-group",
             group="Settings",
         ),
+        Setting(
+            key="auth_mechanism",
+            label="Plain sign-in",
+            line="auth-mechanism plain",
+            group="Settings",
+            help="Send the user's name and password in the clear to the server: use it with TLS.",
+        ),
+        Setting(
+            key="bind_first",
+            label="Sign in to the server first",
+            line="authentication bind-first[ append-with-basedn {basedn}]",
+            no_line="no authentication bind-first[ append-with-basedn {basedn}]",
+            group="How the user is checked",
+            fields=(
+                Field(
+                    "basedn",
+                    "Add this base DN",
+                    "text",
+                    optional=True,
+                    hint="Appended to the user's name, such as dc=example,dc=net",
+                ),
+            ),
+            help="Bind as the user to check the password. Remove needs the same base DN.",
+        ),
+        Setting(
+            key="compare",
+            label="Compare the password",
+            line="authentication compare[ password-attribute {attribute}]",
+            no_line="no authentication compare[ password-attribute {attribute}]",
+            group="How the user is checked",
+            fields=(
+                Field(
+                    "attribute",
+                    "Password attribute",
+                    "name",
+                    optional=True,
+                    hint="The attribute that holds the password, such as userPassword",
+                ),
+            ),
+            help="Read the user's entry and compare the password. Remove needs the same attribute.",
+        ),
     ),
 )
+
+
+def _search_line(key: str, label: str, word: str, attribute: bool, help: str) -> Setting:
+    """One lookup of a search map: where in the directory, and what to match."""
+    fields = [
+        Field(
+            "filter",
+            "Search filter",
+            "text",
+            maximum=128,
+            hint="Such as (&(objectClass=person)(sAMAccountName=$userid))",
+        ),
+        Field("basedn", "Base DN", "text", hint="Where the search starts: dc=example,dc=net"),
+    ]
+    if attribute:
+        required = word == "userprofile"
+        fields.insert(0, Field("attribute", "Attribute name", "name", optional=not required))
+    return Setting(
+        key,
+        label,
+        f"{word}[ attribute-name {{attribute}}] search-filter {{filter}} base-DN {{basedn}}",
+        tuple(fields),
+        no_line=f"no {word}",
+        group="Lookups",
+        help=help + " Remove takes the lookup out.",
+    )
+
+
 _LDAP_MAP = Scope(
     key="ldap_map",
     label="LDAP search map",
@@ -570,7 +770,52 @@ _LDAP_MAP = Scope(
     create_label="Make an LDAP search map",
     delete=("no ldap search-map {map}",),
     delete_warning="A group that names this map stops using it.",
-    help="Names how a group looks users up. Its attribute lines are set on the switch.",
+    help="Names how a group looks users up: each lookup says where in the directory to "
+    "search and what to match.",
+    settings=(
+        _search_line(
+            "userprofile",
+            "User profile",
+            "userprofile",
+            True,
+            "Finds the user's entry and the attribute that holds the role.",
+        ),
+        _search_line(
+            "trustedcert",
+            "Trusted certificate",
+            "trustedcert",
+            True,
+            "Finds the certificate a signing-in user must have.",
+        ),
+        _search_line(
+            "crllookup",
+            "Revocation list",
+            "crllookup",
+            True,
+            "Finds the certificate revocation list.",
+        ),
+        _search_line(
+            "certdn",
+            "Certificate DN match",
+            "user-certdn-match",
+            True,
+            "Matches the DN of the user's certificate.",
+        ),
+        _search_line(
+            "pubkey",
+            "Public key match",
+            "user-pubkey-match",
+            True,
+            "Matches the user's SSH public key.",
+        ),
+        _search_line(
+            "switch_bind",
+            "Switch group lookup",
+            "user-switch-bind",
+            True,
+            "Finds which switch roles the user belongs to.",
+        ),
+    ),
 )
 
 

@@ -38,34 +38,64 @@ def _ys(svg: str) -> list[float]:
 
 
 def _labels(svg: str) -> list[str]:
-    return re.findall(r'class="chart-text"[^>]*>([^<]+)<', svg)
+    return re.findall(r'class="chart-text[^"]*"[^>]*>([^<]+)<', svg)
 
 
 def test_a_trend_line_needs_a_point() -> None:
     assert sparkline([], start=0, end=60, bucket=1, fmt=percent_text) is None
     lone = str(sparkline([(30.0, 5.0)], start=0, end=60, bucket=1, fmt=percent_text))
-    assert 'class="chart-dot s0"' in lone
+    assert 'class="chart-dot chart-dot-cap s0"' in lone
 
 
 def test_a_trend_line_has_a_scale_from_zero_and_its_times() -> None:
-    # A percentage on 0 to 100%: 10% near the bottom, 90% near the top.
+    # A percentage on 0 to 100%: 10% near the bottom, 90% near the top (the plot is
+    # drawn 200 high and stretched to the chart's box).
     points = [(0.0, 10.0), (30.0, 50.0), (60.0, 90.0)]
     moving = str(sparkline(points, start=0, end=60, bucket=30, fmt=percent_text, top=100))
     ys = _ys(moving)
-    assert ys[0] == pytest.approx(81.6) and ys[-1] == pytest.approx(14.4)
+    assert ys[0] == pytest.approx(180.0) and ys[-1] == pytest.approx(20.0)
     assert _labels(moving)[:3] == ["0%", "50%", "100%"]
     # Without a fixed top the scale reaches a round value above the highest
     # point, still from zero: 40.0 and 40.4 draw a nearly flat line, high up,
     # instead of magnifying the difference.
     calm = str(sparkline([(0.0, 40.0), (60.0, 40.4)], start=0, end=60, bucket=60, fmt=str))
     assert _labels(calm)[:3] == ["0.0", "25.0", "50.0"]
-    assert abs(_ys(calm)[0] - _ys(calm)[1]) < 1 and _ys(calm)[0] < 48  # the top half
+    assert abs(_ys(calm)[0] - _ys(calm)[1]) < 2 and _ys(calm)[0] < 100  # the top half
+    # A highest point that is itself a round value does not lie on the top edge:
+    # a steady 50 gets the scale 0 to 100, so the line runs through the middle.
+    steady = str(sparkline([(0.0, 50.0), (60.0, 50.0)], start=0, end=60, bucket=60, fmt=str))
+    assert _labels(steady)[:3] == ["0", "50", "100"]
+    assert _ys(steady)[0] == pytest.approx(100.0)
     # The times of the last 10 minutes are written under the line.
     end = 1_700_000_400.0
     timed = str(
         sparkline([(end - 300, 1.0), (end, 2.0)], start=end - 600, end=end, bucket=300, fmt=str)
     )
     assert sum(":" in label for label in _labels(timed)) >= 2
+
+
+def test_a_wider_tile_chart_writes_more_times_that_never_overlap() -> None:
+    # The last 10 minutes, as on the Dashboard, at every alignment of the clock: the
+    # narrow set has one or two times, the wide set two or three (3 minutes apart),
+    # the very wide set three or four (2 minutes apart).
+    end = 1_700_000_400.0
+    for shift in range(0, 360, 20):
+        svg = str(
+            sparkline(
+                [(end - 300, 1.0), (end, 2.0)],
+                start=end - 600 + shift,
+                end=end + shift,
+                bucket=300,
+                fmt=str,
+            )
+        )
+        counts = {
+            kind: len(re.findall(rf'class="chart-text spark-{kind}"', svg))
+            for kind in ("narrow", "wide", "wider")
+        }
+        assert counts["narrow"] in (1, 2)
+        assert counts["wide"] in (2, 3)
+        assert counts["wider"] in (3, 4)
 
 
 def test_a_trend_line_breaks_at_a_gap_and_escapes_its_label() -> None:
@@ -175,7 +205,51 @@ def test_a_failed_supply_or_hot_sensor_turns_its_tile_red(db: sqlite3.Connection
     assert found["temperature"].level == "crit"
     assert found["temperature"].value == "101°C"
     assert found["temperature"].detail == "CPU, at or above its major limit of 100°C"
-    assert 'class="chart-dot spark-crit"' in str(found["temperature"].svg)
+    assert 'class="chart-dot chart-dot-cap spark-crit"' in str(found["temperature"].svg)
+
+
+def _one_supply_unplugged(mode: str, output: str = "  97.00 W") -> Dashboard:
+    """The switch as read live on cisco-25gb with supply 2's cord out (#160)."""
+    body = copy.deepcopy(load_fixture("show_environment"))
+    rows = body["powersup"]["TABLE_psinfo"]["ROW_psinfo"]
+    rows[1].update(actual_out="    0 W", actual_input="    0 W", tot_capa="    0 W")
+    rows[1]["ps_status"] = "Shutdown"
+    body["powersup"]["power_summary"].update(
+        ps_redun_mode=mode, ps_oper_mode="Non-Redundant", tot_pow_out_actual_draw=output
+    )
+    return replace(_dashboard(), environment=parse_environment(body))
+
+
+def test_an_unplugged_supply_is_no_fault_in_combined_mode(db: sqlite3.Connection) -> None:
+    # The second spelling is how cisco-25gb words the mode (read live, 2026-12-17).
+    for mode in ("Combined", "Non-Redundant(combined)"):
+        data = _one_supply_unplugged(mode)
+        found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+        assert (found["power"].level, found["power"].detail) == (
+            "ok",
+            "1 of 2 supplies in use, combined mode",
+        )
+
+
+def test_an_unplugged_supply_is_red_when_a_backup_is_expected(db: sqlite3.Connection) -> None:
+    for mode in ("PS-Redundant", "InSrc-Redundant"):
+        data = _one_supply_unplugged(mode)
+        found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+        assert (found["power"].level, found["power"].detail) == ("crit", "1 of 2 supplies OK")
+
+
+def test_combined_mode_still_shows_a_failure_or_too_little_power(db: sqlite3.Connection) -> None:
+    # More drawn than the supply left can give.
+    data = _one_supply_unplugged("Combined", output=" 700.00 W")
+    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+    assert found["power"].level == "crit"
+    # A supply that failed is no unplugged one.
+    data = _one_supply_unplugged("Combined")
+    failed = replace(data.environment.power_supplies[1], status="Fail/Shutdown")
+    env = replace(data.environment, power_supplies=[data.environment.power_supplies[0], failed])
+    data = replace(data, environment=env)
+    found = _by_key(health_tiles(db, 1, data, [], [], now=time.time(), floor=2))
+    assert (found["power"].level, found["power"].detail) == ("crit", "1 of 2 supplies OK")
 
 
 def test_a_figure_the_switch_did_not_give_is_unknown(db: sqlite3.Connection) -> None:
@@ -265,7 +339,7 @@ def test_the_tiles_replace_the_green_line(logged_in: TestClient, switch: FakeSwi
     for label in ("CPU", "Memory", "Power draw", "Temperature", "Ports up"):
         assert f'<h2 class="tile-label">{label}</h2>' in tiles
     assert '<p class="tile-value">126 W</p>' in tiles
-    assert '<svg class="spark"' in tiles
+    assert '<div class="spark"' in tiles
     # The tiles come first, above the traffic cards.
     assert page.index("health-tiles") < page.index("traffic-heading")
     # The refresh draws them too, so they move with the rest of the page.

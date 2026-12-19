@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.acls import layer3_names
+from app.acls import capture_field, layer3_names
 from app.config_tools import RUNNING_COMMAND, config_sections
 from app.features import feature_states
 from app.nxapi import NxapiClient, NxapiCommandError
@@ -44,8 +44,11 @@ from app.protocols import (
     Setting,
     Table,
     build_change,
+    found_values,
     interface_field,
     port_field,
+    setting_pattern,
+    source_field,
 )
 from app.spanning_tree import stp_vlan_numbers, switch_port_names
 from app.switch_admin import vrf_choices
@@ -81,12 +84,152 @@ def _arp_acl_name(name: str = "name") -> Field:
     )
 
 
+_FORMAT = Field(
+    "format",
+    "Text",
+    "name",
+    optional=True,
+    maximum=63,
+    hint="The text put in the circuit ID; empty: the switch's own",
+)
+
+# The lines the switch lists besides the ones above (#175). The IPv6 relay options here and
+# ``ip dhcp relay subnet-selection`` on an interface (``NEEDS_MORE_THAN_LIMITED``) have no rule in
+# the limited role, which has no free rule number left: the page sends them only with the broad
+# role or the stored admin login.
+_MORE = (
+    Setting(
+        "relay6_option79",
+        "DHCPv6 relay: option 79 (client link-layer address)",
+        "ipv6 dhcp relay option79",
+        help="The relay adds the client's link-layer address to the requests it passes on.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay6_option_vpn",
+        "DHCPv6 relay: option vpn",
+        "ipv6 dhcp relay option vpn",
+        help="Needed when the DHCPv6 server is reached in another VRF (use-vrf).",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay6_option_cisco",
+        "DHCPv6 relay: Cisco option type",
+        "ipv6 dhcp relay option type cisco",
+        help="The relay's options carry the type numbers Cisco uses instead of the standard ones.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay6_source_interface",
+        "DHCPv6 relay: source interface",
+        "ipv6 dhcp relay source-interface {source}",
+        (source_field("source", "Interface"),),
+        no_line="no ipv6 dhcp relay source-interface",
+        help="The relay sends to the DHCPv6 server from this interface's address.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "snooping_ipsg_excluded",
+        "IP Source Guard left out of VLANs",
+        "ip dhcp snooping ipsg-excluded vlan {vlans}",
+        (_vlans("IP Source Guard does not check these VLANs. Remove takes the same VLANs"),),
+        group="DHCP snooping",
+    ),
+    Setting(
+        "snooping_circuit_id",
+        "Circuit ID as text",
+        "ip dhcp snooping sub-option circuit-id format-type string[ format {format}]",
+        (_FORMAT,),
+        no_line="no ip dhcp snooping sub-option circuit-id format-type string",
+        help="Option 82's circuit ID is plain text instead of the VLAN and port numbers.",
+        group="DHCP snooping",
+    ),
+    Setting(
+        "relay_server_id_override",
+        "Relay: no server ID override",
+        "ip dhcp relay information option server-id-override-disable",
+        help="The relay does not put its own address in the server ID of option 82.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_trust_option",
+        "Relay: trust option 82 from clients",
+        "ip dhcp relay information option trust",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_trust_all",
+        "Relay: trust every interface",
+        "ip dhcp relay information trust-all",
+        help="Packets that already have option 82 are passed on from every interface.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_source_interface",
+        "Relay: source interface",
+        "ip dhcp relay source-interface {source}",
+        (source_field("source", "Interface"),),
+        help="The relay sends to the DHCP server from this interface's address.",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_circuit_customized",
+        "Relay: customized circuit ID",
+        "ip dhcp relay sub-option circuit-id customized",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_circuit_text",
+        "Relay: circuit ID as text",
+        "ip dhcp relay sub-option circuit-id format-type string[ format {format}]",
+        (_FORMAT,),
+        no_line="no ip dhcp relay sub-option circuit-id format-type string",
+        group="DHCP relay",
+    ),
+    Setting(
+        "relay_sub_option_cisco",
+        "Relay: Cisco's own sub-option type",
+        "ip dhcp relay sub-option type cisco",
+        group="DHCP relay",
+    ),
+    Setting(
+        "arp_logging",
+        "ARP inspection: log by DHCP bindings",
+        "ip arp inspection vlan {vlans} logging dhcp-bindings {which}",
+        (
+            _vlans("The VLANs the logging applies to"),
+            Field(
+                "which",
+                "Log",
+                "choice",
+                choices=("all", "none", "permit"),
+                hint="all: every packet; permit: only those a binding let through; none",
+            ),
+        ),
+        no_line="no ip arp inspection vlan {vlans} logging dhcp-bindings",
+        group="ARP inspection",
+    ),
+)
+
+# Settings the limited role has no rule for (and no free rule number to add one): the page sends
+# them with the broad role or the stored admin login only.
+NEEDS_MORE_THAN_LIMITED = frozenset(
+    {
+        "relay6_option79",
+        "relay6_option_vpn",
+        "relay6_option_cisco",
+        "relay6_source_interface",
+        "subnet_selection",
+    }
+)
+
 SWITCH = Scope(
     "switch",
     "Switch-wide",
     (),
     (),
     (
+        *_MORE,
         Setting(
             "snooping",
             "DHCP snooping",
@@ -284,6 +427,16 @@ RELAY = Scope(
             group="IPv4",
         ),
         Setting(
+            "subnet_selection",
+            "Relay: subnet selection address",
+            "ip dhcp relay subnet-selection {subnet}",
+            (Field("subnet", "Subnet address", "ipv4", placeholder="192.0.2.1"),),
+            no_line="no ip dhcp relay subnet-selection",
+            help="The address the relay puts in option 82's subnet selection, for a DHCP server "
+            "that picks the pool by it.",
+            group="IPv4",
+        ),
+        Setting(
             "server6",
             "DHCPv6 server",
             "ipv6 dhcp relay address {server}[ use-vrf {vrf}]",
@@ -332,6 +485,14 @@ ARP_ACL = Scope(
             "its number is needed) and add it again",
             group="Entries",
         ),
+        Setting(
+            "capture",
+            "Capture session",
+            "capture session {session}",
+            (capture_field(),),
+            help="Every packet the ACL permits is also copied to this ACL capture session",
+            group="Options",
+        ),
     ),
     create=True,
     create_label="Make an ARP ACL",
@@ -371,10 +532,13 @@ class DhcpConfig:
     arp_validate: str = ""
     arp_filters: list[tuple[str, str]] = field(default_factory=list)  # ACL, VLANs
     arp_log_buffer: str = ""
+    more: list[str] = field(default_factory=list)  # the lines of _MORE, as the switch prints them
     bindings: list[tuple[str, str, str, str]] = field(default_factory=list)  # ip, mac, vlan, port
     ports: dict[str, PortDhcp] = field(default_factory=dict)
     servers: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)  # family, ip, vrf
+    relay_lines: dict[str, list[str]] = field(default_factory=dict)  # other relay lines per port
     arp_acls: dict[str, list[str]] = field(default_factory=dict)
+    arp_options: dict[str, list[str]] = field(default_factory=dict)  # the lines that are no entry
 
 
 _SWITCH_FLAGS = {
@@ -390,10 +554,17 @@ _SWITCH_FLAGS = {
 }
 
 
+def _is_more(line: str) -> bool:
+    return any(setting_pattern(setting).fullmatch(line) for setting in _MORE)
+
+
 def _top_line(found: DhcpConfig, line: str) -> None:
     if line in _SWITCH_FLAGS:
         name, value = _SWITCH_FLAGS[line]
         setattr(found, name, value)
+        return
+    if _is_more(line):
+        found.more.append(line)
         return
     words = line.split()
     if words[:4] == ["ip", "dhcp", "snooping", "vlan"] and len(words) == 5:
@@ -426,6 +597,8 @@ def _interface(found: DhcpConfig, name: str, body: list[str]) -> None:
             vrf = words[words.index("use-vrf") + 1] if "use-vrf" in words[:-1] else ""
             family = "ipv4" if words[0] == "ip" else "ipv6"
             found.servers.setdefault(name, []).append((family, words[4], vrf))
+        elif line.startswith("ip dhcp relay subnet-selection "):
+            found.relay_lines.setdefault(name, []).append(line)
     if port != PortDhcp():
         found.ports[name] = port
 
@@ -440,6 +613,7 @@ def parse_dhcp_config(config: str) -> DhcpConfig:
             _interface(found, words[1], body)
         elif len(words) == 3 and words[:2] == ["arp", "access-list"]:
             found.arp_acls[words[2]] = [line for line in body if line.split()[0].isdigit()]
+            found.arp_options[words[2]] = [line for line in body if not line.split()[0].isdigit()]
         elif not body:
             _top_line(found, header)
     return found
@@ -491,6 +665,7 @@ def _switch_instance(config: DhcpConfig) -> Instance:
         values["arp_validate"] = {"checks": config.arp_validate}
     if config.arp_log_buffer:
         values["arp_log_buffer"] = {"entries": config.arp_log_buffer}
+    values |= found_values(_MORE, config.more)
     return Instance("switch", {}, "Switch-wide", facts, values)
 
 
@@ -529,17 +704,20 @@ def parse_dhcp(
         instances.append(Instance("port", {"port": name}, name, facts, values))
         port_rows.append((name, *(value for _, value in facts)))
     relay_rows = []
-    for name, servers in config.servers.items():
-        shown = [f"{ip} (VRF {vrf})" if vrf else ip for _, ip, vrf in servers]
-        instances.append(
-            Instance("relay", {"interface": name}, name, (("DHCP servers", ", ".join(shown)),))
-        )
-        relay_rows.append((name, ", ".join(shown)))
+    for name in [*config.servers, *(n for n in config.relay_lines if n not in config.servers)]:
+        shown = [f"{ip} (VRF {vrf})" if vrf else ip for _, ip, vrf in config.servers.get(name, [])]
+        facts = (("DHCP servers", ", ".join(shown) or "none"),)
+        values = found_values(RELAY.settings, config.relay_lines.get(name, []))
+        instances.append(Instance("relay", {"interface": name}, name, facts, values))
+        relay_rows.append((name, ", ".join(shown) or "none"))
     for name, entries in config.arp_acls.items():
         facts_list = [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in entries]
         used = [vlans for acl, vlans in config.arp_filters if acl == name]
         facts_list.append(("For VLANs", ", ".join(used) or "none yet"))
-        instances.append(Instance("arp_acl", {"name": name}, name, tuple(facts_list)))
+        values = found_values(ARP_ACL.settings, config.arp_options.get(name, []))
+        if "capture" in values:
+            facts_list.append(("Capture session", values["capture"]["session"]))
+        instances.append(Instance("arp_acl", {"name": name}, name, tuple(facts_list), values))
     if binding_text is None:
         learned: tuple[tuple[str, ...], ...] = ()
         binding_note = "The switch did not answer show ip dhcp snooping binding."

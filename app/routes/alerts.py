@@ -2,10 +2,10 @@
 what was sent.
 
 ``GET /alerts`` shows the problems open now, the rules, the e-mail settings,
-the webhooks and the newest alerts sent. The forms change NXray only, never
-the switch, so they take effect at once with no confirm page; each is
-recorded in the activity log. The test buttons send at once and say how it
-went.
+the webhooks, the push channels (ntfy, Telegram, Pushover) and the newest alerts
+sent. The forms change NXray only, never the switch, so they take effect at once
+with no confirm page; each is recorded in the activity log. The test buttons send
+at once and say how it went.
 """
 
 from __future__ import annotations
@@ -16,15 +16,20 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.alerts import (
+    CHANNEL_KINDS,
     FORMATS,
     KEEP_DAYS,
+    MAX_CHANNELS,
     MAX_WEBHOOKS,
     PORT_WATCH,
     SECURITY_CHOICES,
     AlertSettingsError,
+    add_channel,
     add_webhook,
+    delete_channel,
     delete_email,
     delete_webhook,
+    list_channels,
     list_open,
     list_sent,
     list_webhooks,
@@ -35,6 +40,7 @@ from app.alerts import (
     save_rules,
     send_test,
     switch_label,
+    validate_channel,
     validate_email,
     validate_webhook,
 )
@@ -73,6 +79,7 @@ def _render(
             "rules": load_rules(conn),
             "email": load_email(conn),
             "webhooks": list_webhooks(conn),
+            "channels": list_channels(conn),
             "open_problems": list_open(conn),
             "sent": list_sent(conn),
             "several_switches": len(list_connections(conn)) > 1,
@@ -88,6 +95,8 @@ def _render(
             "formats": FORMATS,
             "port_watch": PORT_WATCH,
             "max_webhooks": MAX_WEBHOOKS,
+            "channel_kinds": CHANNEL_KINDS,
+            "max_channels": MAX_CHANNELS,
             "keep_days": KEEP_DAYS,
             "error": error,
             "notice": notice,
@@ -99,8 +108,8 @@ def _render(
 
 @router.get("/alerts", response_class=HTMLResponse)
 def alerts_page(request: Request, username: str = Depends(admin_required)) -> Response:
-    """``GET /alerts``: open problems, the rules, e-mail, webhooks and the alerts
-    sent; admins only."""
+    """``GET /alerts``: open problems, the rules, e-mail, webhooks, push channels
+    and the alerts sent; admins only."""
     return _render(request, username)
 
 
@@ -113,6 +122,7 @@ def _rules_words(rules) -> str:
             ("fans", rules.fans),
             ("power supplies", rules.power),
             ("changes", rules.changes),
+            ("configuration changed outside NXray", rules.config_changes),
         )
         if on
     ]
@@ -287,6 +297,77 @@ def alerts_webhook_test(
         request.app.state.alert_transport,
         switch=_switch(request),
         webhook_id=webhook_id,
+    )
+    if outcome.endswith(" sent"):
+        return _render(request, username, notice=f"Test: {outcome}.")
+    return _render(request, username, error=f"Test: {outcome}.")
+
+
+def _channel_id(value: str) -> int:
+    return int(value) if value.isdigit() else 0
+
+
+@router.post("/alerts/channel/add", response_class=HTMLResponse)
+async def alerts_channel_add(request: Request, username: str = Depends(admin_required)) -> Response:
+    """``POST /alerts/channel/add``: keep a push channel (``kind`` ntfy, telegram or
+    pushover), its tokens, keys and topic encrypted."""
+    form = await form_fields(request)
+    require_csrf(request, form.get("csrf", ""))
+    settings = request.app.state.settings
+    kind = form.get("kind", "")
+    try:
+        name, config, shown = validate_channel(kind, form.get("name", ""), form)
+        with open_db(settings.db_path) as conn:
+            add_channel(conn, kind, name, config, shown, settings.secret_key)
+    except AlertSettingsError as exc:
+        return _render(request, username, error=str(exc), status_code=400)
+    note_activity(
+        request, username, "Alerts", f"Added the {CHANNEL_KINDS[kind]} channel {name} ({shown})"
+    )
+    return _render(
+        request,
+        username,
+        notice=f"{CHANNEL_KINDS[kind]} channel {name} added. Send a test to check it.",
+    )
+
+
+@router.post("/alerts/channel/delete", response_class=HTMLResponse)
+def alerts_channel_delete(
+    request: Request,
+    username: str = Depends(admin_required),
+    csrf: str = Form(""),
+    id: str = Form(""),
+) -> Response:
+    """``POST /alerts/channel/delete``: forget one push channel."""
+    require_csrf(request, csrf)
+    with open_db(request.app.state.settings.db_path) as conn:
+        removed = delete_channel(conn, _channel_id(id))
+    if removed is None:
+        return _render(request, username, error="There is no such channel.", status_code=404)
+    note_activity(request, username, "Alerts", f"Deleted the channel {removed.name}")
+    return _render(request, username, notice=f"Channel {removed.name} deleted.")
+
+
+@router.post("/alerts/channel/test", response_class=HTMLResponse)
+def alerts_channel_test(
+    request: Request,
+    username: str = Depends(admin_required),
+    csrf: str = Form(""),
+    id: str = Form(""),
+) -> Response:
+    """``POST /alerts/channel/test``: send a test to one push channel now."""
+    require_csrf(request, csrf)
+    settings = request.app.state.settings
+    channel_id = _channel_id(id)
+    with open_db(settings.db_path) as conn:
+        known = any(item.id == channel_id for item in list_channels(conn))
+    if not known:
+        return _render(request, username, error="There is no such channel.", status_code=404)
+    outcome = send_test(
+        settings,
+        request.app.state.alert_transport,
+        switch=_switch(request),
+        channel_id=channel_id,
     )
     if outcome.endswith(" sent"):
         return _render(request, username, notice=f"Test: {outcome}.")

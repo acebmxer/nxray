@@ -37,6 +37,7 @@ prose columns; those are a reviewer's job.
 | Render a page | `app/dependencies.py`, `templates` |
 | Add a route | `app/routes/`, one module per area |
 | Run a command on the switch | `app/nxapi.py`, `NxapiClient.show` (and the guarded config methods) |
+| Run any show command, action or debugging and troubleshooting command the switch lists, built from its own list a word at a time | `app/show_commands.py` (`step`, `parse_line`, `find_commands`, `is_heavy`; the group is `show`, `actions` or `troubleshoot`), `app/troubleshooting_commands.py` (what a debugging or troubleshooting command does), `app/action_commands.py` (what an action does), the Commands page `app/routes/commands.py`; a show line is sent by `NxapiClient.show_line`, an action by `NxapiClient.run_action` |
 | Get NXray's stored switch login | `app/switch_connection.py`, `load_target` |
 | Know which of NXray's switches a page is for | `app/switch_choice.py`, `selected_switch_id`; every per-switch table (history, port labels, backups, open problems) is keyed by that id |
 | Check NXray can reach the switch | `app/switch_setup.py`, `check_connection` |
@@ -61,7 +62,7 @@ prose columns; those are a reviewer's job.
 | Read VLAN interfaces and routed ports with their IPv4 and IPv6 addresses, or make, change and delete them | `app/routing.py` (`load_routing`; `plan_create_vlan_interface`, `plan_vlan_interface_settings`, `plan_delete_vlan_interface`, `plan_add_address`, `plan_remove_address`); commands from `NxapiClient.configure_vlan_interface`, `delete_vlan_interface`, `set_interface_addresses` |
 | Read a routing protocol (OSPF, BGP, HSRP, ...) or change one of its settings | `app/routing_protocols.py` (`load_protocol_page`, `build_protocol_change`); each protocol is data in `app/protocols_*.py` on `app/protocols.py`; command from `NxapiClient.configure_protocol` |
 | Read vPC (domain, peer-link, vPCs) or change it: the domain and its settings, a port-channel's peer-link and vPC number | `app/vpc.py` (`load_vpc_page`, `build_vpc_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_vpc` |
-| Read priority flow control (each port's mode and pause counters) or change it: a port's PFC mode and watchdog, the switch-wide watchdog and override | `app/pfc.py` (`load_pfc_page`, `build_pfc_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_pfc` |
+| Read priority flow control (each port's mode and pause counters) or change it: a port's PFC mode and watchdog, the switch-wide watchdog, its timers and override | `app/pfc.py` (`load_pfc_page`, `build_pfc_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_pfc` |
 | Read priority flow control (each port's mode and pause counters) or change it: a port's PFC mode and watchdog, the switch-wide watchdog and override | `app/pfc.py` (`load_pfc_page`, `build_pfc_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_pfc` |
 | Read private VLANs (primary, isolated and community VLANs, the ports and VLAN interfaces in them) or change them: a VLAN's type and secondary VLANs, a port's private VLAN mode, host association, mapping and trunk lines, a VLAN interface's mapping | `app/private_vlans.py` (`load_private_vlan_page`, `build_private_vlan_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_private_vlans` |
 | Read UDLD (the switch-wide mode and message interval, each port's state and neighbours) or change it: a port's UDLD state and aggressive mode, the switch-wide message interval and aggressive mode | `app/udld.py` (`load_udld_page`, `build_udld_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_udld` |
@@ -69,7 +70,7 @@ prose columns; those are a reviewer's job.
 | Read 802.1X (the switch-wide state, the ports set up for it, the devices signed in) or change it: the RADIUS server groups and switch-wide lines, a port's port control, host mode, MAC authentication bypass, timers and retries | `app/dot1x.py` (`load_dot1x_page`, `build_dot1x_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_dot1x` |
 | Read IP SLA (the entries, their latest results, schedules and reactions) or change it: what an entry measures and its timing, packet, label and history settings, its schedule, its reactions and reaction trigger | `app/ip_sla.py` (`load_ip_sla_page`, `build_ip_sla_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_ip_sla` |
 | Read errdisable (the causes the switch detects and recovers from, the recovery interval, the ports err-disabled now) or change it: recovery for a cause, the interval, detection for a cause | `app/errdisable.py` (`load_errdisable_page`, `build_errdisable_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_errdisable` |
-| Read Call Home (on or off, the contact details, the transport, the destination profiles) or change it: the contact lines, the mail server, proxy and VRF, a profile's format, addresses, level and alert groups, Call Home on or off, a test message | `app/callhome.py` (`load_callhome_page`, `build_callhome_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_callhome` |
+| Read Call Home (on or off, the contact details, the transport, the destination profiles) or change it: the contact lines, the mail server, proxy and VRF, a profile's format, addresses, level and alert groups, an alert group's own show commands, the SMTP server, Call Home on or off, a test message | `app/callhome.py` (`load_callhome_page`, `build_callhome_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_callhome` |
 | Read the scheduler (jobs, schedules, the log) or change it: make a job from the command menu, a schedule's jobs and time, the log size | `app/scheduler.py` (`load_scheduler_page`, `build_scheduler_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_scheduler` |
 | Read EEM (applets, environment variables, system policies, recent events) or change it, with the stored admin login: an applet's description, event and actions (commands from the menu), an environment variable | `app/eem.py` (`load_eem_page`, `build_eem_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_eem` |
 | Read the loopbacks (state, description, VRF, addresses) or change them: make or delete one, its description, main and extra IPv4 addresses, IPv6 addresses, VRF, on or off | `app/loopbacks.py` (`load_loopback_page`, `build_loopback_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_loopbacks` |
@@ -78,13 +79,14 @@ prose columns; those are a reviewer's job.
 | Read telemetry (destination profile, destination groups with their collectors' state, sensor groups, subscriptions, data collected) or change it: the profile's settings, make or delete a group or subscription, collectors, paths and show-command paths, a subscription's groups and interval | `app/telemetry.py` (`load_telemetry_page`, `build_telemetry_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_telemetry` |
 | Read AAA (sign-in and accounting methods, the RADIUS, TACACS+ and LDAP servers and groups) or change it, with the stored admin login and as an NXray admin: sign-in through server groups or local accounts, the fallback, accounting, TACACS+ command authorization, a server, a switch-wide key, timeout, tries or dead time, a server group's servers, VRF and dead time, an LDAP server's TLS, port, wait and bind account, an LDAP group's search map and certificate DN match, an LDAP search map | `app/aaa.py` (`load_aaa_page`, `build_aaa_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_aaa` |
 | Read the licence features, whether the switch is registered with Cisco and its identity, or reserve licences | `app/licensing.py` (`load_licensing_page`, `build_licensing_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_licensing` |
-| Read which of gRPC, NETCONF, RESTCONF, NX-SDK, Container Tracker and OpenFlow are on and what the switch says of them, or change gRPC's port, calls at once and certificate, NETCONF's sessions and idle time and an NX-SDK service | `app/programmability.py` (`load_programmability_page`, `build_programmability_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_programmability` |
-| Read or change the switch-wide settings (logging source, TCP, DNS, HTTP, XML server, ACL log level) | `app/system_settings.py` (`load_system_settings_page`, `build_system_settings_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_system_settings` |
+| Read which of gRPC, NETCONF, RESTCONF, NX-SDK, Container Tracker and OpenFlow are on and what the switch says of them, or change gRPC's port, calls at once, certificate and VRF, NETCONF's sessions and idle time, an NX-SDK service, port and profiles, and OpenFlow logical switches and sub-switches | `app/programmability.py` (`load_programmability_page`, `build_programmability_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_programmability` |
+| Read or change the switch-wide settings (logging source, TCP, DNS, HTTP, XML server, ACL log level, power redundancy mode, fans, and every other switch-wide command the switch lists that no other page sends: LLDP and CDP timers, port-channel hashing, host names, boot lines, hardware profiles, queues and checks, ARP, IPv6 neighbour discovery, multicast, MAC address table, community lists, MPLS stripping, VXLAN, spanning-tree domains, routing templates, event-history sizes, the management access and sign-in security lines: SSH, Telnet, NX-API, password rules, sign-in logs, AAA and RADIUS lines, terminal lines, role policies, fabric database servers, and the monitoring lines: logging levels and options, NTP peers, keys and access groups, SNMP users, traps and sources, sFlow limits, diagnostics, ICAM, the configuration archive, the lines of a VRF, port profiles, the packet-drop profile, and the lines for hardware this switch does not have: VDCs and their templates, fabric extenders, the second serial port, personality, VP groups, SRv6 locators, virtual-service signing, spanning-tree pseudo-information, FabricPath, FCoE and chassis lines) | `app/system_settings.py` with `app/system_settings_more.py`, `app/system_settings_access.py`, `app/system_settings_monitor.py`, `app/system_settings_vlan.py` and `app/system_settings_hardware.py` (`load_system_settings_page`, `build_system_settings_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_system_settings` |
+| Read or change the interface lines no other page sends (link and media, power saving, logging and LLDP, switchport, VLAN mapping, layer 2 tunnelling, spanning tree per bridge domain, IPv6 first-hop security, multicast VLAN registration, LACP and port-channel, IPv4, IGMP, IPv6, MLD and neighbour discovery) for Ethernet ports, port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels, the NVE interface and the interface types of other Nexus hardware (vethernet, vfc, fc, Tunnel-te, pseudowire) | `app/interface_settings.py` with `app/interface_settings_link.py`, `app/interface_settings_layer2.py`, `app/interface_settings_ip.py` and `app/interface_settings_virtual.py` (`load_interface_settings_page`, `build_interface_settings_change`), on the same parts as the protocol pages (`app/protocols.py`, scopes with `pick` set); command from `NxapiClient.configure_interface_settings` |
 | Read the TWAMP server (its state, port and idle time, the responder line) or change it | `app/twamp.py` (`load_twamp_page`, `build_twamp_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_twamp` |
 | Read RMON (events, alarms, high-capacity alarms) or make and delete them | `app/rmon.py` (`load_rmon_page`, `build_rmon_change`), on the same parts as the protocol pages; command from `NxapiClient.configure_rmon` |
 | Read flow analytics (the exporters, records, monitors, profiles, filters and events, the system settings) or change them | `app/analytics.py` (`load_analytics_page`, `build_analytics_change`), on the same parts as the protocol pages; command from `NxapiClient.configure_analytics` |
 | Read the switch's mode, how maintenance mode behaves, the profiles and the snapshots, change the settings, take, delete and compare snapshots (never enter maintenance mode) | `app/maintenance.py` (`load_maintenance_page`, `build_maintenance_change`), on the same parts as the protocol pages; command from `NxapiClient.configure_maintenance` |
-| Read the SSH host key, key pairs, trustpoints and certificates, or change them as an NXray admin: a new SSH host key (SSH off and on around it), make or delete a key pair or trustpoint, a trustpoint's key pair, enrolment and revocation check, import a PKCS#12 file, delete its certificates, paste a CA certificate (over SSH) | `app/pki.py` (`load_pki_page`, `build_pki_change`, `check_ca_certificates`), on the same parts as the protocol pages; command from `NxapiClient.configure_pki`; the paste from `switch_ssh.authenticate_ca` |
+| Read the SSH host key, key pairs, trustpoints and certificates, or change them as an NXray admin: a new SSH host key (SSH off and on around it), make or delete a key pair or trustpoint, a trustpoint's key pair, enrolment, revocation check and OCSP server, import a PKCS#12 file, delete its certificates and revocation list, paste a CA certificate (over SSH), the certificate lookups and requests, the trust pool and certificate maps | `app/pki.py` (`load_pki_page`, `build_pki_change`, `check_ca_certificates`), on the same parts as the protocol pages; command from `NxapiClient.configure_pki`; the paste from `switch_ssh.authenticate_ca` |
 | Read the files on bootflash, or (stored admin login, NXray admin) copy one to or from the switch with SCP, or delete one (never the image in use) | `app/switch_files.py` (`load_files_page`, `check_delete`, `check_upload`, `upload_work`); `NxapiClient.list_files`, `NxapiClient.delete_file`; copies through `switch_ssh.Session` |
 | Read the running and boot images and the last install, or (stored admin login, NXray admin) check an image's checksum, run the compatibility check and install it | `app/switch_files.py` (`load_software_page`, `checksum_work`, `impact_work`, `ready_to_install`, `install_work`), as background jobs (`app/switch_jobs.py`) |
 | Collect `show tech-support` (stored admin login, NXray admin), keep it gzipped and download it | `app/switch_files.py` (`tech_work`, `tech_file`), as a background job (`app/switch_jobs.py`) |
@@ -105,8 +107,8 @@ prose columns; those are a reviewer's job.
 | Read VXLAN tunnel encryption (the key chains and keys, the switch-wide settings, policies, peers, encrypted links, the sessions; on a switch other than a Nexus 9300-FX2 the page says it does not do it) or change it: a key chain, a key's string (never shown back), algorithm and send lifetime, the source loopback, encrypted traffic only, the integrity check, a policy's cipher, replay window and rekey time, a peer's key chain and policy or certificates, encryption on a link | `app/tunnel_encryption.py` (`load_tunnel_encryption_page`, `build_tunnel_encryption_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_tunnel_encryption` |
 | Run VXLAN OAM's ping, traceroute and pathtrace (to an address in a VNI or VRF, a host found by its traffic, or a MAC address, with their options) and show what the switch printed; read NGOAM (the profiles and flows, the switch-wide settings, loop detection, the tools' counters) or change it: the OAM access list, the authentication key (never shown back), the cross connect heartbeat, a profile's and flow's lines, loop detection and its probe and bring-up, clearing the counters | `app/ngoam.py` (`load_ngoam_page`, `build_ngoam_change`, `tool_wait`), on the same parts as the protocol pages (`app/protocols.py`); command (and a tool's printed answer) from `NxapiClient.configure_ngoam` |
 | Turn a command a scheduler job or an EEM applet runs into its lines, from the fixed menu (never typed) | `app/command_menu.py` (`menu_lines`) |
-| Read control-plane policing (the CoPP policy, its classes, rate limits and counters) | `app/copp.py` (`load_copp_page`), on the same parts as the protocol pages (`app/protocols.py`), with no scopes |
-| Read monitor sessions (SPAN and ERSPAN source) or change them: a local or ERSPAN session's sources, destination, tunnel settings and state, a destination port, the ERSPAN source address | `app/monitor.py` (`load_monitor_page`, `build_monitor_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_monitor` |
+| Read control-plane policing (the CoPP policy, its classes, rate limits and counters) or change it: control-plane class-maps and policy-maps with their classes and rate limits, the policy applied to the control plane and its scale factor | `app/copp.py` (`load_copp_page`, `build_copp_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_copp` |
+| Read monitor sessions (SPAN and ERSPAN source) or change them: a local or ERSPAN session's sources, filters, destination, tunnel settings, ERSPAN header type and marker packets, and state, a destination port, the ERSPAN source address and time-stamp precision | `app/monitor.py` (`load_monitor_page`, `build_monitor_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_monitor` |
 | Read QoS (class-maps, policy-maps of the three types, what is applied to each port and the system, the queue counters) or change it: a class-map's matches, a policy-map and its classes, a port's incoming policy, the queuing and network-qos policies and what is applied to the system | `app/qos.py` (`load_qos_page`, `build_qos_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_qos` |
 | Read VXLAN and EVPN (NVE interface, peers, VNIs) or change it: the NVE interface and its member VNIs, a VLAN's VNI, the EVPN settings of a VNI, a VRF's VNI and route-targets | `app/vxlan.py` (`load_vxlan_page`, `build_vxlan_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_vxlan` |
 | Read spanning tree (trees, ports, the MST region) or change it for the whole switch, a VLAN, the MST region or a port | `app/spanning_tree.py` (`load_spanning_tree_page`, `build_stp_change`), on the same parts as the protocol pages (`app/protocols.py`); command from `NxapiClient.configure_spanning_tree` |
@@ -118,7 +120,7 @@ prose columns; those are a reviewer's job.
 | Keep a backup of the switch's configuration, compare two configurations, or roll back | `app/config_tools.py` (`store_backup`, `config_diff`, `load_configs`); commands from `NxapiClient.create_checkpoint`, `delete_checkpoint`, `rollback_to_checkpoint` |
 | Split a configuration's text into its top-level lines and the lines under them | `app/config_tools.py`, `config_sections` |
 | Record a change in the activity log, or list the log | `dependencies.note_activity` from a route; `app/activity.py` (`record_activity`, `list_activity`) |
-| Send an alert by e-mail or webhook, notice a problem in a sample, or keep the alert settings | `app/alerts.py` (`AlertMonitor`, `dispatch`, `notify_change`, `deliver`, `send_test`); checked from `history.Sampler` |
+| Send an alert by e-mail, webhook or push (ntfy, Telegram, Pushover), notice a problem in a sample, or keep the alert settings | `app/alerts.py` (`AlertMonitor`, `dispatch`, `notify_change`, `deliver`, `send_test`); checked from `history.Sampler` |
 | Read the switch's route table | `app/routing_protocols.py`, `load_overview` / `parse_routes` |
 | Read, add or remove static routes | `app/routing.py` (`load_routing`, `plan_add_static_route`, `plan_remove_static_route`); command from `NxapiClient.set_static_route` |
 | Read the VRFs, make or delete one, or move an interface into another | `app/routing.py` (`load_routing`, `plan_create_vrf`, `plan_delete_vrf`, `plan_interface_vrf`); commands from `NxapiClient.create_vrf`, `delete_vrf`, `set_interface_vrf` |
@@ -200,7 +202,10 @@ really invalidates rather than merely asking the browser to forget.
 | `share_switch_reads` | `(request, call_next) -> Response` | HTTP middleware: a whole-page refresh (`X-Requested-With: nxray-live` on a page `refreshes_whole_page` names) reads the switch through the live cache, so many open pages cost one read per interval; any other request reads the switch itself | `main.create_app` | v0.2.0 |
 | `reuse_page_reads` | `(request, call_next) -> Response` | HTTP middleware: a page a person opens reads the switch through the recent answers (`page_reads.PageReads`), so moving between pages does not ask for the same things again; a request that is not a GET, and a browser reload, forget them all; pages refreshing themselves are left alone | `main.create_app` | v0.3.0 |
 | `reload_asked` | `(request) -> bool` | True when the browser reloaded the page (`Cache-Control: max-age=0` or `no-cache`) | `dependencies.reuse_page_reads` | v0.3.0 |
+| `update_badge` | `(request) -> str` | The top bar's update badge words (`v0.5.0 available`) for an admin when the check found a newer NXray, else empty; a template global | `base.html` | v0.5.0 |
+| `read_age` | `(request) -> float \| None` | Seconds since the oldest switch answer the page shows was read (`PageReads.reader`'s `ages`), or `None` when it read nothing; a template global | `base.html` | v0.5.0 |
 | `live_login_required` | `(request) -> str` | Like `login_required` for self-refreshing figures: does not slide the session | `routes/live` | v0.2.0 |
+| `token_account` | `(request) -> User` | FastAPI dependency for the read-only API routes: the account whose API token (`Authorization: Bearer`) the request carries; 401 for none, an unknown one or a disabled account | `routes/api` | v0.5.0 |
 | `note_activity` | `(request, username, area, what, switch="") -> None` | Records one change in the activity log after it worked (`activity.record_activity`), and sends it as an alert when the Alerts page asks for changes (`alerts.notify_change`) | every route that changes something | v0.1.0 |
 | `operator_required` | `(request) -> str` | FastAPI dependency for forms that change the switch (port, VLAN, Save config); operator or admin | `routes/ports`, `routes/vlans`, `switch_save` | v0.1.0 |
 | `paused_message` | `(seconds: int) -> str` | What the pages say while NXray leaves the switch alone after a role change | `stored_switch`, Switch page | v0.1.0 |
@@ -332,6 +337,8 @@ sends the one command as text and returns what the switch printed, waiting as lo
 printed text (`show running-config spanning-tree`, `show running-config`, `show
 logging last <n>`, `show hardware access-list tcam region`, `show ip dhcp
 snooping binding`, through the `cli_ascii` method).
+`show_line(command, timeout)` is `show_text` for the Commands page: any show command the page built from the switch's list, never shared with another page's read, waiting up to `timeout` seconds.
+`run_action(words, timeout, group="actions")` is the Commands page's action sender (the same for the debugging and troubleshooting commands with `group="troubleshoot"`): `terminal dont-ask` and then the command as two commands of one request, checked again against the switch's list for the group (only a whole listed form is sent), printed as the CLI prints it; needs the admin login.
 `SwitchTarget` holds the address and login; its `repr` never shows the
 password. Errors are `NxapiUnreachable`, `NxapiAuthError`, `NxapiCommandError`
 and `NxapiProtocolError`, all subclasses of `NxapiError`. The switch's
@@ -454,7 +461,7 @@ expected to take only while the nve feature is on.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `abbreviation` | `(moment) -> str` | The zone's short name at that moment (`UTC`, `EST`, `CEST`) | `local_time` | v0.4.0 |
-| `clock_format` | `() -> str` | How a time of day is written: `24` or `12`; the `clock_format()` template global, read by the live "Updated" time | templates, `settings_page` | v0.4.1 |
+| `clock_format` | `() -> str` | How a time of day is written: `24` or `12`; the `clock_format()` template global, read by the live "Read N seconds ago" time | templates, `settings_page` | v0.4.1 |
 | `clock` | `(moment, pattern) -> str` | A Unix time written with a strftime pattern on the zone's clock | `local_time`, `charts.time_label` | v0.4.0 |
 | `load_zone` | `(conn) -> str` | Takes the stored zone and clock format into use at start; a name this machine lacks falls back to UTC, a format it does not know to 24-hour | `main.lifespan` | v0.4.0 |
 | `local_seconds` | `(moment) -> float` | A Unix time shifted so reading it as UTC gives the zone's clock | `clock`, `charts.time_ticks`, `charts.time_label` | v0.4.0 |
@@ -656,6 +663,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `account_2fa_off` | `(request, username, csrf, current_password) -> Response` | `POST /account/2fa/off`: turns your own two-factor off, needs your password | router | v0.1.0 |
 | `account_2fa_setup` | `(request, username, csrf) -> Response` | `POST /account/2fa/setup`: a new key and its QR code; nothing changes until confirmed | router | v0.1.0 |
 | `account_password` | `(request, username, csrf, current_password, new_password, confirm_password) -> Response` | `POST /account/password`: needs the current password (throttled like sign-in), signs out your other sessions | router | v0.1.0 |
+| `account_token_create` | `(request, username, csrf, name, current_password) -> Response` | `POST /account/tokens/create`: needs the current password; makes an API token and shows it once | router | v0.5.0 |
+| `account_token_revoke` | `(request, username, csrf, token_id) -> Response` | `POST /account/tokens/revoke`: deletes one of your own API tokens | router | v0.5.0 |
 | `dashboard` | `(request, username, color="state") -> Response` | `GET /?color=state\|traffic`, the switch's health read live, with the strip of ports coloured by `color` | router | v0.1.0 |
 | `dashboard_attention` | `(request, username, csrf, action, problem, back) -> Response` | `POST /dashboard/attention`: dismisses Needs attention lines (`action=dismiss`, one `problem` per line) or shows every dismissed one again (`action=show`) for the signed-in account and switch, then goes back to the Dashboard; any role | router | v0.4.3 |
 | `change_refused` | `(exc, target) -> str` | The message for a port, VLAN or settings change the switch did not make; a port the role does not name points to Update the port list | `port_change`, `ports_bulk_change`, `port_vlans_change`, `port_settings_change`, `port_breakout`, `port_discovery_change`, `routes/vlans`, `routes/features`, `routes/neighbors` | v0.1.0 |
@@ -670,6 +679,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `settings_certificate` | `(request, username, csrf, cert_file, key_file) -> Response` | `POST /settings/certificate`: checks and installs an uploaded certificate, admin only | router | v0.1.0 |
 | `settings_page` | `(request, username) -> Response` | `GET /settings`, built-in HTTPS, its certificate and self-update, admin only | router | v0.1.0 |
 | `settings_time_zone` | `(request, username, csrf, time_zone) -> Response` | `POST /settings/time-zone`: stores the time zone every page, graph and alert message shows times in | router | v0.4.0 |
+| `settings_messages` | `(request, username, form) -> Response` | `POST /settings/messages`: turns the syslog and SNMP trap listeners on or off, moves their ports, sets the community and the kinds that alert; says so when a port cannot be opened | router | v0.5.0 |
 | `settings_update_beta` | `(request, username, csrf, include_beta) -> Response` | `POST /settings/update/beta`: stores **Include beta versions** and checks again; refused while an update runs | router | v0.2.0 |
 | `settings_update_apply` | `(request, username, csrf) -> Response` | `POST /settings/update/apply`: refuses unless an update is waiting and none is running, then starts it | router | v0.1.0 |
 | `settings_update_check` | `(request, username, csrf) -> Response` | `POST /settings/update/check`: compares ghcr.io with this container now | router | v0.1.0 |
@@ -682,6 +692,9 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `learned_macs_clear` | `(request, username, csrf, scope, port, vlan, mac, back, show, color, confirm) -> Response` | `POST /neighbors/clear`: asks to confirm, then clears learned addresses (all, one port, one VLAN or one address); `back=port` answers on that port's page, `back=ports` on the Ports page with its side panel open | router | v0.1.0 |
 | `mac_aging_change` | `(request, username, csrf, aging, confirm) -> Response` | `POST /neighbors/aging`: asks to confirm, then sets how long learned addresses are kept | router | v0.1.0 |
 | `neighbors_page` | `(request, username, q) -> Response` | `GET /neighbors?q=`: CDP and LLDP neighbors, the MAC address table (narrowed by the search), static addresses and ARP, read live; every role; operators and admins also get the MAC table's change forms | router | v0.1.0 |
+| `macs_download` | `(request, username, q) -> Response` | `GET /neighbors/macs.csv?q=`: the MAC address table, narrowed by the same search as the page, as a CSV file | router | v0.5.0 |
+| `arp_download` | `(request, username) -> Response` | `GET /neighbors/arp.csv`: the ARP table as a CSV file | router | v0.5.0 |
+| `neighbors_download` | `(request, username) -> Response` | `GET /neighbors/devices.csv`: the CDP and LLDP neighbors as a CSV file | router | v0.5.0 |
 | `channel_add` | `(request, username, csrf, number, port, mode, fast_rate, confirm) -> Response` | `POST /port-channels/add`: asks to confirm, then puts a free port into a port-channel, joining the way its ports did | router | v0.1.0 |
 | `channel_create` | `(request, username, csrf, number, ports, mode, fast_rate, description, confirm) -> Response` | `POST /port-channels/create`: asks to confirm, then makes a port-channel from free ports | router | v0.1.0 |
 | `channel_delete` | `(request, username, csrf, number, confirm) -> Response` | `POST /port-channels/delete`: refuses a port-channel that still has ports (naming them), else asks to confirm and deletes it | router | v0.1.0 |
@@ -710,6 +723,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `ports_summary` | `(ports, neighbors, show) -> (channels, shown, counts)` | Each port's port-channel, the ports a filter keeps and how many each filter keeps | `render_ports_page`, `routes/live.live_ports` | v0.2.0 |
 | `ports_link` | `(show, color, port="") -> str` | The Ports page's address with a filter, a colour mode and the port whose side panel is open | `render_ports_page`, `ports.html` | v0.1.0 |
 | `ports_page` | `(request, username, show, color, select, port, tick) -> Response` | `GET /ports?show=<filter>&color=state\|speed\|vlan\|channel\|traffic\|errors&select=all&tick=<name>&port=<name>`: the front panel and the table (`select=all` ticks every port shown; each `tick` keeps that port ticked, as `static/keep-ticks.js` asks when a colour tab, filter or Read again is followed; `port` opens that port's side panel); only `vlan` and an open side panel also read the VLANs (the panel also its port's settings and CDP/LLDP); every mode reads the neighbors and MAC address table | router | v0.1.0 |
+| `ports_download` | `(request, username, show) -> Response` | `GET /ports.csv?show=`: the ports the page shows for that filter, as a CSV file | router | v0.5.0 |
 | `preferences` | `(request, username, csrf, theme, menu, live, next) -> Response` | `POST /preferences`, the theme, menu-width and refresh buttons (any role): sets the cookie and goes back to `next` | router | v0.1.0 |
 | `ports_bulk_change` | `(request, username, csrf, names, power, set_description, description, mode, access_vlan, native_vlan, allowed, layer, speed, mtu, fec, flow_receive, flow_send, storm_broadcast, storm_multicast, storm_unicast, storm_action, cdp, lldp_transmit, lldp_receive, clear_macs, start, fill, show, color, confirm) -> Response` | `POST /ports/bulk`: applies one shared configuration (see `app/port_bulk.py`) to every ticked port; each kind of change needs its own switch on the Switch page; asks to confirm, listing every port with old → new, then sends each port's changes one request per kind, through the same `NxapiClient` methods as a single port; the first refusal stops the rest and the page names what changed (in part, too), what was refused and what was not tried. With `fill=yes`, fills the form from the port named in `start` and changes nothing | router | v0.2.0 |
 | `render_ports_page` | `(request, username, *, show="all", color="state", error=None, notice=None, tick_all=False, ticked=None, bulk=None, selected="", form_values=None, found=None, status_code=200) -> Response` | Reads the switch and shows the Ports page with a message, keeping ticked ports and what the shared form holds after a refusal or a fill from one port; with `selected`, that port's side panel is open with every change form, `form_values` keeping what was typed in one after a refusal | `ports_page`, `ports_bulk_change`, `answer_port_change`, `switch_save` | v0.1.0 |
@@ -723,7 +737,7 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `protocol_page` | `(key, request, username) -> Response` | `GET /routing/protocols/<key>`: one protocol read live; every role looks, operators and admins change | router | v0.1.0 |
 | `protocol_change` | `(key, request, username, form) -> Response` | `POST /routing/protocols/<key>/change`: checks the role version, feature, interface and VRF, asks to confirm showing the lines, then sends them; switch errors have secrets masked | router | v0.1.0 |
 | `render_site_page` | `(request, username, proto, site, *, error=None, notice=None, form=None, output=None) -> Response` | Reads the switch and shows a page built from `app/protocols.py` (a protocol page, Spanning tree or Switch admin) with a message, and `output`, what the switch printed for the command just run, as printed; the `ProtocolSite` says where it lives and how it reads, checks and sends | `render_protocol_page`, `render_spanning_tree_page`, `render_switch_admin_page`, `site_change` | v0.1.0 |
-| `site_change` | `(request, username, form, proto, site) -> Response` | One change on such a page: CSRF, role version, feature, the place's identity values, confirm page with the lines, then sends (with the stored admin login, for a site marked `stored_login` on a switch in the stored mode) and runs the site's `after`; switch errors have secrets masked; a change that is no configuration (`clock set`) asks for no save; what the site's `send` returns (a VXLAN OAM tool's answer) is shown on the page; the site's `verify`, when it has one, reads the change back, and a change the switch took but did not keep (an NTP server by a name it cannot resolve) is shown as an error instead of "Done", with nothing marked unsaved | `protocol_change`, `spanning_tree_change`, `switch_admin_change` | v0.1.0 |
+| `site_change` | `(request, username, form, proto, site) -> Response` | One change on such a page: CSRF, role version, feature, the place's identity values, confirm page with the lines, then sends (with the stored admin login, for a site marked `stored_login` on a switch in the stored mode, or with an admin login typed on the confirm page for that one change and never kept, for a site marked `admin_login_once` whose `needs` names the line) and runs the site's `after`; switch errors have secrets masked; a change that is no configuration (`clock set`) asks for no save; what the site's `send` returns (a VXLAN OAM tool's answer) is shown on the page; the site's `verify`, when it has one, reads the change back, and a change the switch took but did not keep (an NTP server by a name it cannot resolve) is shown as an error instead of "Done", with nothing marked unsaved | `protocol_change`, `spanning_tree_change`, `switch_admin_change` | v0.1.0 |
 | `render_spanning_tree_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch and shows the Spanning tree page with a message | `spanning_tree_page`, `switch_save` | v0.1.0 |
 | `check_vpc_place` | `(page, ident) -> None` | Refuses a port-channel the switch lacks (naming it would make one) and a second vPC domain | the vPC `ProtocolSite` | v0.2.1 |
 | `render_vpc_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the vPC page, with a message | `vpc_page`, `switch_save` | v0.2.1 |
@@ -870,6 +884,16 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_system_settings_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the Switch-wide settings page, with a message | `system_settings_page`, `switch_save` | v0.3.0 |
 | `system_settings_page` | `(request, username) -> Response` | `GET /system-settings`: read live; every role looks, operators and admins change | router | v0.3.0 |
 | `system_settings_change` | `(request, username, form) -> Response` | `POST /system-settings/change`: one change, after a confirm page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
+| `system_settings_needs` | `(connection, scope, setting) -> str` | Why a line needs the switch's admin login: a boot, sign-in, event manager, or power and fan line, as the broad role or the switch refuses it to NXray's own account ("" when it may be sent as is); the confirm page then asks for that login | the page's `ProtocolSite` | v0.5.0 |
+| `render_interface_settings_page` | `(request, username, *, error=None, notice=None, form=None, place=None) -> Response` | Reads the switch fresh and shows the Interface settings page, with a message; `place` is the port, port-channel, sub-interface or port profile whose forms to draw | `interface_settings_page`, `switch_save` | v0.5.0 |
+| `interface_settings_page` | `(request, username) -> Response` | `GET /interface-settings`: read live; every role looks, operators and admins change; `?scope=<key>&id_<name>=<value>` draws one place's forms | router | v0.5.0 |
+| `interface_settings_change` | `(request, username, form) -> Response` | `POST /interface-settings/change`: one change, after a confirm page; needs the broad role or a stored admin login | router | v0.5.0 |
+| `interface_settings_needs` | `(connection, scope, setting) -> str` | Why a line cannot be sent: mgmt0, sub-interfaces and tunnels are not in the broad role's port list, so they need the stored admin login ("" when it may) | the page's `ProtocolSite` | v0.5.0 |
+| `commands_url` | `(words, **more) -> str` | The Commands page's address for the command being built (`?line=show+ntp`) | `render_commands_page` | v0.5.0 |
+| `render_commands_page` | `(request, username, *, words, reached, find, query, error, notice, result, confirm, group) -> Response` | Shows the Commands page at the words of a group (`show`, `actions` or `troubleshoot`), with a message, the last run's answer and, for a heavy command or an action, the question before it. Reads nothing from the switch | `commands_page`, `commands_run`, `commands_act` | v0.5.0 |
+| `commands_page` | `(request, username, line, value, find, q, group) -> Response` | `GET /commands`: the command being built and what may follow; admins only. `value` is a value typed into a field, added when it fits; `group=actions` builds an action, `group=troubleshoot` a debugging or troubleshooting command, anything else a show command | router | v0.5.0 |
+| `commands_run` | `(request, username, csrf, line, confirm) -> Response` | `POST /commands/run`: builds the show command again from the words, sends it with `NxapiClient.show_line` (the stored admin login in the stored mode) and shows what the switch printed; a heavy command asks first | router | v0.5.0 |
+| `commands_act` | `(request, username, csrf, line, confirm) -> Response` | `POST /commands/act`: builds the action (or, with `group=troubleshoot`, the debugging or troubleshooting command) again from the words and always asks first, showing the lines; then sends it with `NxapiClient.run_action` and the stored admin login (refused in any other role mode), marks a configuration-changing action unsaved, counts no answer to a restart as sent | router | v0.5.0 |
 | `render_twamp_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the TWAMP server page, with a message | `twamp_page`, `switch_save` | v0.3.0 |
 | `twamp_page` | `(request, username) -> Response` | `GET /twamp`: read live; every role looks, operators and admins change | router | v0.3.0 |
 | `twamp_change` | `(request, username, form) -> Response` | `POST /twamp/change`: one change, after a confirm page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
@@ -889,8 +913,10 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_ngoam_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the VXLAN OAM page, with a message | `ngoam_page`, `switch_save` | v0.3.0 |
 | `ngoam_page` | `(request, username) -> Response` | `GET /ngoam`: the tools' forms, profiles, settings and counters, read live; every role looks, operators and admins change and run the tools | router | v0.3.0 |
 | `ngoam_change` | `(request, username, form) -> Response` | `POST /ngoam/change`: one change or tool run, after a confirm page; a tool's printed answer is shown on the page; needs the broad role or a stored admin login (sent with that login in the stored mode) | router | v0.3.0 |
-| `render_copp_page` | `(request, username, *, error=None, notice=None) -> Response` | Reads the switch fresh and shows the Control-plane policing page, with a message | `copp_page`, `switch_save` | v0.2.1 |
-| `copp_page` | `(request, username) -> Response` | `GET /copp`: the control-plane policy and its counters, read live; every role looks, nobody changes | router | v0.2.1 |
+| `render_copp_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the Control-plane policing page, with a message | `copp_page`, `switch_save` | v0.2.1 |
+| `copp_page` | `(request, username) -> Response` | `GET /copp`: the control-plane policy and its counters, read live; every role looks, operators and admins change | router | v0.2.1 |
+| `check_copp_place` | `(page, ident) -> None` | Refuses a class-map or policy-map name Cisco's control-plane profiles keep for their own | the CoPP `ProtocolSite` | v0.5.0 |
+| `copp_change` | `(request, username, form) -> Response` | `POST /copp/change`: one change, after a confirm page; needs the broad role or a stored admin login | router | v0.5.0 |
 | `check_monitor_place` | `(page, ident) -> None` | Refuses a port the switch lacks | the Monitor sessions `ProtocolSite` | v0.2.1 |
 | `render_monitor_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch fresh and shows the Monitor sessions page, with a message | `monitor_page`, `switch_save` | v0.2.1 |
 | `monitor_page` | `(request, username) -> Response` | `GET /monitor`: the SPAN and ERSPAN sessions, read live; every role looks, operators and admins change | router | v0.2.1 |
@@ -905,6 +931,8 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `render_switch_admin_page` | `(request, username, *, error=None, notice=None, form=None) -> Response` | Reads the switch and shows the Switch admin page with a message | `switch_admin_page`, `switch_save` | v0.1.0 |
 | `switch_admin_page` | `(request, username) -> Response` | `GET /switch-admin`: the hostname, clock, NTP, DNS, logging, SNMP and banner, read live; every role looks, operators and admins change | router | v0.1.0 |
 | `switch_admin_change` | `(request, username, form) -> Response` | `POST /switch-admin/change`: one change, after a confirm page showing the lines (role version 12); a new hostname is stored too | router | v0.1.0 |
+| `send_to_nxray_card` | `(request) -> dict` | What the Switch admin page's "Send to NXray" forms need: NXray's likely address, the VRF, and whether NXray listens for syslog and for traps; a template global | `_send_to_nxray.html` | v0.5.0 |
+| `switch_admin_send_to_nxray` | `(request, username, form) -> Response` | `POST /switch-admin/send-to-nxray`: points the switch's logging, or its SNMP traps, at NXray's listener, after a confirm page with the lines (community masked); refused while NXray is not listening for it | router | v0.5.0 |
 | `check_admin_place` | `(page, ident) -> None` | Refuses a VRF the switch lacks, and the default VRF where a VRF's own configuration is meant | `SITE.check_place` in `routes/switch_admin` | v0.1.0 |
 | `admin_needs` | `(connection, scope, setting) -> str` | Why the role may not make a newer change yet: choosing the clock source needs a limited role of version 21, adding a DNS server inside a VRF version 22 ("" when it may, and always on the broad role) | `SITE.needs` in `routes/switch_admin` | v0.4.1 |
 | `switch_log_page` | `(request, username, lines, search, level) -> Response` | `GET /switch-admin/log?lines=&search=&level=`: the newest 50, 200 or 1000 lines of the switch's log, newest first, kept to those containing `search` and of `level` or worse; every role | router | v0.1.0 |
@@ -920,17 +948,21 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `dhcp_page` | `(request, username) -> Response` | `GET /security/dhcp`: DHCP snooping and relay, ARP inspection, IP Source Guard and the bindings, read live; every role looks, operators and admins change | router | v0.1.0 |
 | `dhcp_change` | `(request, username, form) -> Response` | `POST /security/dhcp/change`: one change, after a confirm page showing the lines (role version 14, the dhcp feature on) | router | v0.1.0 |
 | `check_dhcp_place` | `(page, ident) -> None` | Refuses a switched port or layer 3 interface the switch lacks, or of the other kind | `DHCP_SITE.check_place` in `routes/security` | v0.1.0 |
+| `dhcp_needs` | `(connection, scope, setting) -> str` | Why the DHCP and ARP page may not make a change yet: the IPv6 relay options and the subnet selection address have no rule in the limited role ("" when the broad role or the stored admin login is in use) | `DHCP_SITE.needs` in `routes/security` | v0.5.0 |
 | `acl_needs` | `(connection, scope, setting) -> str` | Why the ACLs page may not make a change yet: MAC ACLs, object groups, VLAN access maps and TCAM regions need role version 14; "" when it may | `ACL_SITE.needs` in `routes/security` | v0.1.0 |
 | `render_config_page` | `(request, username, *, error=None, notice=None, a="", b="") -> Response` | Reads the switch and shows the Config page: running against saved, the backups with their checkpoints, and a comparison of `a` with `b` | the `routes/config_page` routes, `switch_save` | v0.1.0 |
 | `config_page` | `(request, username, a, b) -> Response` | `GET /config?a=&b=`: the Config page, comparing two of `running`, `startup` and `backup-<n>`; admins only | router | v0.1.0 |
 | `config_download` | `(number, request, username) -> Response` | `GET /config/backup/<n>.txt`: one backup's text as a file; admins only | router | v0.1.0 |
 | `config_backup` | `(request, username, csrf, note) -> Response` | `POST /config/backup`: store the running configuration, and make its `nxray-<n>` checkpoint when the role allows | router | v0.1.0 |
+| `config_schedule` | `(request, username, csrf, frequency, hour, weekday, keep) -> Response` | `POST /config/schedule`: set when NXray takes a backup of this switch by itself | router | v0.5.0 |
+| `config_accept` | `(request, username, csrf) -> Response` | `POST /config/accept`: take the running configuration as the one NXray knows, so the outside-change notice goes; changes nothing on the switch | router | v0.5.0 |
 | `config_backup_delete` | `(request, username, csrf, id, confirm) -> Response` | `POST /config/backup/delete`: delete a backup and its checkpoint on the switch, after a confirm page | router | v0.1.0 |
 | `config_rollback` | `(request, username, csrf, id, admin_user, admin_password, confirm) -> Response` | `POST /config/rollback`: shows what changes and asks for the switch admin login, then takes a backup of the configuration it replaces and rolls back with that login (never stored) | router | v0.1.0 |
 | `config_reload` | `(request, username, csrf, admin_user, admin_password, ssh_port, save, confirm) -> Response` | `POST /config/reload`: with the restart rules in the role (v18) and nothing unsaved, restarts at once over NX-API; otherwise shows what is unsaved, saves first when asked (NXray's account) and restarts over NX-API, or over SSH with the switch admin login (never stored) while the role is older; admins only | router | v0.1.0 |
 | `activity_page` | `(request, username, user, area, search) -> Response` | `GET /activity?user=&area=&search=`: who changed what through NXray, newest first; admins only | router | v0.1.0 |
 | `activity_download` | `(request, username, user, area, search) -> Response` | `GET /activity.csv`: the same list as a CSV file | router | v0.1.0 |
-| `alerts_page` | `(request, username) -> Response` | `GET /alerts`: the problems open now, the rules, e-mail, webhooks and the alerts sent; admins only | router | v0.1.0 |
+| `changes_page` | `(request, username, kind, when, search) -> Response` | `GET /changes?kind=&when=&search=`: what changed on the switch, newest first, with what is new since this account's last visit; opening it counts as a visit | router | v0.5.0 |
+| `alerts_page` | `(request, username) -> Response` | `GET /alerts`: the problems open now, the rules, e-mail, webhooks, push channels and the alerts sent; admins only | router | v0.1.0 |
 | `alerts_rules` | `(request, username) -> Response` | `POST /alerts/rules`: what NXray alerts on | router | v0.1.0 |
 | `alerts_email` | `(request, username, csrf, host, port, security, smtp_username, smtp_password, clear_password, sender, recipients) -> Response` | `POST /alerts/email`: the mail server and addresses; an empty password keeps the stored one | router | v0.1.0 |
 | `alerts_email_delete` | `(request, username, csrf) -> Response` | `POST /alerts/email/delete`: forgets the e-mail settings | router | v0.1.0 |
@@ -938,6 +970,9 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `alerts_webhook_add` | `(request, username, csrf, name, url, format, secret) -> Response` | `POST /alerts/webhook/add`: keeps a webhook, URL and secret encrypted | router | v0.1.0 |
 | `alerts_webhook_delete` | `(request, username, csrf, id) -> Response` | `POST /alerts/webhook/delete`: forgets one webhook | router | v0.1.0 |
 | `alerts_webhook_test` | `(request, username, csrf, id) -> Response` | `POST /alerts/webhook/test`: sends a test to one webhook now | router | v0.1.0 |
+| `alerts_channel_add` | `(request, username) -> Response` | `POST /alerts/channel/add`: keeps an ntfy, Telegram or Pushover channel, its tokens, keys and topic encrypted | router | v0.5.0 |
+| `alerts_channel_delete` | `(request, username, csrf, id) -> Response` | `POST /alerts/channel/delete`: forgets one push channel | router | v0.5.0 |
+| `alerts_channel_test` | `(request, username, csrf, id) -> Response` | `POST /alerts/channel/test`: sends a test to one push channel now | router | v0.5.0 |
 | `check_stp_place` | `(page, ident) -> None` | Refuses a port that is not a switched front port or port-channel on the switch, or a VLAN the switch lacks | `SITE.check_place` | v0.1.0 |
 | `render_routing_page` | `(request, username, *, error=None, notice=None) -> Response` | Reads the switch and shows the Routing page with a message | `switch_save` | v0.1.0 |
 | `routing_page` | `(request, username) -> Response` | `GET /routing?vlan=`: VLAN interfaces and routed ports with their addresses, the VRFs and the static routes, read live; every role looks, operators and admins change; `vlan` picks that VLAN in the make form | router | v0.1.0 |
@@ -1109,6 +1144,7 @@ times, so out of step is worked out without one.
 | `check_for_updates` | `(conn, *, dev_build=False, on_switch=False) -> str` | Compares ghcr.io's digest for this container's tag with what runs, or, with betas on or a beta running, ranks the GitHub releases with `pick_target`; on the switch always the releases, and the newest one is stored for the page; `"available"`, `"current"` or why nothing was compared | `routes/settings_page.settings_update_check`, `settings_update_beta`, `start_background_checker` | v0.1.0 |
 | `clear_result` | `(conn) -> None` | Forgets the last update result | `routes/settings_page.settings_update_dismiss` | v0.1.0 |
 | `current_state` | `(conn) -> UpdateState` | The update row, with an old success hidden | `routes/settings_page`, `watch_update` | v0.1.0 |
+| `update_on_offer` | `(conn) -> tuple[bool, str]` | Whether a newer NXray is on offer and its version, read only, false while an update runs | `dependencies.update_badge` | v0.5.0 |
 | `deployed_digests` | `(image_id) -> set[str] \| None` | Registry digests of the image the container runs; `None` for an image built locally | `check_for_updates` | v0.1.0 |
 | `deployment` | `() -> Deployment \| None` | Asks Docker what this container was made from and which compose project owns it | `check_for_updates`, `start_update` | v0.1.0 |
 | `finish_pending_update` | `(conn, *, switch_log=None) -> None` | At start: an update still running means this is its replacement, so record success; on the switch, success only when the version chosen runs, else what the install tool printed | `main.lifespan` | v0.1.0 |
@@ -1187,7 +1223,31 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | --- | --- | --- | --- | --- |
 | `lifetime` | `(command: str, seconds: int) -> int` | How many seconds the answer to a show command is kept: `seconds` for the listed whole-switch and per-port reads, longer for `show version`, 0 for everything else (counters, running figures, state a page is opened to look at) | `page_reads.PageReads` | v0.3.0 |
 
-`PageReads` keeps the answers per switch, account and command; `reader(seconds)` is the function `nxapi.page_reads` holds for one page being opened, asking the switch only for the commands it has no recent answer to and handing each page its own copy. `clear()` forgets everything (a form sent, a browser reload). Held in `app.state.page_reads`; the lifetime is `NXRAY_PAGE_READ_SECONDS`.
+`PageReads` keeps the answers per switch, account and command; `reader(seconds, ages)` is the function `nxapi.page_reads` holds for one page being opened (it adds how old the oldest answer it used was to `ages`, for the top bar's "read N seconds ago"), asking the switch only for the commands it has no recent answer to and handing each page its own copy. `clear()` forgets everything (a form sent, a browser reload). Held in `app.state.page_reads`; the lifetime is `NXRAY_PAGE_READ_SECONDS`.
+
+## `app/switch_health.py` — the Health check
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `check_ntp` | `(reading, config) -> Check` | NTP is set and the clock follows it: fail with no server, warning with a server the clock does not follow yet | `run_checks` | v0.5.0 |
+| `check_logging` | `(reading, config) -> Check` | A logging server is set (warning when none) | `run_checks` | v0.5.0 |
+| `check_telnet` | `(reading, config) -> Check` | Telnet is off, from `show feature` or the `feature telnet` line (fail when on) | `run_checks` | v0.5.0 |
+| `check_snmp` | `(reading, config) -> Check` | No SNMP v1/v2c community is a default name (`DEFAULT_COMMUNITIES`, fail) or can change the switch (warning) | `run_checks` | v0.5.0 |
+| `check_saved` | `(reading, config) -> Check` | The running and saved configurations are the same (`config_tools.config_diff`; warning when not) | `run_checks` | v0.5.0 |
+| `check_banner` | `(reading, config) -> Check` | A login banner is set (warning when none) | `run_checks` | v0.5.0 |
+| `check_password_rules` | `(reading, config) -> Check` | The password strength check is on (fail on `no password strength-check`) | `run_checks` | v0.5.0 |
+| `check_unused_ports` | `(reading, config) -> Check` | Ports with no link are shut down and not left in VLAN 1 (warning otherwise) | `run_checks` | v0.5.0 |
+| `check_spanning_tree` | `(reading, config) -> Check` | A bridge priority is set (`spanning_tree.parse_stp_config`; warning when none) | `run_checks` | v0.5.0 |
+| `check_two_factor` | `(reading, config) -> Check` | Every NXray admin has two-factor sign-in on (warning naming those without) | `run_checks` | v0.5.0 |
+| `run_checks` | `(reading) -> list[Check]` | Every check, in the order the page lists them | `routes/switch_health.health_check_page`, `history.Sampler._watch_health` | v0.5.0 |
+| `summarize` | `(checks, checked_at) -> Summary` | The totals of one run and the titles of the failing checks | the same two | v0.5.0 |
+| `admin_accounts` | `(users) -> list[tuple[str, bool]]` | The admins that can sign in, each with whether two-factor is on | the same two | v0.5.0 |
+| `load_reading` | `(client, admins, running=None, ports=None) -> Reading` | Read what the checks need (NTP, features, saved configuration, and the configuration and ports when the caller has none); what the switch refuses stays `None` | the same two | v0.5.0 |
+| `store_summary` | `(conn, switch_id, summary) -> None` | Keep the totals of the latest run for a switch | the same two | v0.5.0 |
+| `load_summary` | `(conn, switch_id) -> Summary \| None` | The totals of the latest run; `None` before the first | `dashboard_attention.health_attention`, `refresh_due` | v0.5.0 |
+| `refresh_due` | `(conn, switch_id, now) -> bool` | Whether the sampler's background run is due (`REFRESH_SECONDS`) | `history.Sampler._watch_health` | v0.5.0 |
+| `health_check_page` | `(request, username) -> Response` | `GET /health-check`: reads the switch, runs the checks, stores the totals and lists each with where to fix it | the router | v0.5.0 |
+| `health_attention` | `(conn, switch_id) -> Attention \| None` | The Needs attention line for failing Health checks, kept under their titles | `dashboard_attention.needs_attention` | v0.5.0 |
 
 ## `app/history.py` — history
 
@@ -1212,7 +1272,7 @@ list shown in the top bar. Held in `app.state.live_cache`.
 | `vlan_chart_views` | `(found, common) -> list[ChartView]` | The two Traffic per VLAN charts from each VLAN's points by metric, the busiest in the same colours on both | `vlan_charts`, `live_history.live_vlan_charts` | v0.4.0 |
 | `read_series` | `(conn, switch_id, metric, *, start, end, bucket, item=None, total=False) -> dict` | A switch's rows of a metric averaged (or added up) into buckets, by item | `system_charts`, `port_charts` | v0.1.0 |
 | `record` | `(conn, switch_id, moment, rows) -> None` | Stores one sample's rows for a switch | `Sampler.sample_switch` | v0.1.0 |
-| `start_sampler` | `(settings, transport, alert_transport=lambda: None) -> Event \| None` | Samples on a thread every `NXRAY_HISTORY_INTERVAL` seconds, checking the alerts against each sample and purging hourly; `None` when history is off | `main.lifespan` | v0.1.0 |
+| `start_sampler` | `(settings, transport, alert_transport=lambda: None, sflow_collector=None, snapshots=None, rereads=None) -> Event \| None` | Samples on a thread every `NXRAY_HISTORY_INTERVAL` seconds, checking the alerts against each sample and purging hourly, and reads at once any switch `rereads` asks for; `None` when history is off | `main.lifespan` | v0.1.0 |
 | `system_charts` | `(conn, switch_id, key, now) -> list[ChartView]` | The History page's charts of a switch for a range | `routes/history.history_page` | v0.1.0 |
 | `vlan_charts` | `(conn, switch_id, key, now) -> list[ChartView]` | Each VLAN's estimated traffic in and out for a range, the busiest `MAX_VLAN_LINES` VLANs in the same colours on both charts | `routes/history.history_page` | v0.2.0 |
 
@@ -1440,9 +1500,12 @@ would take them out silently.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `check_value` | `(spec: Field, raw: str) -> str` | One field's value as the switch should get it (address, network, area, AS number, name, secret, interface, VRF, server name or address, domain, VRF to reach a server in, time of day, web address, IP SLA life and start time, an interface's IPv4 or IPv6 address with its prefix length, any interface by name to read its state, the page an HTTP probe fetches, an IPv4 address or any (0.0.0.0), a tunnel encryption key ID in hexadecimal, an SNMP object's dotted number, ...), "" for an empty optional field; ValueError naming the field otherwise | `build_change` | v0.1.0 |
+| `check_value` | `(spec: Field, raw: str) -> str` | One field's value as the switch should get it (address, network, area, AS number, name, secret, interface, VRF, server name or address, domain, VRF to reach a server in, time of day, web address, IP SLA life and start time, an interface's IPv4 or IPv6 address with its prefix length, any interface by name to read its state, the page an HTTP probe fetches, an IPv4 address or any (0.0.0.0), a tunnel encryption key ID in hexadecimal, an SNMP object's dotted number, any MAC address, a number with a fraction, a hexadecimal number, a file on the switch or a server, ...), "" for an empty optional field; ValueError naming the field otherwise | `build_change` | v0.1.0 |
 | `render` | `(template: str, values: dict[str, str]) -> str` | Fills a setting's line: `{name}` blanks, `[...]` parts dropped when a value inside is empty | `build_change` | v0.1.0 |
 | `blanks` | `(template: str) -> set[str]` | The field names a template uses | `Setting`, `Scope` checks | v0.1.0 |
+| `setting_pattern` | `(setting: Setting) -> re.Pattern` | The pattern of a setting's line as `show running-config` prints it, built from its template: each blank a named group, each `[...]` part optional | `find_setting_lines` | v0.5.0 |
+| `find_setting_lines` | `(settings, config: str) -> list[FoundLine]` | Every top-level line of the configuration one of the settings makes, with its values; a `no` line of a setting that is on by default is found too, marked `off` | `system_settings.parse_system_config`, `system_settings.set_lines` | v0.5.0 |
+| `found_values` | `(settings, lines) -> dict[str, dict[str, str]]` | The settings of one place that its indented lines (stripped) set, as values by setting key: what an instance of a place shows | `system_settings_access.access_instances`, `system_settings_access.fabric_instances`, `system_settings_monitor.monitor_instances` | v0.5.0 |
 | `build_change` | `(protocol, scope_key, setting_key, action, ident, values) -> ProtocolChange` | The checked lines for one change (set, remove, create, delete), secrets masked in the labels, with a plain-words description | `routing_protocols.build_protocol_change` | v0.1.0 |
 | `route_age` | `(value: str) -> str` | An age as the switch writes it (`P1DT13H30M23S`) in short words (`1d 13h 30m`) | `routing_protocols.parse_routes`, `protocols_bgp` | v0.1.0 |
 | `table_rows` | `(body, table: str, row: str) -> list[dict]` | The rows of an NX-OS table, one row or many, also when the table is a list; deliberately not a change to `switch.rows` | `protocols_*` parsers, `routing_protocols.parse_routes` | v0.1.0 |
@@ -1450,6 +1513,8 @@ would take them out silently.
 | `interface_field` | `() -> Field` | The interface identity field of interface scopes | `protocols_*` | v0.1.0 |
 | `channel_field` | `() -> Field` | The port-channel identity field of the vPC page's port-channel scope (field kind `channel`: a port-channel number, written `port-channel20` or `po20`) | `vpc` | v0.2.1 |
 | `port_field` | `() -> Field` | The port identity field of spanning-tree port scopes: a switched front port or port-channel (field kind `port`) | `spanning_tree` | v0.1.0 |
+| `number_field` | `(name, label, low, high, hint="", optional=False) -> Field` | A whole number from `low` to `high` (None: no limit NXray knows of) | `system_settings_more`, `system_settings_access`, `system_settings_monitor`, `interface_settings_*` | v0.5.0 |
+| `choice_field` | `(name, label, choices, hint="", optional=False) -> Field` | One of `choices`, sent as written | `system_settings_more`, `system_settings_access`, `system_settings_monitor`, `interface_settings_*` | v0.5.0 |
 | `source_field` | `(name="source", label="Source interface") -> Field` | A field for an interface whose address a protocol uses, loopbacks included (BGP update source, PIM register source, MSDP connect source) | `protocols_bgp`, `protocols_multicast` | v0.1.0 |
 
 ## `app/routing_protocols.py` — the Routing protocols pages and the route table
@@ -1551,16 +1616,27 @@ would take them out silently.
 | `parse_applied` | `(brief) -> dict` | What is applied to each port from `show policy-map interface brief`, leaving out the switch's own policies | `parse_qos` | v0.2.1 |
 | `parse_system` | `(system) -> list` | The policies applied to the whole switch from `show policy-map system`, as (kind, name) | `parse_qos` | v0.2.1 |
 | `parse_counters` | `(body) -> list` | The output queues that sent or dropped packets from `show queuing interface`, unicast and multicast added | `parse_qos` | v0.2.1 |
-| `parse_qos` | `(bodies, counters=None) -> ProtocolView` | The page from the answers: a place per class-map, policy-map, class, port with a policy and the system, and the tables of what is applied, the switch's own policies and the counters | `QOS.parse`, `load_qos_page` | v0.2.1 |
-| `load_qos_page` | `(client) -> QosPage` | One request for the ports and the network-qos, queuing and applied policies, then one each for the qos class-maps, qos policy-maps and counters (nothing made is an empty answer, not a warning) | `routes/qos` | v0.2.1 |
+| `parse_qos` | `(bodies, counters=None, config=None) -> ProtocolView` | The page from the answers: a place per class-map, policy-map, class, port with a policy and the system, and the tables of what is applied, the switch's own policies and the counters | `QOS.parse`, `load_qos_page` | v0.2.1 |
+| `load_qos_page` | `(client) -> QosPage` | One request for the ports and the network-qos, queuing and applied policies, then one each for the qos class-maps, qos policy-maps, counters and the configuration text (nothing made is an empty answer, not a warning) | `routes/qos` | v0.2.1 |
 | `build_qos_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the QoS page | `NxapiClient.configure_qos`, `routes/qos` | v0.2.1 |
+
+## `app/qos_more.py` — QoS: the class-map, policy-map, queuing, network-qos and table-map lines the QoS page and the CoPP page add
+
+Settings and scopes written from the switch's own command list (#167): more `match` lines for class-maps (and their `not` forms), the lines of a class in a queuing or network-qos policy, a class-map of type queuing, a policy-map class of another kind (`class type psp`, `class __inline__`) with its own match lines, and table-maps. `app/qos.py` adds them to its scopes.
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `name_field` | `(key, label, hint="") -> Field` | A class-map, policy-map or table-map name field (up to 40 letters, digits, `.`, `_` or `-`) | `app/qos.py`, `app/copp.py` | v0.5.0 |
+| `extra_places` | `(config) -> list[Instance]` | The queuing class-maps and table-maps of `show running-config` as places of the QoS page | `parse_qos` | v0.5.0 |
 
 ## `app/copp.py` — Control-plane policing: the CoPP policy, its classes and counters
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `parse_copp` | `(bodies) -> ProtocolView` | The page from `show policy-map interface control-plane`: a note naming the policy (and Cisco's profile), and a table of its classes with their matches, CoS, rate limit, burst, bytes passed and dropped and 5-minute rates, every module added up | `COPP.parse`, `load_copp_page` | v0.2.1 |
-| `load_copp_page` | `(client) -> CoppPage` | One request for the control-plane policy and its counters | `routes/copp` | v0.2.1 |
+| `parse_copp` | `(bodies, config=None) -> ProtocolView` | The page from `show policy-map interface control-plane`: a note naming the policy (and Cisco's profile), and a table of its classes with their matches, CoS, rate limit, burst, bytes passed and dropped and 5-minute rates, every module added up | `COPP.parse`, `load_copp_page` | v0.2.1 |
+| `load_copp_page` | `(client) -> CoppPage` | One request for the control-plane policy and its counters, one for the configuration text (the places the page changes) | `routes/copp` | v0.2.1 |
+| `parse_places` | `(config) -> list[Instance]` | The control-plane lines of `show running-config`: the policy on the control plane, the control-plane class-maps and policy-maps that are not Cisco's own, the classes of each policy-map | `parse_copp` | v0.5.0 |
+| `build_copp_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the Control-plane policing page | `NxapiClient.configure_copp`, `routes/copp` | v0.5.0 |
 
 ## `app/pfc.py` — Priority flow control: a port's PFC mode and watchdog, the pause counters
 
@@ -1919,6 +1995,7 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 | `parse_facts` | `(output) -> tuple[tuple[str, str], ...]` | The `Name : value` lines of a command's text as (name, value) pairs | `parse_programmability` | v0.3.0 |
 | `parse_programmability_config` | `(config) -> dict` | The top-level `grpc`, `netconf` and `nxsdk` lines of `show running-config` as setting values by scope | `parse_programmability` | v0.3.0 |
 | `parse_programmability` | `(states, config=None, grpc=None, nxsdk=None, openflow=None) -> ProtocolView` | The page: a place for each interface whose feature is on, a note naming those off and a table of all six | `PROGRAMMABILITY.parse`, `load_programmability_page` | v0.3.0 |
+| `openflow_instances` | `(config) -> list[Instance]` | Each OpenFlow logical switch and sub-switch the configuration has (`openflow` > `switch N` > `sub-switch M`), with the lines set in it | `parse_programmability` | v0.5.0 |
 | `load_programmability_page` | `(client) -> ProgrammabilityPage` | `show feature`; for each feature that is on, the configuration text and its own show command as text | `routes/programmability` | v0.3.0 |
 | `check_programmability_place` | `(page, ident) -> None` | Nothing to check: every scope is the whole switch | the Programmability `ProtocolSite` | v0.3.0 |
 | `build_programmability_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page | `NxapiClient.configure_programmability`, `routes/programmability` | v0.3.0 |
@@ -1927,12 +2004,105 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `parse_system_config` | `(config) -> dict` | The page's lines (logging source, DNS and HTTP source, TCP, XML server, ACL log level and the other switch-wide lines) from `show running-config` text, as setting values; indented lines are left alone | `parse_system_settings` | v0.3.0 |
+| `parse_system_config` | `(config) -> dict` | The page's lines (logging source, DNS and HTTP source, TCP, XML server, ACL log level and the other switch-wide lines) from `show running-config` text, as setting values, the last one where the switch holds several; indented lines are left alone | `parse_system_settings` | v0.3.0 |
+| `set_lines` | `(config) -> tuple[tuple[str, str, str], ...]` | (group, setting, line) for every line of the configuration the page sets, `no` lines of settings on by default included, in the page's group order | `parse_system_settings` | v0.5.0 |
 | `parse_time_ranges` | `(config) -> list[tuple[str, list[str], dict[str, str]]]` | Each `time-range NAME` of the configuration with its entries and its first repeating entry as setting values | `parse_system_settings` | v0.3.0 |
-| `parse_system_settings` | `(config) -> ProtocolView` | The page from the configuration text (None: not read, with a note): the settings and each time range | `SYSTEM_SETTINGS.parse`, `load_system_settings_page` | v0.3.0 |
-| `load_system_settings_page` | `(client) -> SystemSettingsPage` | `show running-config` as text | `routes/system_settings` | v0.3.0 |
+| `parse_system_settings` | `(config) -> ProtocolView` | The page from the configuration text (None: not read, with a note): the settings, each time range and the table of lines set | `SYSTEM_SETTINGS.parse`, `load_system_settings_page` | v0.3.0 |
+| `load_system_settings_page` | `(client) -> SystemSettingsPage` | `show interface brief` and `show vrf` for the interfaces, ports and VRFs the forms offer, then `show running-config` as text | `routes/system_settings` | v0.3.0 |
 | `check_system_settings_place` | `(page, ident) -> None` | Nothing to check: the one scope is the whole switch | the page's `ProtocolSite` | v0.3.0 |
-| `build_system_settings_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page | `NxapiClient.configure_system_settings`, `routes/system_settings` | v0.3.0 |
+| `build_system_settings_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page, after checking that a fabric LDAP or XMPP server is named by its address or its name (`check_fabric_server`) | `NxapiClient.configure_system_settings`, `routes/system_settings` | v0.3.0 |
+
+## `app/system_settings_access.py` — management access and sign-in security on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `access_instances` | `(config) -> tuple[Instance, ...]` | The terminal lines, mgmt0 and RADIUS dynamic authorization the configuration has lines for, and each role, with the settings they have (a place with nothing set is not listed) | `parse_system_settings` | v0.5.0 |
+| `fabric_instances` | `(config) -> tuple[Instance, ...]` | Each fabric database LDAP, XMPP and RADIUS server of the configuration, by database type and address, with the settings under it | `parse_system_settings` | v0.5.0 |
+| `check_fabric_server` | `(scope, values) -> None` | Refuses a fabric LDAP or XMPP server given by both an address and a name, or by neither | `build_system_settings_change` | v0.5.0 |
+
+## `app/system_settings_monitor.py` — logging, NTP, SNMP, sFlow, diagnostics, ICAM, archive, VRF lines and port profiles on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `monitor_instances` | `(config) -> tuple[Instance, ...]` | The archive, each VRF and its IPv4 and IPv6 address family, each port profile and the packet-drop profile the configuration has lines for, with the settings they have (a place with nothing set is not listed) | `parse_system_settings` | v0.5.0 |
+
+## `app/system_settings_vlan.py` — VLAN lines, first-hop security policies and multicast VLAN registration on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `vlan_instances` | `(config) -> tuple[Instance, ...]` | Each VLAN with a line of this page, each `vlan configuration`, each IPv6 snooping, DHCPv6 guard and RA guard policy and the `mvr-config` block the configuration has lines for, with the settings they have (a place with nothing set is not listed) | `parse_system_settings` | v0.5.0 |
+
+## `app/system_settings_hardware.py` — VDCs, fabric extenders, SRv6 and other hardware lines on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `hardware_instances` | `(config) -> tuple[Instance, ...]` | Each VDC, VDC resource template, fabric extender, VP group and SRv6 locator the configuration has, and the fixed places (`line com1`, personality, the global virtual-service block, the spanning-tree pseudo-information block, the SRv6 source address) that have a line of this page, with the settings they have (a fixed place with nothing set is not listed) | `parse_system_settings` | v0.5.0 |
+
+
+## `app/system_settings_modes.py` — HSRP anycast, EVPN multisite, ESI and EVI, NGOAM connect check, 802.1X profile, fabric database profile maps, VRRS pathways and MDT places on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `mode_instances` | `(config) -> tuple[Instance, ...]` | Each HSRP anycast group, EVPN multisite border gateway, NGOAM connect check, 802.1X sign-in profile and EVPN instance the configuration has, the Ethernet-segment block, each fabric profile map, the static-host block, each VRRS pathway and each VRF with MDT lines, with the settings they have | `parse_system_settings` | v0.5.0 |
+
+
+## `app/system_settings_srte.py` — segment-routing traffic engineering on the switch-wide settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `srte_instances` | `(config) -> tuple[Instance, ...]` | Each on-demand color, policy, segment list, candidate path and what is set inside it (dynamic, metric, constraints, disjoint paths, affinities), the PCC, the affinity map and the interface affinities the configuration has | `parse_system_settings` | v0.5.0 |
+
+## `app/show_commands.py` — the show commands of the Commands page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `parse_token` | `(word) -> frozenset[str] \| Slot` | One word of a form in `show_commands.txt.gz`: a keyword, the keywords of `<a\|b>`, or the `Slot` a value such as `<int:1-4094>` or `<if>` stands for | `catalog` | v0.5.0 |
+| `catalog` | `(group="show") -> tuple[tuple[Token, ...], ...]` | Every form of a group, read once: the show commands the switch lists in exec mode (24 484, `app/show_commands.txt.gz`) the actions (5 661, `app/action_commands.txt.gz`) or the debugging and troubleshooting commands (25 841, two files: the forms of the switch's exec list and the forms only its configuration list has) | `step`, `find_commands` | v0.5.0 |
+| `parse_line` | `(text, group="show") -> tuple[str, ...]` | The words of a command line the page was sent; ValueError for one that is too long or holds a control character, or, in the show group, does not start with `show` (an action line may be empty: the first word is not chosen yet) | the Commands routes | v0.5.0 |
+| `step` | `(words, group="show") -> Step \| None` | What may follow the words (keywords, value slots) and whether they are a whole command; None when no listed form starts with them. Each value must pass its slot's check and no word is shortened, so a line it accepts is a listed form | the Commands routes | v0.5.0 |
+| `in_configuration_list` | `(words) -> bool` | True when the words are a whole troubleshooting command that only the switch's configuration list has, not its exec list: it can change the running configuration | `troubleshooting_commands.changes_configuration` | v0.5.0 |
+| `find_commands` | `(query, limit=60, group="show") -> tuple[list[str], bool]` | The openings of a group's listed commands that hold every word of the query, shortest first, and whether more matched | the Commands page | v0.5.0 |
+| `is_heavy` | `(words) -> bool` | True for a command that can run for minutes or print a great deal (tech-support, internal, consistency-checker, forwarding, routing, logging onboard, running-config all): the page asks before sending it | `commands_run`, `render_commands_page` | v0.5.0 |
+| `clip_output` | `(text) -> tuple[str, int]` | The part of an answer the page shows (up to 1 000 000 characters, cut at a line) and how many characters were left out | `commands_run` | v0.5.0 |
+
+## `app/action_commands.py` — what the Commands page's actions do
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `restarts` | `(words) -> bool` | True for an action that restarts the switch (`reload` except `reload cancel`, `factory-reset`, `install all`, `install epld`, `install reset`, `system switchover`): no answer to it is the answer | `commands_act`, `warnings` | v0.5.0 |
+| `changes_configuration` | `(words) -> bool` | True for an action that can change the running configuration (`rollback`, `configure replace` except abort, `configure sync`, a copy into running-config): the switch is then marked as having unsaved changes | `commands_act`, `warnings` | v0.5.0 |
+| `warnings` | `(words) -> tuple[str, ...]` | What the action does, in plain words, for the question before it runs (restart, erase, clear, unsaved change, session-only setting) | `render_commands_page` | v0.5.0 |
+| `confirm_lines` | `(words) -> tuple[str, str]` | The two lines the switch gets, in order: `terminal dont-ask` and the command | `render_commands_page` | v0.5.0 |
+| `timeout` | `(words) -> float` | Seconds to wait for the action's answer: two minutes, ten for the slow openings (`install`, `copy`, `tar`, `format`, `factory-reset` and the like) | `commands_act` | v0.5.0 |
+
+## `app/troubleshooting_commands.py` — what the Commands page's debugging and troubleshooting commands do
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `restarts` | `(words) -> bool` | Always False: none of these commands restarts the whole switch by itself (a `test` command that does is reported as possibly still running) | `commands_act` | v0.5.0 |
+| `changes_configuration` | `(words) -> bool` | True for a command only the switch's configuration list has (`bloggerd log-dump all`, `l2rib event-history ... size ...`): the switch is then marked as having unsaved changes | `commands_act`, `warnings` | v0.5.0 |
+| `warnings` | `(words) -> tuple[str, ...]` | What the command does, in plain words, for the question before it runs (debug on, debug off, debug filter, internal test, restart of a process, a stopped job, a file written, a script run, unsaved change) | `render_commands_page` | v0.5.0 |
+| `timeout` | `(words) -> float` | Seconds to wait for the answer: two minutes, ten for `tac-pac` and `bloggerd` | `commands_act` | v0.5.0 |
+
+## `app/interface_settings.py` — the interface settings page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `interface_places` | `(config) -> tuple[Instance, ...]` | The ports, port-channels, sub-interfaces, mgmt0, port profiles, VLAN interfaces, loopbacks, tunnels and the NVE interface of `show running-config` text that have a line of this page set, with the settings they have (one with nothing set is not listed) | `parse_interface_settings`, `pick_interface_place` | v0.5.0 |
+| `parse_interface_settings` | `(config) -> ProtocolView` | The page from the configuration text (None: not read, with a note): the places that have a setting and the table of every line set | `INTERFACE_SETTINGS.parse`, `load_interface_settings_page` | v0.5.0 |
+| `load_interface_settings_page` | `(client) -> InterfaceSettingsPage` | `show interface brief` for the ports, then `show running-config` as text | `routes/interface_settings` | v0.5.0 |
+| `pick_interface_place` | `(page, place) -> InterfaceSettingsPage` | The page with the place named in `place` (`scope` and `id_<name>`) drawn with its forms and what it has set; a place the switch does not have is said on the page | the page's `ProtocolSite` | v0.5.0 |
+| `check_interface_settings_place` | `(page, ident) -> None` | Refuses a port, port-channel, parent port, VLAN interface, loopback, tunnel or NVE interface the switch does not have | the page's `ProtocolSite`, `pick_interface_place` | v0.5.0 |
+| `build_interface_settings_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page | `NxapiClient.configure_interface_settings`, `routes/interface_settings` | v0.5.0 |
+
+## `app/interface_settings_kit.py` — what the interface settings modules share
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `row` | `(kinds, key, label, line, *fields, no=None, group, help="", warning="", check=None, settable=True, removable=True) -> Row` | One setting paired with the kinds of interface it belongs on (`E` port, `P` port-channel, `S` sub-interface, `M` mgmt0, `R` port profile) | `interface_settings_link`, `interface_settings_layer2`, `interface_settings_ip` | v0.5.0 |
+| `flag` | `(name, word, label="") -> Field` | A tick box whose word is part of the line | `interface_settings_*` | v0.5.0 |
+| `at_least_one` | `(*names, label) -> Callable` | A check that one of several optional fields is filled in | `interface_settings_*` | v0.5.0 |
+| `lifetime` | `(value, label) -> None` | Refuses a lifetime that is neither a number of seconds nor `infinite` | `interface_settings_ip` | v0.5.0 |
 
 ## `app/twamp.py` — the TWAMP server
 
@@ -1985,9 +2155,10 @@ pages (`app/protocols_fhrp.py`) and the EEM page, whose fields name an object by
 | --- | --- | --- | --- | --- |
 | `parse_certificate` | `(trustpoint, role, block) -> Certificate` | One certificate from its printed `subject=`, `issuer=`, `notAfter=` and `SHA1 Fingerprint=` lines | `parse_certificates` | v0.2.1 |
 | `parse_certificates` | `(body) -> list[Certificate]` | Every trustpoint's CA and own certificates from `show crypto ca certificates` (all trustpoints, or one) | `parse_pki` | v0.2.1 |
-| `parse_pki` | `(bodies) -> ProtocolView` | The page: the SSH key, a place per key pair and trustpoint with its current settings, and the certificates table | `load_pki_page` | v0.2.1 |
+| `config_places` | `(config) -> tuple[Instance, ...]` | The certificate lookups, the trust pool and each certificate map the configuration (`show running-config \| section crypto`) has lines for, with the settings they have | `parse_pki` | v0.5.0 |
+| `parse_pki` | `(bodies, config=None) -> ProtocolView` | The page: the SSH key, a place per key pair and trustpoint with its current settings, the lookups, trust pool and certificate maps from the configuration text, and the certificates table | `load_pki_page` | v0.2.1 |
 | `pkcs12_files` | `(listing) -> tuple[str, ...]` | The `.p12` and `.pfx` files of a `dir bootflash:` body | `load_pki_page` | v0.2.1 |
-| `load_pki_page` | `(client) -> PkiPage` | One request for the key, key pairs, trustpoints and certificates; the file list | `routes/pki` | v0.2.1 |
+| `load_pki_page` | `(client) -> PkiPage` | One request for the key, key pairs, trustpoints and certificates; the crypto part of the configuration as text (when the account may read it); the file list | `routes/pki` | v0.2.1 |
 | `build_pki_change` | `(scope, setting, action, ident, values) -> ProtocolChange` | `build_change` for the page, with SSH off and on around a new host key and the trustpoint left before an import | `NxapiClient.configure_pki`, `routes/pki` | v0.2.1 |
 | `check_ca_certificates` | `(pasted) -> PastedCa` | Reads pasted PEM CA certificates (refusing other text, a non-CA or more than 10) and writes them again with their SHA1 fingerprints | `routes/pki.pki_authenticate` | v0.2.1 |
 
@@ -2031,7 +2202,8 @@ switch at a time, in memory only, run at once in tests (`Jobs(background=False)`
 | `read_on_switch` | `(session) -> OnSwitch \| None` | Asks the switch over SSH what the tool says | `routes/on_switch` | v0.4.0 |
 | `action_work` | `(session, action, version="") -> Callable` | The job running one action; it ends well only when the tool printed that it went through | `on_switch_action` | v0.4.0 |
 | `on_switch_page` | `(request, username) -> Response` | `GET /on-switch`: what the install tool says about NXray on this switch; NXray admin only | router | v0.4.0 |
-| `on_switch_action` | `(request, action, username, csrf, confirm, version) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start | router | v0.4.0 |
+| `on_switch_read` | `(request, username, csrf, admin_user, admin_password) -> Response` | `POST /on-switch/read`: shows the install, read with the admin login typed on the page (NXray on this switch, no stored login); used once, never kept | router | v0.5.0 |
+| `on_switch_action` | `(request, action, username, csrf, confirm, version, admin_user, admin_password) -> Response` | `POST /on-switch/<action>`: starts the job, asking first for everything but start (and for the admin login when NXray on this switch has none stored) | router | v0.4.0 |
 
 ## `app/vxlan.py` — VXLAN and EVPN: the NVE interface, VNIs, EVPN settings, and every setting
 
@@ -2084,6 +2256,7 @@ address, or an address and mask), `ethertype` (0x0600-0xffff), and `arpip` and
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
+| `capture_field` | `(name="session") -> Field` | The ACL capture session field (1 to 48): an ACL's own `capture session` line or an optional entry option; the ARP ACL setting uses it too | `_entry_settings`, `dhcp_security.ARP_ACL` | v0.5.0 |
 | `parse_acl_config` | `(config) -> AclConfig` | The IPv4, IPv6 and MAC ACLs, their entry lines and statistics, the object groups, VLAN access maps and filters, the TCAM sizes set, and the interfaces and ports the ACLs apply on, from `show running-config` | `parse_acls` | v0.1.0 |
 | `parse_tcam_regions` | `(text) -> list[tuple[str, str, str]]` | `show hardware access-list tcam region` as text: each region's name, what it is for and its size in entries | `parse_acls`, `nat.nat_regions`, `nbm.load_nbm_page` | v0.1.0 |
 | `parse_acls` | `(bodies, config_text=None, tcam_text=None) -> ProtocolView` | The ACLs page: each IPv4, IPv6 and MAC ACL with its entries and where it applies, each object group, VLAN access map entry and VLAN filter, each interface with its ACLs, a table of every ACL, one of the groups and maps, and one of the TCAM regions; a note when the configuration cannot be read | `ACLS.parse`, `load_acls_page` | v0.1.0 |
@@ -2131,8 +2304,79 @@ and deleted from the page).
 | `list_backups` | `(conn, switch_id, limit=200) -> list[Backup]` | A switch's backups, newest first, without their text | `routes/config_page` | v0.1.0 |
 | `get_backup` | `(conn, switch_id, backup_id) -> tuple[Backup, str] \| None` | One backup of that switch and its text; None for another switch's, so it is never compared with or rolled back onto the wrong one | `routes/config_page` | v0.1.0 |
 | `delete_backup` | `(conn, switch_id, backup_id) -> bool` | Deletes a backup of that switch from NXray | `routes/config_page` | v0.1.0 |
+| `list_checkpoints` | `(client) -> list[str]` | The checkpoint names on the switch (`show checkpoint summary`) | `load_configs`, `config_auto.prune_scheduled` | v0.5.0 |
+| `create_backup_checkpoint` | `(target, backup_id, transport=None) -> str` | Makes the switch checkpoint that goes with a backup; its name, `NxapiError` when refused | `routes/config_page`, `config_auto.scheduled_backup` | v0.5.0 |
 | `load_configs` | `(client) -> SwitchConfigs` | The running and saved configurations and the checkpoints, as text; None for what the role may not read | `routes/config_page` | v0.1.0 |
 | `load_running` | `(client) -> str` | `show running-config` as text | `routes/config_page` | v0.1.0 |
+
+## `app/config_auto.py` — automatic backups and the outside-change notice
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `load_schedule` | `(conn, switch_id) -> Schedule` | A switch's automatic-backup schedule; off until set | `backup_due`, `scheduled_backup`, `routes/config_page` | v0.5.0 |
+| `save_schedule` | `(conn, switch_id, schedule) -> None` | Stores a switch's schedule | `routes/config_page` | v0.5.0 |
+| `parse_schedule` | `(form) -> Schedule` | The schedule typed on the Config page; `ValueError` says what is wrong | `routes/config_page` | v0.5.0 |
+| `last_slot` | `(schedule, now) -> float \| None` | The newest moment up to now the schedule asks for a backup, on the chosen time zone's clock | `backup_due` | v0.5.0 |
+| `last_scheduled_backup` | `(conn, switch_id) -> float \| None` | When the newest automatic backup of a switch was taken | `backup_due`, `routes/config_page` | v0.5.0 |
+| `backup_due` | `(conn, switch_id, now) -> bool` | Whether a scheduled moment has passed with no automatic backup since | `scheduled_backup` | v0.5.0 |
+| `hour_words` | `(hour) -> str` | An hour as the pages write a time, `02:00` or `2:00 AM` | `schedule_words`, `routes/config_page` | v0.5.0 |
+| `schedule_words` | `(schedule) -> str` | The schedule in words | `routes/config_page` | v0.5.0 |
+| `prune_scheduled` | `(db_path, switch_id, keep, target, transport) -> int` | Deletes automatic backups beyond the newest `keep`, with their switch checkpoints; one whose checkpoint stays on the switch is kept | `scheduled_backup` | v0.5.0 |
+| `scheduled_backup` | `(db_path, switch_id, host, running, now, target, transport, *, checkpoints) -> int \| None` | Takes the automatic backup when one is due, from a configuration just read; its number | `history.Sampler` | v0.5.0 |
+| `mark_nxray_change` | `(conn, switch_id, now) -> None` | Notes that NXray just changed the switch, so the difference is not an outside change | `dependencies.note_activity`, `role_upgrade` | v0.5.0 |
+| `outside_change` | `(conn, switch_id) -> OutsideChange \| None` | The change made outside NXray that is open on a switch | `dashboard_attention.config_attention`, `routes/config_page` | v0.5.0 |
+| `known_config` | `(conn, switch_id) -> str \| None` | The configuration NXray last knew of a switch | `routes/config_page` | v0.5.0 |
+| `accept_changes` | `(conn, switch_id, running, now) -> None` | Takes the running configuration as the one NXray knows; the notice goes | `routes/config_page` | v0.5.0 |
+| `check_running` | `(conn, switch_id, running, started) -> OutsideChange \| None` | Compares one read of the running configuration with the one NXray knew; a difference counts as outside once a second read still sees it and NXray made no change since | `history.Sampler` | v0.5.0 |
+
+## `app/switch_events.py` — what changed on the switch since anyone last looked
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `read_events` | `(client, ports) -> Reading` | One read of the tables the comparison needs (features, MAC table, port-channels, last restart, CDP and LLDP neighbors) plus each interface's link state from the sample | `history.Sampler` | v0.5.0 |
+| `port_title` | `(name, description, labels) -> str` | A port's name with its NXray label, else its description: `Ethernet1/5 (NAS)` | `watch`, `dashboard_attention` | v0.5.0 |
+| `port_page` | `(name) -> str` | A port's own page's address | `compare`, `address_events`, `dashboard_attention` | v0.5.0 |
+| `compare` | `(old, new, title) -> list[Event]` | The differences between two states: restart, links, port-channel members, neighbors, features; a part either state does not know is not a change | `watch` | v0.5.0 |
+| `address_events` | `(known, macs, title) -> tuple[list[Event], dict]` | New and moved addresses against those the switch has had, at most `MAC_LINES_PER_READ` lines and one summing up the rest; the table to remember | `watch` | v0.5.0 |
+| `load_state` | `(conn, switch_id) -> State \| None` | What the last read found; None for a switch not read before | `watch` | v0.5.0 |
+| `load_known_macs` | `(conn, switch_id) -> dict` | Each (address, VLAN) a switch has had and the port it was last seen on | `watch` | v0.5.0 |
+| `watch` | `(conn, switch_id, reading, labels, now) -> list[Event]` | Compares a read with the one before, stores the lines and remembers the read; the first read stores nothing but what is there | `history.Sampler` | v0.5.0 |
+| `purge` | `(conn, now, keep_days=30) -> int` | Deletes the lines, and the addresses not seen in that long, of every switch | `history.purge` | v0.5.0 |
+| `list_events` | `(conn, switch_id, *, kind="", since=0.0, search="", limit=500) -> list[Recorded]` | A switch's lines newest first, filtered by kind, time and text (taken literally) | `dashboard_changes`, `routes/changes` | v0.5.0 |
+| `last_visit` | `(conn, user_id, switch_id) -> float` | When an account last opened the Changes page; 0 when never | `dashboard_changes`, `routes/changes` | v0.5.0 |
+| `mark_visited` | `(conn, user_id, switch_id, now) -> None` | Notes that an account opened the Changes page | `routes/changes` | v0.5.0 |
+| `count_since` | `(conn, switch_id, since) -> int` | How many lines are newer than a time | `dashboard_changes` | v0.5.0 |
+| `dashboard_changes` | `(conn, user_id, switch_id, limit=5) -> tuple[list[Recorded], int]` | The Dashboard's newest lines of the last seven days, and how many are new since the account's last visit | `routes/dashboard`, `routes/live` | v0.5.0 |
+
+## `app/switch_messages.py` — syslog lines and SNMP traps from the switch
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `decode_syslog` | `(data) -> Message` | A syslog datagram (NX-OS, RFC 3164 or 5424) as a message with its `FACILITY-SEVERITY-MNEMONIC` tag and text; `MessageError` for an empty or too long one | `message_listener.MessageListeners.receive` | v0.5.0 |
+| `decode_trap` | `(data) -> Trap` | An SNMP version 1 or 2c trap, bounds-checked, as the community it carried and a message; `MessageError` for version 3, informs and anything damaged | `message_listener.MessageListeners.receive` | v0.5.0 |
+| `category_of` | `(message, own_users=()) -> str` | Which kind the Settings page can act on a message is: link, power, fan, temperature, configuration change ("" for none); a configuration change by NXray's own account is none | `with_category` | v0.5.0 |
+| `with_category` | `(message, own_users=()) -> Message` | The message with its kind worked out | `message_listener.MessageListeners.receive` | v0.5.0 |
+| `load_message_settings` | `(conn) -> MessageSettings` | Whether NXray listens for syslog and traps, on which ports, and which kinds act | `message_listener`, `routes/settings_page`, `routes/messages`, `routes/switch_admin` | v0.5.0 |
+| `save_message_settings` | `(conn, secret_key, form) -> MessageSettings` | Checks and keeps the Settings page's form (ports, community, kinds); makes the trap community when traps are turned on without one | `routes/settings_page.settings_messages` | v0.5.0 |
+| `trap_community` | `(conn, secret_key) -> str` | The community a trap must carry, decrypted; "" when none | `message_listener`, `routes/switch_admin` | v0.5.0 |
+| `new_community` | `() -> str` | A random trap community of 24 letters and digits | `save_message_settings` | v0.5.0 |
+| `store_messages` | `(conn, rows) -> None` | Keeps received messages | `message_listener.MessageListeners` | v0.5.0 |
+| `purge_messages` | `(conn, now, keep_days=KEEP_DAYS) -> int` | Deletes messages older than 14 days and, per switch, all but the newest 50 000 | `message_listener.MessageListeners` | v0.5.0 |
+| `list_messages` | `(conn, switch_id, *, source="", worst=None, category="", since=0.0, search="", limit=500) -> list[StoredMessage]` | A switch's messages newest first, filtered (text taken literally) | `routes/messages` | v0.5.0 |
+| `count_messages` | `(conn, switch_id) -> int` | How many messages are kept for a switch | tests | v0.5.0 |
+
+## `app/messages_setup.py` — pointing the switch at NXray's listeners
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `default_address` | `(*candidates) -> str` | The first candidate that is one host's IPv4 address, for the "Send to NXray" form | `routes/switch_admin.send_to_nxray_card` | v0.5.0 |
+| `plan_send` | `(what, address, vrf, settings, community) -> list[Step]` | The Switch admin changes that make the switch send syslog (level 5) or SNMP traps (2c, with the community) to NXray; `SetupError` while NXray is not listening for it | `routes/switch_admin.switch_admin_send_to_nxray` | v0.5.0 |
+
+## `app/routes/messages.py` — the Messages page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `messages_page` | `(request, username, source, level, kind, when, search) -> Response` | `GET /messages`: what the switch sent NXray, filtered, with how each listener stands and what was not kept | the router | v0.5.0 |
 
 ## `app/activity.py` — the activity log
 
@@ -2143,7 +2387,51 @@ and deleted from the page).
 | `activity_choices` | `(conn) -> tuple[list[str], list[str]]` | The accounts and areas in the log, for the filters | `routes/activity` | v0.1.0 |
 | `activity_csv` | `(entries) -> str` | The entries as CSV, with cells that start like a formula made inert | `routes/activity` | v0.1.0 |
 
-## `app/alerts.py` — alerts by e-mail and webhook
+## `app/exports.py` — CSV downloads
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `csv_text` | `(header, rows) -> str` | A header line and rows as CSV, a cell that starts like a formula (`=`, `+`, `-`, `@`) made inert | `activity.activity_csv`, the CSV builders below | v0.5.0 |
+| `csv_response` | `(text, filename) -> Response` | The CSV as a file for the browser to save | `routes/ports.ports_download`, `routes/neighbors` downloads | v0.5.0 |
+| `ports_csv` | `(ports, channels) -> str` | The ports as CSV: state, speed, VLAN, port-channel, rates, errors and the transceiver's type, vendor, part number and serial | `routes/ports.ports_download` | v0.5.0 |
+| `macs_csv` | `(macs) -> str` | The MAC address table as CSV | `routes/neighbors.macs_download` | v0.5.0 |
+| `arp_csv` | `(arps) -> str` | The ARP table as CSV | `routes/neighbors.arp_download` | v0.5.0 |
+| `neighbors_csv` | `(neighbors) -> str` | The CDP and LLDP neighbors as CSV | `routes/neighbors.neighbors_download` | v0.5.0 |
+
+## `app/api_tokens.py` — API tokens
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `check_token_name` | `(name) -> str` | The token's name with its spaces tidied; raises `TokenError` for an empty, too long or unprintable one | `create_token` | v0.5.0 |
+| `create_token` | `(conn, user_id, name, now=None) -> tuple[str, ApiToken]` | Makes a token for an account (at most `MAX_TOKENS`): the token, never available again, and its record; only its SHA-256 is stored | `routes/users.account_token_create` | v0.5.0 |
+| `list_tokens` | `(conn, user_id) -> list[ApiToken]` | An account's tokens, oldest first, without the tokens | `routes/users` | v0.5.0 |
+| `revoke_token` | `(conn, user_id, token_id) -> ApiToken \| None` | Deletes one of the account's own tokens; None when it has no such token | `routes/users.account_token_revoke` | v0.5.0 |
+| `bearer_token` | `(header) -> str \| None` | The token in an `Authorization: Bearer` header; None for anything else | `dependencies.token_account` | v0.5.0 |
+| `account_for_token` | `(conn, token, now=None) -> User \| None` | The account a token belongs to (None for an unknown token or a disabled account), noting the use at most once a minute | `dependencies.token_account` | v0.5.0 |
+
+## `app/metrics.py` — the figures for other programs
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `snapshot_max_age` | `(settings) -> float` | How old a switch's newest sample may be before its figures are no longer offered: three sample intervals, at least three minutes | `collect` | v0.5.0 |
+| `collect` | `(conn, store, settings, now) -> list[SwitchFigures]` | Each switch's newest sample (from the `SnapshotStore` the sampler fills, nothing read from the switch) and its open alerts | `routes/api` | v0.5.0 |
+| `render_prometheus` | `(version, figures) -> str` | The figures in the Prometheus text format | `routes/api.metrics` | v0.5.0 |
+| `switches_json` | `(figures) -> list[dict]` | Each switch's system figures as plain values, null without a recent sample | `routes/api.api_switches` | v0.5.0 |
+| `ports_json` | `(snapshot) -> dict` | A switch's ports as plain values, with when they were read | `routes/api.api_ports` | v0.5.0 |
+| `alerts_json` | `(conn) -> list[dict]` | The problems open now, on every switch | `routes/api.api_alerts` | v0.5.0 |
+
+## `app/routes/api.py` — `/metrics` and the JSON API
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `metrics_enabled` | `(request) -> None` | Makes `/metrics` a 404, for every caller, unless `NXRAY_ENABLE_METRICS` is set | `metrics` | v0.5.0 |
+| `metrics` | `(request) -> Response` | `GET /metrics`: the figures as Prometheus text; needs an API token | router | v0.5.0 |
+| `api_switches` | `(request) -> Response` | `GET /api/v1/switches`: each switch with its system figures and open alerts; needs an API token | router | v0.5.0 |
+| `api_ports` | `(request, switch_id) -> Response` | `GET /api/v1/switches/<id>/ports`: a switch's ports from its latest sample; needs an API token | router | v0.5.0 |
+| `api_alerts` | `(request) -> Response` | `GET /api/v1/alerts`: the problems open now; needs an API token | router | v0.5.0 |
+
+
+## `app/alerts.py` — alerts by e-mail, webhook and push
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
@@ -2160,6 +2448,10 @@ and deleted from the page).
 | `add_webhook` | `(conn, name, url, fmt, secret, secret_key) -> int` | Stores a webhook with its URL and secret encrypted, at most `MAX_WEBHOOKS` | `routes/alerts.alerts_webhook_add` | v0.1.0 |
 | `list_webhooks` | `(conn) -> list[Webhook]` | The webhooks without their URLs and secrets | `routes/alerts` | v0.1.0 |
 | `delete_webhook` | `(conn, webhook_id) -> Webhook \| None` | Deletes one webhook | `routes/alerts.alerts_webhook_delete` | v0.1.0 |
+| `validate_channel` | `(kind, name, values) -> tuple[str, dict, str]` | Checks a push channel (ntfy, Telegram or Pushover): name, its settings and what the page may show of it; refuses a token over plain http | `routes/alerts.alerts_channel_add` | v0.5.0 |
+| `add_channel` | `(conn, kind, name, config, shown, secret_key) -> int` | Stores a push channel with its settings encrypted, at most `MAX_CHANNELS` | `routes/alerts.alerts_channel_add` | v0.5.0 |
+| `list_channels` | `(conn) -> list[Channel]` | The push channels without their tokens, keys and topics | `routes/alerts` | v0.5.0 |
+| `delete_channel` | `(conn, channel_id) -> Channel \| None` | Deletes one push channel | `routes/alerts.alerts_channel_delete` | v0.5.0 |
 | `list_open` | `(conn, switch_id=None) -> list[OpenProblem]` | The problems open now on one switch or (None) every switch, oldest first; each names its switch when there are several | `AlertMonitor`, `save_rules`, `routes/alerts` | v0.1.0 |
 | `update_open` | `(conn, switch_id, now, found) -> list[AlertEvent]` | Stores the problems found now on a switch: new ones are alerts, open ones not found are resolved | `AlertMonitor` | v0.1.0 |
 | `log_alerts` | `(conn, now, events, delivery, switch="") -> list[int]` | Keeps events in the alert log with the switch they name, and deletes lines older than `KEEP_DAYS` | `dispatch`, `send_test` | v0.1.0 |
@@ -2172,12 +2464,14 @@ and deleted from the page).
 | `webhook_payload` | `(fmt, events, switch, now) -> dict` | The JSON body: NXray's own (text and events), Slack's `text` or Discord's `content` | `post_webhook` | v0.1.0 |
 | `signature` | `(secret, body) -> str` | `sha256=<HMAC-SHA256 of the body>`, the `X-NXray-Signature` header | `post_webhook` | v0.1.0 |
 | `send_email` | `(email, password, subject, text, now=None) -> None` | Sends one e-mail over STARTTLS, SSL/TLS or plain, checking the certificate; raises on failure | `deliver` | v0.1.0 |
+| `channel_request` | `(kind, config, events, switch, now) -> tuple[str, dict, dict]` | The address, JSON body and headers that send an alert to ntfy, Telegram or Pushover, cut to each service's length limit | `post_channel` | v0.5.0 |
+| `post_channel` | `(kind, config, events, switch, now, transport=None) -> None` | Sends one alert to a push channel; raises with the service's own reason and without the address, token or keys | `deliver` | v0.5.0 |
 | `post_webhook` | `(url, fmt, secret, events, switch, now, transport=None) -> None` | POSTs one alert, signed when there is a secret; raises without the URL in the message | `deliver` | v0.1.0 |
-| `deliver` | `(conn, secret_key, events, switch, now, transport=None, *, webhook_id=None, email_only=False) -> str` | Sends by e-mail and to every webhook (or one, for a test); how it went, in words | `dispatch`, `send_test` | v0.1.0 |
+| `deliver` | `(conn, secret_key, events, switch, now, transport=None, *, webhook_id=None, channel_id=None, email_only=False) -> str` | Sends by e-mail, to every webhook and to every push channel (or one, for a test); how it went, in words | `dispatch`, `send_test` | v0.1.0 |
 | `switch_label` | `(connection: SwitchConnection \| None) -> str` | A switch as alerts name it, `leaf1 (192.0.2.10)`; empty for none | `history.Sampler`, `dependencies.note_activity`, `routes/alerts` | v0.1.0 |
 | `dispatch` | `(settings, events, switch, transport=None, *, background=True, now=None) -> None` | Logs events about the switch named `switch` and sends them on a thread of their own; never raises | `history.Sampler`, `notify_change` | v0.1.0 |
 | `notify_change` | `(settings, username, area, what, switch="", transport=None, *, background=True) -> None` | Sends a change made through NXray to that switch (empty: to NXray itself) when the rules ask for it; never raises | `dependencies.note_activity` | v0.1.0 |
-| `send_test` | `(settings, transport=None, *, switch="", webhook_id=None, email_only=False) -> str` | Sends a test alert naming that switch now and waits for it | `routes/alerts` | v0.1.0 |
+| `send_test` | `(settings, transport=None, *, switch="", webhook_id=None, channel_id=None, email_only=False) -> str` | Sends a test alert naming that switch now and waits for it | `routes/alerts` | v0.1.0 |
 
 `AlertMonitor(switch_id)` (class) remembers, for one switch, between samples which ports were up, how long
 CPU or memory has been over its limit and how many reads failed in a row:
@@ -2246,7 +2540,7 @@ and keeps the committed copy when the IEEE cannot be reached.
 
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
-| `health_tiles` | `(conn, switch_id, data, health, ports, *, now, floor) -> list[HealthTile]` | The CPU, memory, power draw, temperature and ports up tiles for a dashboard reading, each with the last 10 minutes as a trend line (`charts.sparkline`) from the health and ports trails, the stored samples filling the time with no reading; amber or red when a figure needs a look | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `health_tiles` | `(conn, switch_id, data, health, ports, *, now, floor) -> list[HealthTile]` | The CPU, memory, power draw, temperature and ports up tiles for a dashboard reading, each with the last 10 minutes as a trend line (`charts.sparkline`) from the health and ports trails, the stored samples filling the time with no reading; amber or red when a figure needs a look; in combined power mode a supply unplugged on purpose does not turn the power tile red (`Environment.unplugged_by_choice`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `percent_level` | `(value) -> str` | ok, warn (from `PERCENT_WARN`, 70) or crit (from `PERCENT_CRIT`, 90) for a CPU or memory figure; unknown for None | `health_tiles` | v0.4.3 |
 | `shown_sensor` | `(sensors) -> TempSensor \| None` | The sensor the temperature tile shows: one at or above a limit (major first), otherwise the hottest | `health_tiles` | v0.4.3 |
 
@@ -2271,10 +2565,11 @@ and keeps the committed copy when the IEEE cannot be reached.
 | `dismiss` | `(conn, user_id, switch_id, problems, *, now) -> None` | Hides these problems from an account's box on a switch (`attention_dismissed`) | `routes/dashboard.dashboard_attention` | v0.4.3 |
 | `dismissed_problems` | `(conn, user_id, switch_id) -> set[str]` | The problems an account dismissed on a switch | `shown_attention` | v0.4.3 |
 | `environment_problem` | `(kind, words) -> str` | What an alarm is about: its words without the temperatures, so a moving reading stays the same problem and minor to major does not | `needs_attention` | v0.4.3 |
-| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
+| `needs_attention` | `(conn, switch_id, data, ports, labels, *, now, admin=False) -> list[Attention]` | Every line of the box, most urgent first: the switch's own alarms (`switch.health_problem_items`), an abnormal last restart, for an admin a change made outside NXray to the configuration (`config_attention`), then the ports with new errors or a flapping link in the last hour (`WINDOW_SECONDS`) from the stored samples (`history.recent_totals`) | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `normal_restart` | `(reason) -> bool` | Whether a restart reason is a normal one (a reload, a software install or upgrade, or the power switched off and on: `NORMAL_RESTART_WORDS`); an empty reason counts as normal | `restart_attention` | v0.4.3 |
 | `port_attention` | `(errors, resets, ports, labels) -> list[Attention]` | A line per port with new errors or discards, and per port with `FLAP_RESETS` (3) link resets or more, in front-panel order, named by its label or description and linked to its page | `needs_attention` | v0.4.3 |
-| `port_page` | `(name) -> str` | A port's own page's address | `port_attention` | v0.4.3 |
+| `config_attention` | `(conn, switch_id) -> Attention \| None` | The line for a change made outside NXray to the switch's configuration, linked to the comparison of the configuration NXray knew with the running one; kept under the moment it was first seen | `needs_attention` | v0.5.0 |
+| `port_page` | `(name) -> str` | A port's own page's address; defined in `switch_events` and imported by `dashboard_attention` | `port_attention`, `switch_events.compare` | v0.4.3 |
 | `restart_attention` | `(system) -> Attention \| None` | The line for a last restart that was not a normal one, with when it happened by the switch's clock, linked to the switch's log | `needs_attention` | v0.4.3 |
 | `shown_attention` | `(conn, user_id, switch_id, lines) -> tuple[list[Attention], int]` | The lines an account has not dismissed and how many it has; forgets a dismissal whose problem is no longer in `lines`, so it shows again if it comes back | `routes/dashboard.dashboard`, `routes/live.live_dashboard` | v0.4.3 |
 | `undismiss` | `(conn, user_id, switch_id) -> None` | Shows every problem an account dismissed on a switch again | `routes/dashboard.dashboard_attention` | v0.4.3 |
@@ -2298,3 +2593,20 @@ and keeps the committed copy when the IEEE cannot be reached.
 | Function | Signature | Does | Used by | Since |
 | --- | --- | --- | --- | --- |
 | `history_page` | `(request, username, period) -> Response` | `GET /history`: the charts for the chosen range, from the database; the Live window (the default) also reads the switch through the live cache | the router | v0.1.0 |
+
+## `app/search.py` — the top bar's search box
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `normalise` | `(text) -> str` | Lower case, everything but letters and digits read as one space, so `storm control` finds `storm-control` | `find`, `page_entries`, `setting_entries` | v0.5.0 |
+| `page_entries` | `() -> list[Entry]` | The menu's pages (`app/navigation.py`) and NXray's own settings (`NXRAY_SETTINGS`), with what finds each | `routes/search._entries` | v0.5.0 |
+| `setting_entries` | `(pages) -> list[Entry]` | Every setting form of the given `(Protocol, address)` pages, found by label, group, help and the words of its line, linked to its scope's section | `routes/search._entries` | v0.5.0 |
+| `find` | `(entries, query, kind, limit) -> tuple[list[Hit], int]` | The best entries of one kind holding every word of the query, and how many matched | `routes/search.search_page` | v0.5.0 |
+
+## `app/routes/search.py` — the search page
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `settings_pages` | `() -> list[tuple[Protocol, str]]` | Every page of settings with its address: the routing protocol pages, and each route module's `Protocol` paired with its `ProtocolSite`; read from the loaded modules | `_entries`, `tests/test_top_bar.py` | v0.5.0 |
+| `command_hits` | `(query) -> list[tuple[str, list[Hit], bool, str]]` | For an admin, the show commands, actions and troubleshooting commands that hold the words (`show_commands.find_commands`), each linked to the Commands page | `search_page` | v0.5.0 |
+| `search_page` | `(request, username, q) -> Response` | `GET /search`: pages, settings and (admins) switch commands holding the words typed; reads nothing from the switch | the router | v0.5.0 |

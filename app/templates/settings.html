@@ -15,11 +15,11 @@
 <p class="alert alert-ok" role="status">{{ notice }}</p>
 {% endif %}
 
-<section class="card">
+<section class="card" id="time-zone">
   <h2 class="card-title">Time zone and clock</h2>
   <p>NXray shows every time in <strong>{{ time_zone }}</strong>, on a
   <strong>{{ "12-hour" if clock_choice == "12" else "24-hour" }}</strong> clock: the graphs, the
-  activity log, the alert history, the "Updated" time at the top and the times in alert
+  activity log, the alert history, the time shown when you point at "Read N seconds ago" at the top and the times in alert
   messages. Summer time follows the zone by itself. This only changes how NXray writes times:
   the switch keeps its own time zone and clock, which you set on Switch admin, under Clock.</p>
   <form method="post" action="/settings/time-zone" class="stack form-narrow">
@@ -39,7 +39,44 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="messages">
+  <h2 class="card-title">Messages from the switch</h2>
+  <p>NXray reads the switch once a minute, so a link that goes down and comes back between two
+  reads is missed. The switch can instead tell NXray the moment something happens: it sends a
+  <strong>syslog</strong> line for each event it logs, and, when asked, an <strong>SNMP
+  trap</strong>. NXray keeps what it receives on the <a href="/messages">Messages</a> page and
+  can raise an alert and read the switch at once for the kinds you choose below. The switch is
+  pointed at NXray on the <a href="/switch-admin#send-to-nxray">Switch admin</a> page.</p>
+  <p class="note">Neither syslog nor SNMP version 2c has a password worth the name, so NXray
+  takes messages only from its own switches' addresses, and traps only with the community below.
+  Keep these ports on a network you trust.{% if on_switch %} NXray on the switch listens
+  on the switch itself.{% else %} In Docker, publish the same UDP ports in the compose file
+  (<code>"5514:5514/udp"</code>, <code>"1162:1162/udp"</code>).{% endif %}</p>
+  <form method="post" action="/settings/messages" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label class="check"><input type="checkbox" name="syslog_on"{% if messages.syslog_on %} checked{% endif %}> Listen for syslog</label>
+    <label for="syslog_port">Syslog UDP port</label>
+    <input id="syslog_port" name="syslog_port" type="number" min="1" max="65535" value="{{ messages.syslog_port }}" required>
+    <p class="hint">{{ default_syslog_port }} by default. The usual 514 needs NXray to be allowed to use ports below 1024.</p>
+    {% if messages.syslog_on %}<p class="hint">{% if syslog_listener.listening %}<span class="badge badge-ok">listening</span> on UDP port {{ syslog_listener.port }}{% else %}<span class="badge badge-warn">not listening</span> {{ syslog_listener.error }}{% endif %}</p>{% endif %}
+    <label class="check"><input type="checkbox" name="traps_on"{% if messages.traps_on %} checked{% endif %}> Listen for SNMP traps</label>
+    <label for="traps_port">SNMP trap UDP port</label>
+    <input id="traps_port" name="traps_port" type="number" min="1" max="65535" value="{{ messages.traps_port }}" required>
+    <p class="hint">{{ default_trap_port }} by default. The usual 162 needs NXray to be allowed to use ports below 1024.</p>
+    {% if messages.traps_on %}<p class="hint">{% if trap_listener.listening %}<span class="badge badge-ok">listening</span> on UDP port {{ trap_listener.port }}{% else %}<span class="badge badge-warn">not listening</span> {{ trap_listener.error }}{% endif %}</p>{% endif %}
+    <label for="community">Community a trap must carry</label>
+    <input id="community" name="community" type="password" autocomplete="new-password" maxlength="32" spellcheck="false" placeholder="{{ 'Set; leave empty to keep it' if messages.has_community else 'Made by NXray when traps are turned on' }}">
+    <p class="hint">Never shown again. Pointing the switch at NXray from the Switch admin page uses it, so you need not type it there.</p>
+    <p class="note">Raise an alert, and read the switch at once, when the switch says:</p>
+    {% for key, words in message_categories.items() %}
+    <label class="check"><input type="checkbox" name="act_{{ key }}"{% if key in messages.acts %} checked{% endif %}> {{ words }}</label>
+    {% endfor %}
+    <p class="hint">The alert goes where the <a href="/alerts">Alerts</a> page sends them, at most one a minute for each kind. Every message is kept on the Messages page whatever you choose here.{% if not history_on %} History is off (<code>NXRAY_HISTORY_INTERVAL=0</code>), so the switch is not read on a message either.{% endif %}</p>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+</section>
+
+<section class="card" id="https">
   <h2 class="card-title">HTTPS</h2>
   {% if enable_https %}
   <p><span class="badge badge-ok">on</span> NXray serves its pages over HTTPS on
@@ -85,7 +122,7 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card" id="updates">
   <h2 class="card-title">Updates</h2>
   {% if updates_on %}
   {% if on_switch %}

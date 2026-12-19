@@ -412,6 +412,149 @@ _MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, switch_id, problem)
     );
     """,
+    # 19 -> 20: automatic config backups and the outside-change notice (app/config_auto.py,
+    # issue #185). backup_schedule is one row per switch: how often a backup is taken, at
+    # which hour (on the clock of the time zone chosen on the Settings page), on which
+    # weekday (0 = Monday) for a weekly one, and how many scheduled backups are kept.
+    # config_watch is one row per switch: the configuration NXray last knew (``baseline``,
+    # with a hash of its lines), when the last read of the running configuration began,
+    # when NXray last changed the switch itself, and the difference found since:
+    # suspect_at is the read that first saw an unexplained difference, outside_since the
+    # read from which it counts as a change made outside NXray; removed and added count
+    # the lines of the comparison. The alert rule is off until switched on.
+    """
+    CREATE TABLE backup_schedule (
+        switch_id INTEGER PRIMARY KEY,
+        frequency TEXT NOT NULL DEFAULT 'off',
+        hour      INTEGER NOT NULL DEFAULT 2,
+        weekday   INTEGER NOT NULL DEFAULT 0,
+        keep      INTEGER NOT NULL DEFAULT 14
+    );
+    CREATE TABLE config_watch (
+        switch_id       INTEGER PRIMARY KEY,
+        baseline        TEXT,
+        baseline_hash   TEXT NOT NULL DEFAULT '',
+        baseline_at     REAL NOT NULL DEFAULT 0,
+        checked_at      REAL NOT NULL DEFAULT 0,
+        nxray_change_at REAL NOT NULL DEFAULT 0,
+        suspect_at      REAL,
+        outside_since   REAL,
+        removed         INTEGER NOT NULL DEFAULT 0,
+        added           INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE alert_settings ADD COLUMN rule_config_changes INTEGER NOT NULL DEFAULT 0;
+    """,
+    # 20 -> 21: the Changes page (app/switch_events.py, issue #186). switch_events holds
+    # one line per difference found between two reads of a switch; events_state the last
+    # read's links, features, port-channels, neighbors and restart (as JSON), which the
+    # next read is compared with; known_macs each address the switch has had and the port
+    # it was last seen on; events_seen when each NXray account last opened the page.
+    """
+    CREATE TABLE switch_events (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        switch_id INTEGER NOT NULL,
+        at        REAL NOT NULL,
+        kind      TEXT NOT NULL,
+        words     TEXT NOT NULL,
+        href      TEXT NOT NULL DEFAULT '',
+        port      TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX switch_events_by_switch ON switch_events (switch_id, id);
+    CREATE TABLE events_state (
+        switch_id INTEGER PRIMARY KEY,
+        state     TEXT NOT NULL,
+        at        REAL NOT NULL
+    );
+    CREATE TABLE known_macs (
+        switch_id INTEGER NOT NULL,
+        mac       TEXT NOT NULL,
+        vlan      TEXT NOT NULL,
+        port      TEXT NOT NULL,
+        last_seen REAL NOT NULL,
+        PRIMARY KEY (switch_id, mac, vlan)
+    );
+    CREATE TABLE events_seen (
+        user_id   INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        switch_id INTEGER NOT NULL,
+        seen_at   REAL NOT NULL,
+        PRIMARY KEY (user_id, switch_id)
+    );
+    """,
+    # 21 -> 22: push channels for alerts (app/alerts.py, issue #187): ntfy, Telegram and
+    # Pushover. config_encrypted holds the tokens, keys and topic (as JSON, AES-GCM
+    # encrypted like a webhook's URL); shown is what the Alerts page may say of it.
+    """
+    CREATE TABLE alert_channels (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        name             TEXT NOT NULL,
+        kind             TEXT NOT NULL,
+        config_encrypted TEXT NOT NULL,
+        shown            TEXT NOT NULL,
+        created_at       REAL NOT NULL
+    );
+    """,
+    # 22 -> 23: API tokens (app/api_tokens.py, issue #188). token_hash is the SHA-256 of
+    # the token, which is shown once when it is made and never stored; hint is its last four
+    # characters, to tell tokens apart. A token goes with its account.
+    """
+    CREATE TABLE api_tokens (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name         TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        hint         TEXT NOT NULL,
+        created_at   REAL NOT NULL,
+        last_used_at REAL
+    );
+    CREATE INDEX api_tokens_user ON api_tokens (user_id);
+    """,
+    # 23 -> 24: syslog messages and SNMP traps from the switch (app/switch_messages.py,
+    # issue #189). message_settings is one row (id = 1): whether NXray listens for syslog and
+    # for traps and on which UDP ports, the SNMP community a trap must carry (AES-GCM
+    # encrypted like a webhook's URL), and which kinds of message raise an alert and an
+    # immediate read of the switch. switch_messages holds what was received, per switch;
+    # ``at`` is when NXray received it, never the sender's clock; ``category`` is "" or one
+    # of the kinds that can raise an alert.
+    """
+    CREATE TABLE message_settings (
+        id                    INTEGER PRIMARY KEY CHECK (id = 1),
+        syslog_on             INTEGER NOT NULL DEFAULT 0,
+        syslog_port           INTEGER NOT NULL DEFAULT 5514,
+        traps_on              INTEGER NOT NULL DEFAULT 0,
+        traps_port            INTEGER NOT NULL DEFAULT 1162,
+        community_encrypted   TEXT NOT NULL DEFAULT '',
+        act_link              INTEGER NOT NULL DEFAULT 0,
+        act_power             INTEGER NOT NULL DEFAULT 0,
+        act_fan               INTEGER NOT NULL DEFAULT 0,
+        act_temperature       INTEGER NOT NULL DEFAULT 0,
+        act_config            INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO message_settings (id) VALUES (1);
+    CREATE TABLE switch_messages (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        switch_id INTEGER NOT NULL,
+        at        REAL NOT NULL,
+        source    TEXT NOT NULL,
+        severity  INTEGER NOT NULL,
+        tag       TEXT NOT NULL DEFAULT '',
+        text      TEXT NOT NULL,
+        category  TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX switch_messages_by_switch ON switch_messages (switch_id, id);
+    """,
+    # 24 -> 25: the totals of the latest Health check run per switch (app/switch_health.py,
+    # issue #190), for the Dashboard's Needs attention line. failed_titles holds the title of
+    # each failing check, one per line.
+    """
+    CREATE TABLE health_summary (
+        switch_id     INTEGER PRIMARY KEY,
+        checked_at    REAL NOT NULL,
+        failing       INTEGER NOT NULL,
+        warning       INTEGER NOT NULL,
+        unknown       INTEGER NOT NULL,
+        failed_titles TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

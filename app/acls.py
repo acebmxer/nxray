@@ -54,6 +54,7 @@ from app.protocols import (
     Setting,
     Table,
     build_change,
+    found_values,
     interface_field,
     port_field,
 )
@@ -66,6 +67,7 @@ IPV4_PROTOCOLS = ("ip", "tcp", "udp", "icmp", "igmp", "ospf", "pim", "gre", "esp
 IPV6_PROTOCOLS = ("ipv6", "tcp", "udp", "icmp", "sctp")
 PORT_PROTOCOLS = ("tcp", "udp", "sctp")
 COS_MAX = 7
+CAPTURE_MAX = 48
 # TCAM regions are sized in entries, a multiple of 256 on a Nexus 9000.
 TCAM_STEP = 256
 TCAM_MAX = 16384
@@ -83,11 +85,34 @@ def _acl_name(name: str = "name", label: str = "ACL") -> Field:
     )
 
 
+def capture_field(name: str = "session") -> Field:
+    """The ACL capture session a matching packet is copied to (an ACL's or an entry's)."""
+    return Field(
+        name,
+        "Capture session",
+        "int",
+        1,
+        CAPTURE_MAX,
+        optional=name == "capture",
+        hint="An ACL capture session, 1 to 48: matching packets are copied to it",
+    )
+
+
 def _ports_only_for_l4(values: dict[str, str]) -> None:
     if (values["source_port"] or values["destination_port"]) and values[
         "protocol"
     ] not in PORT_PROTOCOLS:
         raise ValueError("ports can only be matched for tcp, udp or sctp")
+
+
+def _fragment_mode(label: str = "Fragments") -> Field:
+    return Field(
+        "mode",
+        label,
+        "choice",
+        choices=("deny-all", "permit-all"),
+        hint="deny-all drops them, permit-all lets them through",
+    )
 
 
 def _entry_settings(family: str) -> tuple[Setting, ...]:
@@ -118,7 +143,8 @@ def _entry_settings(family: str) -> tuple[Setting, ...]:
             "entry",
             "Entry",
             "{seq} {action} {protocol} {source}[ {source_port}] {destination}"
-            "[ {destination_port}][ {log}]",
+            "[ {destination_port}][ {fragments}][ {log}][ {telemetry_queue}][ {telemetry_path}]"
+            "[ capture session {capture}]",
             (
                 Field("seq", "Number", "int", 1, SEQ_MAX, placeholder="10"),
                 Field("action", "Action", "choice", choices=("permit", "deny")),
@@ -133,7 +159,29 @@ def _entry_settings(family: str) -> tuple[Setting, ...]:
                 port("source_port", "Source port"),
                 net("destination", "Destination"),
                 port("destination_port", "Destination port"),
+                Field(
+                    "fragments",
+                    "Fragments only",
+                    "flag",
+                    choices=("fragments",),
+                    hint="Matches only the later pieces of a fragmented packet",
+                ),
                 Field("log", "Log matches", "flag", choices=("log",)),
+                Field(
+                    "telemetry_queue",
+                    "Queue telemetry",
+                    "flag",
+                    choices=("telemetry_queue",),
+                    hint="Reports the queue the matching packets wait in",
+                ),
+                Field(
+                    "telemetry_path",
+                    "Path telemetry",
+                    "flag",
+                    choices=("telemetry_path",),
+                    hint="Reports the switches the matching packets pass",
+                ),
+                capture_field("capture"),
             ),
             no_line="no {seq}",
             help="Entries are checked from the lowest number up; the first that matches "
@@ -160,8 +208,62 @@ def _entry_settings(family: str) -> tuple[Setting, ...]:
             help="The switch counts the packets each entry matches",
             group="Options",
         ),
+        Setting(
+            "capture",
+            "Capture session",
+            "capture session {session}",
+            (capture_field(),),
+            help="Every packet the ACL permits is also copied to this ACL capture session",
+            group="Options",
+        ),
+        Setting(
+            "fragments",
+            "Fragments",
+            "fragments {mode}",
+            (_fragment_mode(),),
+            help="What the ACL does with fragmented packets: drop all or let all through. "
+            "Remove takes the same choice",
+            group="Options",
+        ),
+        *(
+            (
+                Setting(
+                    "extension_header",
+                    "Extension headers",
+                    "extension-header {mode}",
+                    (_fragment_mode("Extension headers"),),
+                    help="What the ACL does with packets that carry IPv6 extension headers: drop "
+                    "all or let all through. Remove takes the same choice",
+                    group="Options",
+                ),
+            )
+            if v6
+            else ()
+        ),
+        Setting(
+            "ignore_routable",
+            "Ignore routable",
+            "ignore routable",
+            help="Turns on the switch's ignore routable option for this ACL",
+            group="Options",
+        ),
     )
 
+
+# The ACL-level lines read back from the configuration, by family: capture session, fragments,
+# extension-header and ignore routable (statistics per-entry is read on its own).
+OPTION_KEYS = ("capture", "fragments", "extension_header", "ignore_routable")
+OPTION_LABELS = {
+    "capture": "Capture session",
+    "fragments": "Fragments",
+    "extension_header": "Extension headers",
+    "ignore_routable": "Ignore routable",
+}
+OPTION_SETTINGS: dict[str, tuple[Setting, ...]] = {
+    "ipv4": tuple(s for s in _entry_settings("IPv4") if s.key in OPTION_KEYS),
+    "ipv6": tuple(s for s in _entry_settings("IPv6") if s.key in OPTION_KEYS),
+    "mac": (),
+}
 
 IPV4_ACL = Scope(
     "ipv4_acl",
@@ -431,9 +533,18 @@ ACCESS_MAP = Scope(
             "action",
             "Then",
             "action {action}",
-            (Field("action", "Action", "choice", choices=("forward", "drop")),),
+            (Field("action", "Action", "choice", choices=("forward", "drop", "drop log")),),
             removable=False,
-            help="What happens to the packets that match",
+            help="What happens to the packets that match. Drop log also records them in the log",
+            group="Action",
+        ),
+        Setting(
+            "action_redirect",
+            "Then redirect to a port",
+            "action redirect {interface}",
+            (Field("interface", "Port", "port", hint="A front port or port-channel"),),
+            removable=False,
+            help="Send the packets that match out of this port instead of their own",
             group="Action",
         ),
         Setting(
@@ -559,6 +670,8 @@ class AclConfig:
     routed: dict[str, dict[str, str]]  # interface -> setting key -> ACL
     switched: dict[str, dict[str, str]]  # port -> setting key -> ACL
     mac: dict[str, list[str]] = field(default_factory=dict)
+    # (family, name) -> the lines under the ACL's header that are not entries
+    options: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     groups: dict[str, dict[str, list[str]]] = field(default_factory=dict)  # scope -> name -> lines
     access_maps: dict[tuple[str, str], AccessMap] = field(default_factory=dict)  # (name, seq)
     vlan_filters: dict[str, list[str]] = field(default_factory=dict)  # map -> VLAN lists
@@ -615,6 +728,8 @@ def parse_acl_config(config: str) -> AclConfig:
                     found.statistics.add((family, words[2]))
                 elif line.split()[0].isdigit():
                     lines.append(line)
+                else:
+                    found.options.setdefault((family, words[2]), []).append(line)
         elif len(words) == 4 and words[0] == "object-group":
             scope = _GROUP_HEADERS.get((words[1], words[2]))
             if scope:
@@ -628,8 +743,8 @@ def parse_acl_config(config: str) -> AclConfig:
                     key = _MATCH_LINES.get(parts[1])
                     if key:
                         entry.matches.append((key, parts[3]))
-                elif len(parts) == 2 and parts[0] == "action":
-                    entry.action = parts[1]
+                elif len(parts) in (2, 3) and parts[0] == "action":
+                    entry.action = " ".join(parts[1:])
                 elif line == "statistics per-entry":
                     entry.statistics = True
         elif len(words) == 5 and words[:2] == ["vlan", "filter"] and words[3] == "vlan-list":
@@ -718,6 +833,10 @@ def _list_instances(config: AclConfig) -> tuple[list[Instance], list[tuple[str, 
             if counted:
                 facts.append(("Counts matches", "yes"))
             values = {"statistics": {"on": "yes"}} if counted else {}
+            option_lines = config.options.get((family, name), [])
+            for key, found in found_values(OPTION_SETTINGS[family], option_lines).items():
+                values[key] = found
+                facts.append((OPTION_LABELS[key], " ".join(found.values()) or "on"))
             instances.append(Instance(scope, {"name": name}, name, tuple(facts), values))
             rows.append((name, _FAMILY_NAMES[family], str(len(entries)), ", ".join(uses) or "—"))
     return instances, rows
@@ -743,7 +862,9 @@ def _more_instances(config: AclConfig) -> tuple[list[Instance], list[tuple[str, 
         if entry.statistics:
             facts.append(("Counts matches", "yes"))
         values: dict[str, dict[str, str]] = {key: {"acl": acl} for key, acl in entry.matches}
-        if entry.action:
+        if entry.action.startswith("redirect "):
+            values["action_redirect"] = {"interface": entry.action.split()[1]}
+        elif entry.action:
             values["action"] = {"action": entry.action}
         if entry.statistics:
             values["statistics"] = {"on": "yes"}

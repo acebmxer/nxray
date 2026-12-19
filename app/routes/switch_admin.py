@@ -18,11 +18,28 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.db import open_db
-from app.dependencies import login_required, operator_required, stored_switch, templates
-from app.nxapi import DEFAULT_VRF, NxapiClient, NxapiCommandError
+from app.dependencies import (
+    login_required,
+    note_activity,
+    operator_required,
+    require_csrf,
+    stored_switch,
+    templates,
+)
+from app.messages_setup import DEFAULT_VRF as MESSAGES_VRF
+from app.messages_setup import SetupError, default_address, plan_send
+from app.nxapi import DEFAULT_VRF, NxapiClient, NxapiCommandError, NxapiError
 from app.port_changes import ROLE_VERSION_CLOCK_SOURCE, ROLE_VERSION_CONTEXT_DNS
 from app.protocols import ProtocolChange
-from app.routes.protocols import ProtocolSite, form_fields, render_site_page, site_change
+from app.routes.ports import change_refused
+from app.routes.protocols import (
+    NOT_SAVED,
+    ProtocolSite,
+    form_fields,
+    render_site_page,
+    site_change,
+)
+from app.security import csrf_token
 from app.switch_admin import (
     LOG_LINES,
     SWITCH_ADMIN,
@@ -34,8 +51,14 @@ from app.switch_admin import (
     parse_log,
 )
 from app.switch_choice import selected_switch_id
-from app.switch_connection import ROLE_BROAD, SwitchConnection, set_switch_hostname
-from app.switch_setup import read_switch
+from app.switch_connection import (
+    ROLE_BROAD,
+    SwitchConnection,
+    set_switch_hostname,
+    set_unsaved_changes,
+)
+from app.switch_messages import load_message_settings, trap_community
+from app.switch_setup import read_switch, redact_secrets
 
 router = APIRouter()
 
@@ -182,7 +205,11 @@ SITE = ProtocolSite(
     after=_after,
     verify=_verify,
     needs=admin_needs,
-    links=(("/switch-admin/log", "Switch log: the switch's own messages"),),
+    links=(
+        ("/switch-admin/log", "Switch log: the switch's own messages"),
+        ("/messages", "Messages: what the switch sent NXray as it happened"),
+    ),
+    extra_template="_send_to_nxray.html",
 )
 
 
@@ -253,4 +280,104 @@ def switch_log_page(
             "search": search,
             "level": "" if worst is None else str(worst),
         },
+    )
+
+
+def send_to_nxray_card(request: Request) -> dict[str, object]:
+    """What the "Send to NXray" forms under the Switch admin page need: the address the
+    switch can probably reach NXray at, the VRF, and whether NXray listens for each."""
+    settings = request.app.state.settings
+    connection, _target, _problem = stored_switch(request)
+    with open_db(settings.db_path) as conn:
+        saved = load_message_settings(conn)
+    # An NXray on the switch is reached at the address NXray reaches the switch's NX-API at.
+    address = default_address(
+        connection.host if connection is not None and settings.on_switch else "",
+        request.url.hostname,
+    )
+    return {
+        "address": address,
+        "vrf": MESSAGES_VRF,
+        "syslog_on": saved.syslog_on,
+        "syslog_port": saved.syslog_port,
+        "traps_on": saved.traps_on and saved.has_community,
+        "traps_port": saved.traps_port,
+    }
+
+
+templates.env.globals["send_to_nxray"] = send_to_nxray_card
+
+
+@router.post("/switch-admin/send-to-nxray", response_class=HTMLResponse)
+def switch_admin_send_to_nxray(
+    request: Request,
+    username: str = Depends(operator_required),
+    form: Mapping[str, str] = Depends(form_fields),
+) -> Response:
+    """Point the switch's logging, or its SNMP traps, at NXray's listener (#189). Without
+    confirm=yes, asks first and shows the lines."""
+    require_csrf(request, form.get("csrf", ""))
+    what = form.get("what", "")
+    kept = {key: form.get(key, "").strip() for key in ("what", "address", "vrf")}
+    connection, target, problem = stored_switch(request)
+
+    def refuse(message: str) -> Response:
+        return render_switch_admin_page(request, username, error=message, form=kept)
+
+    if connection is None:
+        return refuse("No switch is set up yet.")
+    if target is None:
+        return refuse(problem or "The switch could not be read.")
+    if not SITE.enabled(connection):
+        return refuse(SITE.off_message)
+    settings = request.app.state.settings
+    with open_db(settings.db_path) as conn:
+        saved = load_message_settings(conn)
+        community = trap_community(conn, settings.secret_key)
+    try:
+        steps = plan_send(what, kept["address"], kept["vrf"] or MESSAGES_VRF, saved, community)
+        changes = [step.build() for step in steps]
+    except (SetupError, ValueError) as exc:
+        return refuse(f"Not changed: {str(exc).rstrip('.')}.")
+    for change in changes:
+        if why := admin_needs(connection, change.scope, change.setting):
+            return refuse(why)
+    if form.get("confirm") != "yes":
+        return templates.TemplateResponse(
+            request,
+            "confirm.html",
+            {
+                "username": username,
+                "title": "Switch admin",
+                "back_url": "/switch-admin",
+                "back_label": "Switch admin",
+                "lines": [
+                    f"Send the switch's {'log messages' if what == 'syslog' else 'SNMP traps'} "
+                    f"to NXray at {kept['address']}.",
+                    "The switch gets these lines:",
+                    *[label for change in changes for label in change.labels],
+                ],
+                "warnings": [],
+                "action": "/switch-admin/send-to-nxray",
+                "fields": kept,
+                "csrf_token": csrf_token(request),
+            },
+        )
+    try:
+        with NxapiClient(target, transport=request.app.state.nxapi_transport) as client:
+            for step in steps:
+                client.configure_switch_admin(
+                    step.scope, step.setting, "set", step.ident, step.values
+                )
+    except NxapiError as exc:
+        refused = redact_secrets(change_refused(exc, target), community)
+        return refuse(refused)
+    with open_db(settings.db_path) as conn:
+        set_unsaved_changes(conn, connection.id, True)
+    words = changes[0].describe
+    note_activity(request, username, "Switch admin", words, connection.host)
+    return render_switch_admin_page(
+        request,
+        username,
+        notice=f"Done: {words} {NOT_SAVED}",
     )

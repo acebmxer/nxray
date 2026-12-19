@@ -17,12 +17,18 @@ from app.dependencies import login_required, operator_required
 from app.nxapi import NxapiClient
 from app.protocols import ProtocolChange
 from app.routes.protocols import ProtocolSite, form_fields, render_site_page, site_change
+from app.switch_connection import ROLE_STORED, SwitchConnection
 from app.system_settings import (
+    POWER_KEYS,
     SYSTEM_SETTINGS,
     build_system_settings_change,
     check_system_settings_place,
     load_system_settings_page,
 )
+from app.system_settings_access import SIGN_IN_KEYS, SIGN_IN_SCOPES
+from app.system_settings_features import TACACS_KEYS
+from app.system_settings_monitor import EVENT_MANAGER_KEYS
+from app.system_settings_more import BOOT_KEYS
 
 router = APIRouter()
 
@@ -31,6 +37,50 @@ SYSTEM_SETTINGS_CHANGES_OFF = (
     "page first, with the broad role or a stored admin login: the limited role has no rules "
     "for them."
 )
+
+
+# Why a line is sent with the switch's admin login. Outside the stored mode the confirm page
+# shows the reason and asks for that login for this one change (#181).
+BOOT_NEEDS_STORED_LOGIN = (
+    "Boot lines need the switch's admin login. NXray's broad role refuses every boot line, so "
+    "that no change made through NXray alone can make the switch start another image."
+)
+
+
+POWER_NEEDS_STORED_LOGIN = (
+    "The switch lets only its admin account change the power and fan lines, as it does a "
+    "restart, so this change needs the switch's admin login."
+)
+
+
+SIGN_IN_NEEDS_STORED_LOGIN = (
+    "This line decides who may sign in to the switch (aaa, radius-server, tacacs-server or "
+    "role), so NXray's broad role refuses it. It needs the switch's admin login."
+)
+
+
+EVENT_MANAGER_NEEDS_STORED_LOGIN = (
+    "Lines starting event manager need the switch's admin login. NXray's broad role refuses "
+    "them, because an EEM policy runs commands as the switch's admin."
+)
+
+
+def system_settings_needs(connection: SwitchConnection, scope: str, setting: str) -> str:
+    """Why a line needs the switch's admin login: a boot line, one of aaa, radius-server and
+    role, an event manager line or a power or fan line, as the broad role or the switch refuses
+    them to NXray's own account ("" when it may send). With the stored admin login it never
+    does; otherwise the page asks for that login on the confirm page."""
+    if connection.role_mode == ROLE_STORED:
+        return ""
+    if setting in BOOT_KEYS:
+        return BOOT_NEEDS_STORED_LOGIN
+    if scope == "system" and setting in POWER_KEYS:
+        return POWER_NEEDS_STORED_LOGIN
+    if setting in SIGN_IN_KEYS or setting in TACACS_KEYS or scope in SIGN_IN_SCOPES:
+        return SIGN_IN_NEEDS_STORED_LOGIN
+    if setting in EVENT_MANAGER_KEYS:
+        return EVENT_MANAGER_NEEDS_STORED_LOGIN
+    return ""
 
 
 def _send(
@@ -53,6 +103,8 @@ SITE = ProtocolSite(
     build=build_system_settings_change,
     send=_send,
     stored_login=True,
+    needs=system_settings_needs,
+    admin_login_once=True,
 )
 
 

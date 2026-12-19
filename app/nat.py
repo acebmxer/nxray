@@ -45,8 +45,9 @@ turned back off. What the switch showed and the page follows:
 * ``ip nat translation timeout|tcp-timeout|udp-timeout|icmp-timeout <60-172800>``; the
   ``no`` forms of the last three need a number (any); ``syn-timeout`` and
   ``finrst-timeout`` are refused while the ``tcp-nat`` region has no space;
-  ``creation-timeout``, ``inactivity-timeout``, ``sampling-timeout`` and ``ip nat log`` are
-  not commands on this switch;
+  ``creation-timeout``, ``inactivity-timeout`` and ``ip nat log`` are not commands on this
+  switch; ``sampling-timeout`` (120-172800) and ``creation-delay`` (0, 250, 500, 750 or 1000)
+  are, in the list the switch gives while ``feature nat`` is on;
 * ``ip nat translation max-entries <1-1023>`` and ``max-entries all-host <1-1023>``, each on
   its own line;
 * ``clear ip nat translation all``, ``clear ip nat translation inside <global> <local>``,
@@ -175,7 +176,7 @@ _INTERFACE = Scope(
 
 _STATIC_PART = (
     "ip nat {side} source static[ {protocol}] {real}[ {real_port}] {translated}"
-    "[ {translated_port}][ vrf {vrf}]"
+    "[ {translated_port}][ vrf {vrf}][ group {group}]"
 )
 
 _STATIC = Scope(
@@ -204,6 +205,28 @@ _STATIC = Scope(
         _port("translated_port", "Translated port"),
         _vrf(),
         Field(
+            "group",
+            "Group",
+            "int",
+            minimum=1,
+            maximum=1024,
+            optional=True,
+            hint="The translation belongs to this group of static translations",
+        ),
+        Field(
+            "dynamic",
+            "Use it as a dynamic translation",
+            "flag",
+            choices=("dynamic",),
+            hint="Only with a group",
+        ),
+        Field(
+            "no_alias",
+            "Do not answer ARP for the translated address",
+            "flag",
+            choices=("no-alias",),
+        ),
+        Field(
             "match_in_vrf",
             "Only for traffic in that VRF",
             "flag",
@@ -216,7 +239,7 @@ _STATIC = Scope(
             choices=("add-route",),
         ),
     ),
-    enter=(_STATIC_PART + "[ {match_in_vrf}][ {add_route}]",),
+    enter=(_STATIC_PART + "[ {dynamic}][ {no_alias}][ {match_in_vrf}][ {add_route}]",),
     create=True,
     create_label="Add a static translation",
     delete=("no " + _STATIC_PART,),
@@ -240,8 +263,14 @@ _POOL = Scope(
             hint="Of the network the addresses are in, such as 24",
             placeholder="24",
         ),
+        Field(
+            "no_alias",
+            "Do not answer ARP for the addresses",
+            "flag",
+            choices=("no-alias",),
+        ),
     ),
-    enter=("ip nat pool {name} {first} {last} prefix-length {length}",),
+    enter=("ip nat pool {name} {first} {last} prefix-length {length}[ {no_alias}]",),
     create=True,
     create_label="Make an address pool",
     delete=("no ip nat pool {name}",),
@@ -391,6 +420,33 @@ _LIMITS = Scope(
             "TCP connections being closed",
             "finrst-timeout",
             "How long a TCP translation stays once its connection closes." + _TCP_NAT_NOTE,
+        ),
+        Setting(
+            key="sampling",
+            label="How often use is sampled",
+            line="ip nat translation sampling-timeout {seconds}",
+            no_line="no ip nat translation sampling-timeout",
+            fields=(
+                Field("seconds", "Seconds", "int", minimum=120, maximum=TIMEOUT_MAX, hint="120 up"),
+            ),
+            group="Timeouts",
+            help="How often the switch checks which translations were used.",
+        ),
+        Setting(
+            key="creation_delay",
+            label="Wait before a new translation",
+            line="ip nat translation creation-delay {milliseconds}",
+            no_line="no ip nat translation creation-delay",
+            fields=(
+                Field(
+                    "milliseconds",
+                    "Milliseconds",
+                    "choice",
+                    choices=("0", "250", "500", "750", "1000"),
+                ),
+            ),
+            group="Timeouts",
+            help="How long the switch waits before it makes a translation for a new flow.",
         ),
         Setting(
             key="max_entries",

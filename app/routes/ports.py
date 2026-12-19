@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from app.db import open_db
 from app.dependencies import (
@@ -21,6 +21,7 @@ from app.dependencies import (
     stored_switch,
     templates,
 )
+from app.exports import csv_response, ports_csv
 from app.face import MODES, color_mode, draw_face, short_device_name, speed_class
 from app.history import RANGE_LABELS, port_charts, range_key
 from app.live import PORTS, port_trail_chart
@@ -236,6 +237,24 @@ def ports_page(
         ticked=tick,
         selected=port,
     )
+
+
+@router.get("/ports.csv")
+def ports_download(
+    request: Request, username: str = Depends(login_required), show: str = "all"
+) -> Response:
+    """``GET /ports.csv?show=``: the ports the page shows for that filter, as a CSV file."""
+    _, _, status, ports, neighbors = _read_ports(request)
+    if ports is None:
+        message = status.message if status else "The switch could not be read."
+        return PlainTextResponse(message, status_code=502)
+    _, shown, _ = ports_summary(ports, neighbors, show if show in FILTERS else "all")
+    channels = {
+        port.name: pc.name
+        for port in shown
+        if neighbors and (pc := neighbors.channel_of(port.name))
+    }
+    return csv_response(ports_csv(shown, channels), "nxray-ports.csv")
 
 
 def live_ports_link(show: str, color: str, port: str = "") -> str:

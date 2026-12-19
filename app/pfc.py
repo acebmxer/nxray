@@ -20,6 +20,11 @@ Quality of Service guide:
   on|off``;
 * switch-wide: ``priority-flow-control watch-dog-interval on|off`` and
   ``priority-flow-control override-interface mode off``.
+
+The watchdog's own timers (``watch-dog interval``, ``shutdown-multiplier``, ``auto-restore``
+and ``fixed-restore multiplier``, ``internal-interface-multiplier``, ``watch-dog forced``)
+are from ``show cli list recurse`` in configuration mode on cisco-25gb (2026-12-13), with
+the ranges it gives; where it gives none, the switch checks the number. Not tried either.
 """
 
 from __future__ import annotations
@@ -85,6 +90,29 @@ _PORT = Scope(
             help="Watches for a class that stays paused for too long (a stuck neighbour) and "
             "drops its packets so the port does not stall.",
         ),
+        Setting(
+            key="watchdog_options",
+            label="PFC watchdog: action and multiplier",
+            line="priority-flow-control watch-dog-interval on[ {disable_action}]"
+            "[ interface-multiplier {multiplier}]",
+            no_line="no priority-flow-control watch-dog-interval",
+            group="Watchdog",
+            fields=(
+                Field("disable_action", "Turn the action off", "flag", choices=("disable-action",)),
+                Field("multiplier", "Interface multiplier", "int", 1, 10, optional=True),
+            ),
+            help="The watchdog on this port, with its action turned off or a multiplier for "
+            "the wait before it acts.",
+        ),
+        Setting(
+            key="send_tlv",
+            label="PFC on, with its TLV",
+            line="priority-flow-control mode on send-tlv",
+            no_line="no priority-flow-control mode",
+            group="Mode",
+            help="Priority flow control on, and the DCBX TLV that announces it is sent.",
+            warning="Changing the mode can briefly drop packets on this port.",
+        ),
     ),
 )
 
@@ -103,6 +131,77 @@ _SWITCH = Scope(
             group="Watchdog",
             fields=(Field("state", "Watchdog", "choice", choices=WATCHDOG),),
             help="Turns the watchdog on or off for every port.",
+        ),
+        Setting(
+            key="watchdog_options",
+            label="PFC watchdog on all ports: action and multiplier",
+            line="priority-flow-control watch-dog-interval on[ {disable_action}]"
+            "[ interface-multiplier {multiplier}]",
+            no_line="no priority-flow-control watch-dog-interval",
+            group="Watchdog",
+            fields=(
+                Field("disable_action", "Turn the action off", "flag", choices=("disable-action",)),
+                Field("multiplier", "Interface multiplier", "int", 1, 10, optional=True),
+            ),
+            help="Turns the watchdog on for every port, with its action turned off or a "
+            "multiplier for the wait before it acts.",
+        ),
+        Setting(
+            key="watchdog_interval",
+            label="Watchdog check interval",
+            line="priority-flow-control watch-dog interval {ms}",
+            no_line="no priority-flow-control watch-dog interval {ms}",
+            group="Watchdog",
+            fields=(Field("ms", "Milliseconds", "int", 100, 1000),),
+            help="How often the watchdog looks for a stalled class. Remove needs the same number.",
+        ),
+        Setting(
+            key="watchdog_shutdown",
+            label="Watchdog shutdown multiplier",
+            line="priority-flow-control watch-dog shutdown-multiplier {multiplier}",
+            no_line="no priority-flow-control watch-dog shutdown-multiplier {multiplier}",
+            group="Watchdog",
+            fields=(Field("multiplier", "Multiplier", "int", 1, 10),),
+            help="How many intervals a class must stay stalled before the watchdog acts. "
+            "Remove needs the same number.",
+        ),
+        Setting(
+            key="watchdog_restore",
+            label="Watchdog restore multiplier",
+            line="priority-flow-control {how} multiplier {multiplier}",
+            no_line="no priority-flow-control {how} multiplier {multiplier}",
+            group="Watchdog",
+            fields=(
+                Field(
+                    "how",
+                    "Restore",
+                    "choice",
+                    choices=("auto-restore", "fixed-restore"),
+                    hint="auto-restore: when the class moves again; fixed-restore: after a "
+                    "fixed time",
+                ),
+                Field("multiplier", "Multiplier", "int", 0, None),
+            ),
+            help="How many intervals the watchdog waits before letting the class through "
+            "again. Remove needs the same number.",
+        ),
+        Setting(
+            key="watchdog_internal",
+            label="Watchdog multiplier for internal ports",
+            line="priority-flow-control watch-dog internal-interface-multiplier {multiplier}",
+            no_line="no priority-flow-control watch-dog internal-interface-multiplier {multiplier}",
+            group="Watchdog",
+            fields=(Field("multiplier", "Multiplier", "int", 0, None),),
+            help="Remove needs the same number.",
+        ),
+        Setting(
+            key="watchdog_forced",
+            label="Force the watchdog",
+            line="priority-flow-control watch-dog forced {state}",
+            no_line="no priority-flow-control watch-dog forced {state}",
+            group="Watchdog",
+            fields=(Field("state", "State", "choice", choices=("on", "off")),),
+            help="Overrides every port's own watchdog setting.",
         ),
         Setting(
             key="override",

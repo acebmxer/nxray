@@ -54,6 +54,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app.config_tools import RUNNING_COMMAND
 from app.monitor import all_port_names
 from app.nxapi import NxapiClient, NxapiCommandError
 from app.protocols import (
@@ -69,6 +70,25 @@ from app.protocols import (
     port_field,
     table_rows,
 )
+from app.qos_more import (
+    CLASS_MAP_MORE,
+    NETWORK_QOS_CLASS_MORE,
+    NQ_MAP_MORE,
+    OTHER_CLASS,
+    POLICY_CLASS_MORE,
+    QUEUING_CLASS_MORE,
+    QUEUING_MAP,
+    TABLE_MAP,
+    extra_places,
+)
+from app.qos_options import (
+    NETWORK_QOS_CLASS_OPTIONS,
+    POLICY_CLASS_OPTIONS,
+    PORT_OPTIONS,
+    QUEUING_CLASS_OPTIONS,
+    SYSTEM_OPTIONS,
+)
+from app.qos_options import SCOPES as OPTION_SCOPES
 from app.switch import text
 
 PAGE_COMMANDS = (
@@ -250,6 +270,7 @@ _CLASS_MAP = Scope(
             ),
             help="Voice and video (RTP) traffic on these UDP ports.",
         ),
+        *CLASS_MAP_MORE,
     ),
 )
 
@@ -311,6 +332,8 @@ _POLICY_CLASS = Scope(
             Field("precedence", "Precedence", "int", minimum=0, maximum=7, hint="0 to 7"),
             "Re-mark the traffic's IP precedence.",
         ),
+        *POLICY_CLASS_MORE,
+        *POLICY_CLASS_OPTIONS,
         Setting(
             key="police",
             label="Limit the rate",
@@ -362,6 +385,7 @@ _PORT = Scope(
             help="Marks and limits the traffic coming in on this port. To take it off, type "
             "the same policy again.",
         ),
+        *PORT_OPTIONS,
     ),
 )
 
@@ -397,6 +421,7 @@ _NQ_MAP = Scope(
             ),
             help="The QoS groups a classification policy sets.",
         ),
+        *NQ_MAP_MORE,
     ),
 )
 
@@ -448,6 +473,8 @@ _NQ_CLASS = Scope(
             warning="Pause changes how the switch treats this traffic once the policy is "
             "applied to the system.",
         ),
+        *NETWORK_QOS_CLASS_MORE,
+        *NETWORK_QOS_CLASS_OPTIONS,
     ),
 )
 
@@ -528,6 +555,8 @@ _Q_CLASS = Scope(
             help="How much the queue holds before it drops. To remove it, type the same "
             "size again.",
         ),
+        *QUEUING_CLASS_MORE,
+        *QUEUING_CLASS_OPTIONS,
     ),
 )
 
@@ -570,6 +599,7 @@ _SYSTEM = Scope(
             help="Applies the classification policy to the traffic coming in on every port.",
             warning="This changes the whole switch, not one port. Not yet tried on a switch.",
         ),
+        *SYSTEM_OPTIONS,
     ),
 )
 
@@ -850,10 +880,16 @@ def parse_counters(body: dict[str, Any]) -> list[tuple[str, ...]]:
     return rows
 
 
-def parse_qos(bodies: list[dict[str, Any]], counters: dict[str, Any] | None = None) -> ProtocolView:
+def parse_qos(
+    bodies: list[dict[str, Any]],
+    counters: dict[str, Any] | None = None,
+    config: str | None = None,
+) -> ProtocolView:
     """The page from the answers, in the order of ``QOS_ANSWERS``: the qos class-maps,
     the qos policy-maps, the network-qos class-maps and policy-maps, the queuing
-    policy-maps, what is applied to each port, what is applied to the system."""
+    policy-maps, what is applied to each port, what is applied to the system. ``config`` is
+    ``show running-config`` as text, where the queuing class-maps and table-maps are read
+    (None: not read)."""
     padded = [*bodies, *({} for _ in range(QOS_ANSWERS - len(bodies)))]
     qos_maps, qos_policies, nq_maps, nq_policies, queuing, brief, system = padded[:QOS_ANSWERS]
     applied = parse_applied(brief)
@@ -903,6 +939,7 @@ def parse_qos(bodies: list[dict[str, Any]], counters: dict[str, Any] | None = No
             applied={},
         ),
     ]
+    instances.extend(extra_places(config))
     system_policies = parse_system(system)
     instances.append(
         Instance(
@@ -981,9 +1018,13 @@ QOS = Protocol(
         _NQ_MAP,
         _NQ_POLICY,
         _NQ_CLASS,
+        QUEUING_MAP,
         _Q_POLICY,
         _Q_CLASS,
+        OTHER_CLASS,
+        TABLE_MAP,
         _SYSTEM,
+        *OPTION_SCOPES,
     ),
     about=(
         "To mark or limit traffic: make a class-map, make a policy-map, add the class to "
@@ -1037,8 +1078,12 @@ def load_qos_page(client: NxapiClient) -> QosPage:
     problems.append(problem)
     counters, problem = _read_or_empty(client, COUNTERS_COMMAND)
     problems.append(problem)
+    try:
+        config: str | None = client.show_text(RUNNING_COMMAND)
+    except NxapiCommandError:
+        config = None
     view = parse_qos(
-        [qos_maps, qos_policies, nq_maps, nq_policies, queuing, applied, system], counters
+        [qos_maps, qos_policies, nq_maps, nq_policies, queuing, applied, system], counters, config
     )
     return QosPage(
         QOS,

@@ -177,6 +177,13 @@ def _basics() -> tuple[Setting, ...]:
     )
 
 
+def _check_translate(values: dict[str, str]) -> None:
+    if not values.get("translate") and not values.get("suppress_fa"):
+        raise ValueError("choose always or never, or tick the forwarding address")
+    if values.get("translate") == "never" and values.get("suppress_fa"):
+        raise ValueError("a router that never translates has no forwarding address to leave out")
+
+
 def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
     """Area types and virtual links (both protocols, router level)."""
     found = [
@@ -223,7 +230,7 @@ def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
         Setting(
             "area_nssa_translate",
             "NSSA translation",
-            "area {area} nssa translate type7 {translate}",
+            "area {area} nssa translate type7[ {translate}][ {suppress_fa}]",
             (
                 _area(),
                 Field(
@@ -231,10 +238,18 @@ def _area_settings(with_routes: bool) -> tuple[Setting, ...]:
                     "Translate",
                     "choice",
                     choices=("always", "never"),
+                    optional=True,
                     hint="Whether this border router turns the NSSA's routes into normal ones",
+                ),
+                _flag(
+                    "suppress_fa",
+                    "Leave out the forwarding address",
+                    "supress-fa",
+                    "The switch spells it supress-fa. Not with never",
                 ),
             ),
             no_line="no area {area} nssa translate type7",
+            check=_check_translate,
             group="Areas",
         ),
         Setting(
@@ -568,16 +583,49 @@ def _restart_settings() -> tuple[Setting, ...]:
     )
 
 
+def _check_max_lsa(values: dict[str, str]) -> None:
+    ignoring = any(values.get(name) for name in ("ignore_time", "ignore_count", "reset_time"))
+    if values.get("lsa_warning") and ignoring:
+        raise ValueError("only warn goes without the ignore settings")
+
+
 def _max_lsa() -> Setting:
     return Setting(
         "max_lsa",
         "Update limit",
-        "max-lsa {max_lsa} [{lsa_threshold}] [{lsa_warning}]",
+        "max-lsa {max_lsa}[ {lsa_threshold}][ ignore-time {ignore_time}]"
+        "[ ignore-count {ignore_count}][ reset-time {reset_time}][ {lsa_warning}]",
         (
             _number("max_lsa", "Most updates", 1, 4294967295),
             Field("lsa_threshold", "Warn at percent", "int", minimum=1, maximum=100, optional=True),
+            Field(
+                "ignore_time",
+                "Ignore neighbors for (minutes)",
+                "int",
+                minimum=1,
+                maximum=1440,
+                optional=True,
+                hint="How long the process ignores the router that sent too many",
+            ),
+            Field(
+                "ignore_count",
+                "Ignore this many times",
+                "int",
+                minimum=1,
+                maximum=4294967295,
+                optional=True,
+            ),
+            Field(
+                "reset_time",
+                "Count again after (minutes)",
+                "int",
+                minimum=1,
+                maximum=1440,
+                optional=True,
+            ),
             _flag("lsa_warning", "Only warn", "warning-only"),
         ),
+        check=_check_max_lsa,
         help="Cap how many updates from other routers this process keeps",
         group="Stub router",
     )
@@ -621,6 +669,79 @@ def _max_metric(version: int) -> Setting:
     )
 
 
+def _ospf_vrf_settings() -> tuple[Setting, ...]:
+    """The lines of a VRF's part of an OSPF process (#174): the VRF-lite and L3VPN domain
+    lines the switch lists inside ``router ospf`` > ``vrf``. The two scopes share their
+    settings, so the process's own form shows them too; the switch refuses them there."""
+    domain = "Domain"
+    return (
+        Setting(
+            "capability_vrf_lite",
+            "VRF-lite capability",
+            "capability vrf-lite[ {evpn}]",
+            (_flag("evpn", "Also for EVPN", "evpn"),),
+            group=domain,
+            help="Let this VRF's part of the process work as a provider edge on its own "
+            "(PE-CE routing without MPLS). Remove needs the same box ticked.",
+        ),
+        Setting(
+            "down_bit_ignore",
+            "Ignore the down bit",
+            "down-bit-ignore",
+            group=domain,
+            help="Accept routes marked down by another provider edge router.",
+        ),
+        Setting(
+            "domain_tag",
+            "Domain tag",
+            "domain-tag {tag_value}",
+            (_number("tag_value", "Tag", 0, 4294967295),),
+            no_line="no domain-tag",
+            group=domain,
+            help="The tag put on external routes this VRF sends into the VPN.",
+        ),
+        Setting(
+            "domain_id",
+            "Domain ID",
+            "domain-id {domain}[ {secondary}]",
+            (
+                Field("domain", "Domain ID", "ipv4", hint="An IPv4 address"),
+                _flag("secondary", "Secondary", "secondary"),
+            ),
+            group=domain,
+            help="The OSPF domain this VRF belongs to, so routes between its sites stay "
+            "inter-area. Remove needs the same ID.",
+        ),
+        Setting(
+            "domain_id_null",
+            "Domain ID: null",
+            "domain-id null[ {secondary}]",
+            (_flag("secondary", "Secondary", "secondary"),),
+            group=domain,
+            help="Use the null domain ID. Remove needs the same box ticked.",
+        ),
+        Setting(
+            "domain_id_type",
+            "Domain ID: type and value",
+            "domain-id type {id_type} value {value}[ {secondary}]",
+            (
+                Field(
+                    "id_type",
+                    "Type",
+                    "choice",
+                    choices=("0005", "0105", "0205", "8005"),
+                    hint="The BGP extended community type",
+                ),
+                Field("value", "Value", "name", hint="Hexadecimal digits, such as 0a000001"),
+                _flag("secondary", "Secondary", "secondary"),
+            ),
+            group=domain,
+            help="Write the domain ID as a BGP extended community of a given type. Remove "
+            "needs the same type and value.",
+        ),
+    )
+
+
 def _ospf_router_settings() -> tuple[Setting, ...]:
     return (
         _router_id(),
@@ -640,6 +761,8 @@ def _ospf_router_settings() -> tuple[Setting, ...]:
         *_restart_settings(),
         _max_metric(4),
         _max_lsa(),
+        *_ospf_more(),
+        *_ospf_vrf_settings(),
     )
 
 
@@ -653,11 +776,286 @@ def _ospfv3_router_settings() -> tuple[Setting, ...]:
         *_restart_settings(),
         _max_metric(6),
         _max_lsa(),
+        *_ospfv3_more(),
     )
 
 
 def _ospfv3_af_settings() -> tuple[Setting, ...]:
-    return (*_route_settings(6), *_area_route_settings(6))
+    return (*_route_settings(6), *_area_route_settings(6), *_ospfv3_af_more())
+
+
+# ---- settings added for the features this switch lacked (#172) ---------------------------
+
+
+def _event_history(prefix: str, kinds: tuple[str, ...], numbered: bool) -> tuple[Setting, ...]:
+    """``<prefix> <kind> [size small|medium|large|disabled]`` (OSPF also takes a number)."""
+    kind = Field("kind", "Events", "choice", choices=kinds)
+    found = [
+        Setting(
+            "event_history",
+            "Event history",
+            f"{prefix} {{kind}} [size {{size}}]",
+            (
+                kind,
+                Field(
+                    "size",
+                    "Size",
+                    "choice",
+                    choices=("small", "medium", "large", "disabled"),
+                    optional=True,
+                    hint="Empty: keep this kind of event with the default size",
+                ),
+            ),
+            no_line=f"no {prefix} {{kind}}",
+            help="Keep a log of one kind of event inside the switch, to read with show "
+            "commands when something goes wrong",
+            group="Event history",
+        )
+    ]
+    if numbered:
+        found.append(
+            Setting(
+                "event_history_entries",
+                "Event history, size in entries",
+                f"{prefix} {{kind}} size {{entries}}",
+                (kind, _number("entries", "Entries", 0, 65535)),
+                no_line=f"no {prefix} {{kind}}",
+                help="The same log, with the size given as a number of entries",
+                group="Event history",
+            )
+        )
+    return tuple(found)
+
+
+_OSPF_HISTORY = (
+    "adjacency",
+    "cli",
+    "event",
+    "flooding",
+    "ha",
+    "hello",
+    "ldp",
+    "lsa",
+    "objstore",
+    "redistribution",
+    "rib",
+    "segrt",
+    "spf",
+    "spf-trigger",
+    "te",
+)
+_OSPFV3_HISTORY = (
+    "adjacency",
+    "cli",
+    "event",
+    "flooding",
+    "ha",
+    "hello",
+    "lsa",
+    "redistribution",
+    "spf",
+    "spf-trigger",
+)
+
+
+def _isolate() -> Setting:
+    return Setting(
+        "isolate",
+        "Isolate this switch",
+        "isolate",
+        help="Take this switch out of the traffic path: it stops attracting traffic while "
+        "its neighbors stay up (for maintenance)",
+        warning="Traffic that crosses this switch moves to other paths.",
+        group="Stub router",
+    )
+
+
+def _discard_routes() -> tuple[Setting, ...]:
+    return tuple(
+        Setting(
+            f"discard_route_{kind}",
+            f"Discard route for {kind} routes",
+            f"discard-route {kind}",
+            help=f"Install a discard route for the summaries this router makes of {kind} "
+            "routes, so traffic to a missing part of a summary is dropped, not looped",
+            group="Routes",
+        )
+        for kind in ("external", "internal")
+    )
+
+
+def _redistribute_lisp() -> Setting:
+    return Setting(
+        "redistribute_lisp",
+        "Redistribute LISP",
+        "redistribute lisp route-map {route_map}",
+        (_route_map(),),
+        help="Advertise LISP routes in OSPF, as the route-map allows",
+        group="Redistribution",
+    )
+
+
+def _nssa_abr_default() -> Setting:
+    return Setting(
+        "default_route_nssa_abr_pbit_clear",
+        "Default route into an NSSA, P-bit clear",
+        "default-route nssa-abr pbit-clear",
+        help="The border router's default route into a not-so-stubby area is not translated "
+        "to other areas",
+        group="Default route",
+    )
+
+
+def _virtual_link_extras(version: int) -> tuple[Setting, ...]:
+    """Settings of a virtual link (and, in OSPF, a sham link), one line each."""
+    area, peer = _area(), Field("peer", "Far router ID", "ipv4")
+    if version == 4:
+        return (
+            Setting(
+                "area_virtual_link_authentication_null",
+                "Virtual link without authentication",
+                "area {area} virtual-link {peer} authentication null",
+                (area, peer),
+                help="Send no authentication on this virtual link, whatever the area uses",
+                group="Areas",
+            ),
+            Setting(
+                "area_sham_link_authentication",
+                "Sham link without authentication",
+                "area {area} sham-link {source} {destination} authentication null",
+                (
+                    area,
+                    Field("source", "This end", "ipv4"),
+                    Field("destination", "Far end", "ipv4"),
+                ),
+                help="Send no authentication on this sham link",
+                group="Areas",
+            ),
+            Setting(
+                "area_sham_link_demand_circuit",
+                "Sham link demand circuit",
+                "area {area} sham-link {source} {destination} demand-circuit",
+                (
+                    area,
+                    Field("source", "This end", "ipv4"),
+                    Field("destination", "Far end", "ipv4"),
+                ),
+                help="Stop sending hellos on this sham link once the neighbors are up",
+                group="Areas",
+            ),
+        )
+    return (
+        Setting(
+            "area_virtual_link_authentication_disable",
+            "Virtual link without authentication",
+            "area {area} virtual-link {peer} authentication disable",
+            (area, peer),
+            help="Send no authentication on this virtual link, whatever the area uses",
+            group="Areas",
+        ),
+        Setting(
+            "area_virtual_link_ipsec",
+            "Virtual link IPsec",
+            "area {area} virtual-link {peer} authentication ipsec spi {spi} {algorithm} {key}",
+            (
+                area,
+                peer,
+                _number("spi", "SPI", 256, 4294967295, "The security policy index, from 256"),
+                Field("algorithm", "Algorithm", "choice", choices=("md5", "sha1")),
+                Field("key", "Key", "secret"),
+            ),
+            no_line="no area {area} virtual-link {peer} authentication",
+            help="Authenticate this virtual link with IPsec",
+            group="Areas",
+        ),
+    )
+
+
+def _ospf_more() -> tuple[Setting, ...]:
+    return (
+        _nssa_abr_default(),
+        *_discard_routes(),
+        _isolate(),
+        Setting(
+            "rfc1583_ios",
+            "RFC 1583, IOS way",
+            "rfc1583compatibility ios-compatibility",
+            help="Choose routes the way a Cisco IOS router does",
+            group="Basics",
+        ),
+        Setting(
+            "mpls_te_area",
+            "MPLS traffic engineering area",
+            "mpls traffic-eng area {area}",
+            (_area(),),
+            help="The area that carries MPLS traffic-engineering information",
+            group="MPLS traffic engineering",
+        ),
+        Setting(
+            "mpls_te_multicast_intact",
+            "MPLS traffic engineering, multicast intact",
+            "mpls traffic-eng multicast-intact",
+            help="Let multicast use the paths traffic-engineering tunnels would hide",
+            group="MPLS traffic engineering",
+        ),
+        Setting(
+            "mpls_te_router_id",
+            "MPLS traffic engineering router ID",
+            "mpls traffic-eng router-id {source}",
+            (Field("source", "Interface", "source", hint="Its address is the TE router ID"),),
+            help="The interface whose address names this router for traffic engineering",
+            group="MPLS traffic engineering",
+        ),
+        _redistribute_lisp(),
+        *_event_history("ip ospf event-history", _OSPF_HISTORY, numbered=True),
+        *_virtual_link_extras(4),
+    )
+
+
+def _ospfv3_more() -> tuple[Setting, ...]:
+    return (
+        *_discard_routes(),
+        _isolate(),
+        Setting(
+            "authentication_ipsec_spi",
+            "IPsec authentication",
+            "authentication ipsec spi {spi}",
+            (_number("spi", "SPI", 256, 4294967295, "The security policy index, from 256"),),
+            no_line="no authentication ipsec spi",
+            help="Authenticate this process's packets with IPsec, using this index",
+            group="Authentication",
+        ),
+        Setting(
+            "authentication_ipsec_spi_key",
+            "IPsec authentication with a key",
+            "authentication ipsec spi {spi} {algorithm} {key}",
+            (
+                _number("spi", "SPI", 256, 4294967295, "The security policy index, from 256"),
+                Field("algorithm", "Algorithm", "choice", choices=("md5", "sha1")),
+                Field("key", "Key", "secret"),
+            ),
+            no_line="no authentication ipsec spi",
+            help="The same, with the algorithm and key",
+            group="Authentication",
+        ),
+        *_event_history("ospfv3 event-history", _OSPFV3_HISTORY, numbered=False),
+        *_virtual_link_extras(6),
+    )
+
+
+def _ospfv3_af_more() -> tuple[Setting, ...]:
+    return (
+        _nssa_abr_default(),
+        _redistribute_lisp(),
+        Setting(
+            "redistribute_srv6",
+            "Redistribute SRv6 locators",
+            "redistribute srv6 locator route-map {route_map}",
+            (_route_map(),),
+            help="Advertise SRv6 locators in OSPFv3, as the route-map allows",
+            group="Redistribution",
+        ),
+    )
 
 
 # ---- interface settings -----------------------------------------------------------
@@ -794,17 +1192,51 @@ def _interface_settings(version: int) -> tuple[Setting, ...]:
         ),
     ]
     if version == 6:
-        found.append(
+        found += [
             Setting(
                 "instance",
                 "Instance ID",
                 "ospfv3 instance {instance}",
                 (_number("instance", "Instance", 0, 255, "Default 0; both ends must match"),),
                 group="OSPF on this interface",
-            )
-        )
+            ),
+            Setting(
+                "auth_disable",
+                "No authentication here",
+                "ospfv3 authentication disable",
+                help="Leave this interface out when the area asks for authentication.",
+                group="Authentication",
+            ),
+            Setting(
+                "auth_ipsec",
+                "IPsec authentication",
+                "ospfv3 authentication ipsec spi {spi} {algorithm} {key}",
+                (
+                    _number(
+                        "spi",
+                        "SPI",
+                        256,
+                        4294967295,
+                        "The security parameter index; both ends must match",
+                    ),
+                    Field("algorithm", "Algorithm", "choice", choices=("md5", "sha1")),
+                    Field("key", "Key", "secret"),
+                ),
+                no_line="no ospfv3 authentication ipsec spi {spi}",
+                help="Sign every OSPFv3 packet on this interface with an IPsec key.",
+                warning="The neighbor must use the same SPI, algorithm and key, or it drops out.",
+                group="Authentication",
+            ),
+        ]
         return tuple(found)
     found += [
+        Setting(
+            "advertise_subnet",
+            "Advertise the real subnet (loopback)",
+            "ip ospf advertise-subnet",
+            help="Advertise a loopback with its own prefix length instead of as a /32 host route.",
+            group="OSPF on this interface",
+        ),
         Setting(
             "authentication",
             "Authentication",

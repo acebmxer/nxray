@@ -182,6 +182,15 @@ _SWITCH = Scope(
             warning="Turning segment routing off deletes its settings and prefix SIDs.",
         ),
         Setting(
+            key="segment_routing_te",
+            label="Turn on segment routing traffic engineering",
+            line="feature mpls segment-routing traffic-engineering",
+            group="Turn MPLS on",
+            help="Segment routing traffic engineering (policies and PCE) on top of segment "
+            "routing. The switch warns when segment routing is not on.",
+            warning="Turning it off deletes its policies.",
+        ),
+        Setting(
             key="l3vpn",
             label="Turn on Layer 3 VPNs",
             line="feature mpls l3vpn",
@@ -284,6 +293,24 @@ _SEGMENT_ROUTING = Scope(
             help="The labels segment routing hands out; the same block on every switch of "
             "the network. Removing it goes back to 16000 to 23999.",
             warning="Changing the global block restarts BGP: traffic stops for a few seconds.",
+        ),
+        Setting(
+            key="srgb_cleanup",
+            label="Wait before old labels are freed",
+            line="timers srgb cleanup {seconds}",
+            no_line="no timers srgb cleanup",
+            group="Labels",
+            fields=(Field("seconds", "Seconds", "int", minimum=1, maximum=3600),),
+            help="After the global block changes, how long the old labels stay.",
+        ),
+        Setting(
+            key="srgb_retry",
+            label="Wait before asking for labels again",
+            line="timers srgb retry {seconds}",
+            no_line="no timers srgb retry",
+            group="Labels",
+            fields=(Field("seconds", "Seconds", "int", minimum=1, maximum=3600),),
+            help="When the label block could not be had, how long to wait before trying again.",
         ),
     ),
 )

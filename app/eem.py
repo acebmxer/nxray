@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -84,7 +85,12 @@ def _label() -> Field:
 
 
 def _event(
-    key: str, label: str, line: str, fields: tuple[Field, ...] = (), hint: str = ""
+    key: str,
+    label: str,
+    line: str,
+    fields: tuple[Field, ...] = (),
+    hint: str = "",
+    check: Callable[[dict[str, str]], None] | None = None,
 ) -> Setting:
     return Setting(
         key=key,
@@ -93,6 +99,7 @@ def _event(
         group="Events",
         fields=fields,
         help=hint,
+        check=check,
     )
 
 
@@ -118,6 +125,188 @@ _TAG = Field(
     maximum=29,
     optional=True,
     hint="Needed when the applet has more than one event",
+)
+
+_MODULE = Field(
+    "module",
+    "Module",
+    "choice",
+    choices=("all", *(str(n) for n in range(1, 31))),
+    hint="all, or a module number: this switch has module 1",
+)
+_MODULE_FAILURES = (
+    "any",
+    "registration-timeout",
+    "registration-failure",
+    "runtime-diag-failure",
+    "runtime-diag-timeout",
+    "image-download-failed",
+    "lc-ready-timeout",
+    "insertion-seq-failure",
+    "unexpected-registration",
+    "lc-failed",
+    "lc-not-responding",
+    "lc-sw-failure",
+    "upgrade-srg-not-compatible",
+    "sequence-timeout",
+    "image-upgrade-failed",
+    "hitless-upgrade-seq-timeout",
+    "srg-info-resp-timeout",
+    "addon-sequence-failure",
+    "hitless-upgrade-reg-failure",
+    "hitless-upgrade-diag-failure",
+    "hitless-upgrade-procmgr-notif",
+    "hitless-upgrade-failure",
+)
+_WINDOW = Field("window", "Within (seconds)", "int", 0, 10000000, optional=True)
+_THRESHOLDS = ("any", "major", "minor")
+
+
+def _check_temperature(values: dict[str, str]) -> None:
+    if not values["module"] and not values["sensor"]:
+        raise ValueError("give the module, the sensor, or both")
+    if values["sensor"] and not values["module"] and int(values["sensor"]) > 8:
+        raise ValueError("a sensor is 1 to 8")
+
+
+def _check_snmp_exit(values: dict[str, str]) -> None:
+    if bool(values["exit_op"]) != bool(values["exit"]):
+        raise ValueError("Exit comparison and exit value go together: fill in both or neither")
+    if (values["exit_comb"] or values["exit_time"]) and not values["exit_op"]:
+        raise ValueError("Exit combination and exit time need the exit comparison and value")
+
+
+# Events the first version of the page left out. Each is the line the switch lists; none was
+# tried on a switch.
+_MORE_EVENTS = (
+    _event(
+        "module_number",
+        "A module comes or goes (one module or all)",
+        "event module[ tag {tag}] status {status} module {module}",
+        (
+            _TAG,
+            Field("status", "Status", "choice", choices=("online", "offline", "any")),
+            _MODULE,
+        ),
+        "Use this for a numbered module, or to give the event a tag.",
+    ),
+    _event(
+        "module_failure",
+        "A module fails",
+        "event module-failure[ tag {tag}] type {failure} module {module} count {count}"
+        "[ time {window}]",
+        (
+            _TAG,
+            Field("failure", "Failure", "choice", choices=_MODULE_FAILURES),
+            _MODULE,
+            Field("count", "Times", "int", 0, 4294967295),
+            _WINDOW,
+        ),
+    ),
+    _event(
+        "gold",
+        "A GOLD diagnostic test fails",
+        "event gold module {module} test {test}[ severity {severity}] testing-type {testing} "
+        "consecutive-failure {count}",
+        (
+            _MODULE,
+            Field(
+                "test", "Test", "name", maximum=29, hint="A GOLD test's name, such as PortLoopback"
+            ),
+            Field(
+                "severity",
+                "Severity",
+                "choice",
+                choices=("minor", "moderate", "major"),
+                optional=True,
+            ),
+            Field("testing", "Testing type", "choice", choices=("scheduled", "monitoring")),
+            Field("count", "Failures in a row", "int", 1, 1000),
+        ),
+    ),
+    _event(
+        "link_flap",
+        "Internal links flap",
+        "event internal-link-flap count {count}[ time {window}]",
+        (Field("count", "Times", "int", 0, 65000), _WINDOW),
+    ),
+    _event(
+        "neighbor_discovery",
+        "A neighbor appears or goes (CDP)",
+        "event[ tag {tag}] neighbor-discovery interface {interface} cdp {change}",
+        (
+            _TAG,
+            Field(
+                "interface", "Interface", "ifname", hint="A port, port-channel or VLAN interface"
+            ),
+            Field("change", "When", "choice", choices=("all", "add", "delete", "update")),
+        ),
+    ),
+    _event(
+        "power_over_budget", "The power supplies cannot carry the load", "event poweroverbudget"
+    ),
+    _event(
+        "snmp",
+        "An SNMP value crosses a value",
+        "event snmp[ tag {tag}] oid {oid} get-type {get_type} entry-op {entry_op} "
+        "entry-val {entry}[ exit-comb {exit_comb}][ exit-op {exit_op} exit-val {exit}]"
+        "[ exit-time {exit_time}] poll-interval {poll}",
+        (
+            _TAG,
+            Field("oid", "Object ID", "text", maximum=120, hint="Such as 1.3.6.1.2.1.2.2.1.8.1"),
+            Field("get_type", "Read", "choice", choices=("exact", "next")),
+            Field("entry_op", "Compared", "choice", choices=OPS),
+            Field("entry", "Value", "int", 0, 9223372036854775807),
+            Field("exit_comb", "Exit combination", "choice", choices=("and", "or"), optional=True),
+            Field("exit_op", "Exit compared", "choice", choices=OPS, optional=True),
+            Field("exit", "Exit value", "int", 0, 9223372036854775807, optional=True),
+            Field("exit_time", "Exit time (seconds)", "int", 0, 4294967295, optional=True),
+            Field("poll", "Read every (seconds)", "int", 1, 4294967295),
+        ),
+        check=_check_snmp_exit,
+    ),
+    _event(
+        "sysmgr_memory",
+        "The system manager sees memory run low",
+        "event sysmgr memory[ module {module}] major {major} minor {minor} clear {clear}",
+        (
+            Field("module", "Module", "int", 1, 30, optional=True),
+            Field("major", "Major at (percent)", "int", 1, 99),
+            Field("minor", "Minor at (percent)", "int", 1, 99),
+            Field("clear", "Clear at (percent)", "int", 1, 99),
+        ),
+    ),
+    _event(
+        "sysmgr_switchover",
+        "The system manager switches over",
+        "event sysmgr switchover count {count} time {window}",
+        (
+            Field("count", "Times", "int", 1, 65000),
+            Field("window", "Within (seconds)", "int", 1, 4294967295),
+        ),
+    ),
+    _event(
+        "temperature_where",
+        "A module or sensor temperature alarm",
+        "event temperature[ module {module}][ sensor {sensor}] threshold {level}",
+        (
+            Field("module", "Module", "int", 1, 30, optional=True),
+            Field("sensor", "Sensor", "int", 1, 8, optional=True),
+            Field("level", "Alarm", "choice", choices=_THRESHOLDS),
+        ),
+        check=_check_temperature,
+    ),
+    _event(
+        "test",
+        "A test pattern matches",
+        'event test[ tag {tag}] match "{pattern}"[ count {count}][ time {window}]',
+        (
+            _TAG,
+            Field("pattern", "Pattern", "quoted", maximum=80),
+            Field("count", "Times", "int", 1, 4294967295, optional=True),
+            _WINDOW,
+        ),
+    ),
 )
 
 _APPLET = Scope(
@@ -165,22 +354,72 @@ _APPLET = Scope(
         _event(
             "syslog",
             "A log message",
-            'event syslog[ occurs {count}] pattern "{pattern}"',
+            "event syslog[ tag {tag}][ occurs {count}][ period {period}][ priority {priority}]"
+            ' pattern "{pattern}"',
             (
+                _TAG,
                 Field("count", "Times", "int", 1, 65000, optional=True),
+                Field(
+                    "period",
+                    "Within (seconds)",
+                    "int",
+                    0,
+                    4294967295,
+                    optional=True,
+                    hint="How long the times may take",
+                ),
+                Field(
+                    "priority",
+                    "Priority",
+                    "choice",
+                    choices=PRIORITIES,
+                    optional=True,
+                    hint="Only messages of this priority",
+                ),
                 Field("pattern", "Message (a pattern)", "quoted", maximum=80),
             ),
         ),
         _event(
             "timer",
             "A timer",
-            "event timer {kind} time {seconds} name {name}",
+            "event timer[ tag {tag}] {kind} time {seconds} name {name}",
             (
+                _TAG,
                 Field("kind", "Kind", "choice", choices=("countdown", "watchdog")),
                 _SECONDS,
                 Field("name", "Timer name", "name", maximum=29),
             ),
             "countdown: once; watchdog: again and again. Needs evmed.",
+        ),
+        _event(
+            "timer_absolute",
+            "A time of day",
+            "event timer[ tag {tag}] absolute time {time}[ name {name}]",
+            (
+                _TAG,
+                Field("time", "Time", "hhmmss", hint="Once, at this time of day: 14:30:00"),
+                Field("name", "Timer name", "name", maximum=29, optional=True),
+            ),
+            "Needs evmed.",
+        ),
+        _event(
+            "timer_cron",
+            "A schedule like cron's",
+            'event timer[ tag {tag}] cron cron-entry "{entry}"[ name {name}]',
+            (
+                _TAG,
+                Field(
+                    "entry",
+                    "Schedule",
+                    "quoted",
+                    maximum=80,
+                    placeholder="0 6 * * *",
+                    hint="Minute hour day month weekday, as cron writes them: 0 6 * * * is "
+                    "every day at 6:00",
+                ),
+                Field("name", "Timer name", "name", maximum=29, optional=True),
+            ),
+            "Needs evmed.",
         ),
         _event(
             "oir",
@@ -230,9 +469,10 @@ _APPLET = Scope(
         _event(
             "counter",
             "A counter crosses a value",
-            "event counter name {counter} entry-val {entry} entry-op {op}"
+            "event counter[ tag {tag}] name {counter} entry-val {entry} entry-op {op}"
             "[ exit-val {exit} exit-op {exit_op}]",
             (
+                _TAG,
                 Field("counter", "Counter", "name", maximum=28),
                 Field("entry", "Value", "int", 0, 2147483647),
                 Field("op", "Compared", "choice", choices=OPS),
@@ -251,7 +491,14 @@ _APPLET = Scope(
             ),
             "For an applet that overrides a system policy.",
         ),
-        _event("none", "No event (run by hand)", "event none", (), "Needs evmed."),
+        _event(
+            "none",
+            "No event (run by hand)",
+            "event none[ tag {tag}]",
+            (_TAG,),
+            "Needs evmed. A tag lets other lines of the applet refer to the event.",
+        ),
+        *_MORE_EVENTS,
         _action(
             "log",
             "Log a message",
@@ -307,6 +554,83 @@ _APPLET = Scope(
             "action {label} reload",
             warning="When the event happens the switch restarts, and every port goes down "
             "for a few minutes.",
+        ),
+        _action(
+            "reload_force",
+            "Restart the switch (without asking), or one module",
+            "action {label} reload[ module {module}] force",
+            (Field("module", "Module", "int", 1, 32, optional=True, hint="Empty: the switch"),),
+            warning="When the event happens the switch restarts at once, and every port goes "
+            "down for a few minutes.",
+        ),
+        _action(
+            "overbudget_shut",
+            "Shut a module down when the power runs short",
+            "action {label} overbudgetshut[ module {module}]",
+            (
+                Field(
+                    "module",
+                    "Module",
+                    "numlist",
+                    1,
+                    32,
+                    optional=True,
+                    hint="A number or a range such as 1-2; empty: the switch decides",
+                ),
+            ),
+            help="For an applet whose event is the power running over budget.",
+        ),
+        _action(
+            "force_shut",
+            "Shut down by force, with a reason",
+            "action {label} forceshut[ module {module}] reset-reason {reason}",
+            (
+                Field("module", "Module", "int", 1, 32, optional=True, hint="Empty: the switch"),
+                Field(
+                    "reason",
+                    "Reason",
+                    "name",
+                    maximum=64,
+                    hint="One word, shown as the reset reason",
+                ),
+            ),
+            warning="When the event happens the switch (or the module) shuts down at once.",
+        ),
+        _action(
+            "trap_numbers",
+            "Send an SNMP trap with numbers",
+            'action {label} snmp-trap[ intdata1 {int1}][ intdata2 {int2}][ strdata "{data}"]',
+            (
+                Field("int1", "First number", "int", 0, 4294967295, optional=True),
+                Field("int2", "Second number", "int", 0, 4294967295, optional=True),
+                Field("data", "Text", "quoted", maximum=80, optional=True),
+            ),
+            help="The trap carries the numbers and the text that are filled in.",
+        ),
+        _action(
+            "collect",
+            "Collect debugging information",
+            "action {label} collect {yaml}[ rate-limit {rate}][ purge-time {purge}] {component}",
+            (
+                Field("yaml", "YAML file", "name", maximum=64, hint="Names what to collect"),
+                Field("rate", "Rate limit", "int", 1, 65000, optional=True),
+                Field("purge", "Purge time", "int", 1, 65000, optional=True),
+                Field("component", "Component", "name", maximum=64),
+            ),
+            help="Collects the debugging information the YAML file lists, for the component. "
+            "The value names are the ones the switch's own syntax help gives.",
+        ),
+        _action(
+            "collect_disable",
+            "Stop collecting debugging information",
+            "action {label} collect disable",
+        ),
+        _action(
+            "eem_test",
+            "Run an EEM test",
+            "action {label} eem test {param}",
+            (Field("param", "Parameter", "int", 0, 4294967295),),
+            help="The switch's own syntax help calls the value param and says no more.",
         ),
     ),
 )

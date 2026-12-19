@@ -271,10 +271,12 @@ def _per_family(
     help: str = "",
     group: str = "Settings",
     families: tuple[str, ...] = ("ip", "ipv6"),
+    no_line: str | None = None,
 ) -> tuple[Setting, ...]:
     """The IPv4 line (``line`` starts with ``ip ``) and its ``ipv6`` twin.
 
-    The IPv4 one keeps ``key``; the IPv6 one gets ``key`` + "6".
+    The IPv4 one keeps ``key``; the IPv6 one gets ``key`` + "6". ``no_line`` is the IPv4 remove
+    line when it is not ``no`` and the line (it starts with ``no ip ``).
     """
     found = []
     for family in families:
@@ -284,6 +286,9 @@ def _per_family(
                 f"{label} ({'IPv4' if family == 'ip' else 'IPv6'})",
                 line if family == "ip" else "ipv6 " + line[3:],
                 tuple(fields),
+                no_line=(
+                    no_line if family == "ip" or no_line is None else "no ipv6 " + no_line[6:]
+                ),
                 help=help,
                 group=group,
             )
@@ -561,7 +566,192 @@ _EIGRP_ROUTER = (
     ),
 )
 
+# ---- settings added for the features this switch lacked (#172) ---------------------------
+
+
+def _isolate() -> Setting:
+    return _simple(
+        "isolate",
+        "Isolate this switch",
+        "isolate",
+        help="Take this switch out of the traffic path: it stops attracting traffic while "
+        "its neighbors stay up (for maintenance).",
+        group="Maintenance",
+        warning="Traffic that crosses this switch moves to other paths.",
+    )
+
+
+_STUB_WORDS = ("direct", "static", "summary", "redistributed")
+
+
+def _check_stub_words(values: dict[str, str]) -> None:
+    words = values.get("stub_words", "").split()
+    if not words:
+        raise ValueError("Advertise needs at least one of: " + ", ".join(_STUB_WORDS))
+    if len(set(words)) != len(words) or any(w not in _STUB_WORDS for w in words):
+        raise ValueError(
+            "Advertise is some of " + ", ".join(_STUB_WORDS) + ", each once, with spaces between"
+        )
+
+
+_EIGRP_MORE = (
+    _isolate(),
+    _simple(
+        "suppress_fib_pending",
+        "Advertise only routes already in hardware",
+        "suppress-fib-pending",
+        help="Wait until a route is programmed in the forwarding table before telling "
+        "neighbors about it.",
+        group="Resilience",
+    ),
+    Setting(
+        "stub_words",
+        "Stub router, which routes",
+        "stub {stub_words} [leak-map {leak_map}]",
+        (
+            Field(
+                "stub_words",
+                "Advertise",
+                "text",
+                hint="Some of direct, static, summary, redistributed; each once, in any order",
+                placeholder="direct static summary",
+            ),
+            _route_map(optional=True, name="leak_map"),
+        ),
+        no_line="no stub",
+        check=_check_stub_words,
+        help="The same as Stub router, with any mix of routes in any order.",
+        group="Stub",
+    ),
+)
+
+_ISIS_HISTORY = (
+    "adjacency",
+    "cli",
+    "csnp",
+    "df",
+    "dis",
+    "events",
+    "graceful",
+    "ha",
+    "iih",
+    "lsp-flood",
+    "lsp-gen",
+    "mtr",
+    "perf",
+    "psnp",
+    "redist",
+    "spf-leaf",
+    "spf-tree",
+    "tlv",
+    "urib",
+)
+
+_ISIS_MORE = (
+    _isolate(),
+    Setting(
+        "event_history",
+        "Event history",
+        "isis event-history {kind} size {size}",
+        (
+            _choice("kind", "Events", _ISIS_HISTORY),
+            _choice("size", "Size", ("small", "medium", "large", "disabled")),
+        ),
+        no_line="no isis event-history {kind}",
+        help="Keep a log of one kind of event inside the switch, to read with show commands "
+        "when something goes wrong.",
+        group="Event history",
+    ),
+    Setting(
+        "distribute_link_state",
+        "Send the link-state map to a controller",
+        "distribute link-state [instance-id {instance}] [level {level}] [throttle {throttle}]",
+        (
+            _number("instance", "Instance ID", 1, 4294967295, optional=True),
+            _level(optional=True),
+            _number("throttle", "Throttle (s)", 1, 50, optional=True),
+        ),
+        help="Share this process's link-state database (BGP link-state or a controller reads it).",
+        group="Advanced",
+    ),
+    _simple(
+        "metric_style_transition",
+        "Both metric styles",
+        "metric-style transition",
+        help="Send and accept both narrow and wide metrics while a network moves from one to "
+        "the other.",
+        group="Metric",
+    ),
+    Setting(
+        "queue_limit_retransmit",
+        "Retransmit queue size",
+        "queue-limit retransmit {packets}",
+        (_number("packets", "Packets", 200, 65535),),
+        help="How many packets wait to be sent again to a neighbor that did not answer.",
+        group="Advanced",
+    ),
+    _simple(
+        "queue_limit_retransmit_unlimited",
+        "Retransmit queue without limit",
+        "queue-limit retransmit unlimited",
+        group="Advanced",
+    ),
+)
+
+_ISIS_AF_MORE = (
+    Setting(
+        "advertise_interface",
+        "Advertise an interface's address",
+        "advertise interface {source} [{level}]",
+        (
+            Field("source", "Interface", "source", hint="Its address is advertised, as a route"),
+            _level(optional=True),
+        ),
+        help="Put an interface's address in the routing table of the other routers even "
+        "though IS-IS does not run on it.",
+        group="Routes",
+    ),
+)
+
+_ISIS_AF6_MORE = (
+    Setting(
+        "multi_topology",
+        "Separate IPv6 topology",
+        "multi-topology [{transition}]",
+        (Field("transition", "Also the old way", "flag", choices=("transition",)),),
+        help="Calculate IPv6 routes on their own map, apart from IPv4 (the IPv6 family only).",
+        group="Advanced",
+    ),
+)
+
+
 _EIGRP_TAG = _tag()
+
+# #173: interface lines the switch lists for EIGRP once it is on.
+_EIGRP_INTERFACE_MORE = (
+    *_per_family(
+        "mtu",
+        "Largest packet",
+        "ip mtu eigrp {tag} {bytes}",
+        (_EIGRP_TAG, _number("bytes", "Bytes", 210, 16384, hint="Default 1500")),
+        help="The biggest EIGRP packet this interface sends.",
+        group="Timers",
+    ),
+    *_per_family(
+        "offset_list",
+        "Offset list",
+        "ip offset-list eigrp {tag} {list_kind} {list_name} {direction} {offset}",
+        (
+            _EIGRP_TAG,
+            *_list_fields(),
+            _number("offset", "Add to the metric", 0, 2147483647),
+        ),
+        no_line="no ip offset-list eigrp {tag} {list_kind} {list_name} {direction}",
+        help="Add to the metric of the routes the list permits, heard here or sent from here, "
+        "to make that path less liked.",
+        group="Routes",
+    ),
+)
 
 _EIGRP_INTERFACE = (
     *_per_family(
@@ -650,8 +840,18 @@ _EIGRP_INTERFACE = (
     *_per_family(
         "delay",
         "Delay for the metric",
-        "ip delay eigrp {tag} {delay}",
-        (_EIGRP_TAG, _number("delay", "Tens of microseconds", 1, 16777215)),
+        "ip delay eigrp {tag} {delay}[ {picoseconds}]",
+        (
+            _EIGRP_TAG,
+            _number("delay", "Tens of microseconds", 1, 16777215),
+            Field(
+                "picoseconds",
+                "Count in picoseconds",
+                "flag",
+                choices=("picoseconds",),
+                hint="Tick it and the number above is in picoseconds, not tens of microseconds",
+            ),
+        ),
         group="Metric",
     ),
     *_per_family(
@@ -683,9 +883,9 @@ _EIGRP_INTERFACE = (
 _EIGRP_PROCESS, _EIGRP_VRF, _EIGRP_AF = _router_scopes(
     "eigrp",
     "EIGRP",
-    _EIGRP_ROUTER,
-    _EIGRP_ROUTER,
-    _EIGRP_ROUTER,
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
+    (*_EIGRP_ROUTER, *_EIGRP_MORE),
     "Removes the process and every setting in it. Interfaces keep their own "
     "EIGRP lines until they are removed too.",
 )
@@ -935,7 +1135,7 @@ EIGRP = Protocol(
         _EIGRP_PROCESS,
         _EIGRP_VRF,
         _EIGRP_AF,
-        _interface_scope(_EIGRP_INTERFACE, "EIGRP lines on one interface."),
+        _interface_scope(_EIGRP_INTERFACE + _EIGRP_INTERFACE_MORE, "EIGRP lines on one interface."),
     ),
     about="Make a process, give it an AS number, then turn EIGRP on for each "
     "interface. IPv6 needs the IPv6 address family and its own AS number.",
@@ -991,6 +1191,18 @@ _RIP_AF = (
 )
 
 _RIP_TAG = _tag()
+
+# #173: interface lines the switch lists for RIP once it is on.
+_RIP_INTERFACE_MORE = (
+    *_per_family(
+        "offset_list",
+        "Offset list",
+        "ip rip offset-list {offset}",
+        (_number("offset", "Add to the metric", 1, 15),),
+        help="Add this to the metric of the routes on this interface, to make the path less liked.",
+        group="Routes",
+    ),
+)
 
 _RIP_INTERFACE = (
     *_per_family(
@@ -1063,7 +1275,7 @@ _RIP_INTERFACE = (
 _RIP_PROCESS_SCOPE, _RIP_VRF, _RIP_AF_SCOPE = _router_scopes(
     "rip",
     "RIP",
-    _RIP_PROCESS,
+    (*_RIP_PROCESS, _isolate()),
     (_RIP_SHUTDOWN,),
     _RIP_AF,
     "Removes the process and every setting in it. Interfaces keep their own "
@@ -1269,7 +1481,7 @@ RIP = Protocol(
         _RIP_PROCESS_SCOPE,
         _RIP_VRF,
         _RIP_AF_SCOPE,
-        _interface_scope(_RIP_INTERFACE, "RIP lines on one interface."),
+        _interface_scope(_RIP_INTERFACE + _RIP_INTERFACE_MORE, "RIP lines on one interface."),
     ),
     about="Make a process, add the IPv4 (or IPv6) address family, then turn RIP on "
     "for each interface. RIP suits small, simple networks; it counts at most 15 hops.",
@@ -1531,6 +1743,26 @@ _ISIS_AF = (
 
 _ISIS_TAG = _tag()
 
+# #173: interface lines the switch lists for IS-IS once it is on.
+_ISIS_INTERFACE_MORE = (
+    Setting(
+        "mtu_check",
+        "Check the MTU of hellos",
+        "isis mtu-check [{level}]",
+        (_level(optional=True),),
+        help="Refuse a neighbor whose hello shows a different MTU.",
+        group="IS-IS on this interface",
+    ),
+    Setting(
+        "retransmit_throttle",
+        "LSP resend throttle",
+        "isis retransmit-throttle-interval {ms}",
+        (_number("ms", "Milliseconds", 20, 65535),),
+        help="The shortest wait between two resent LSPs on this interface.",
+        group="Timers",
+    ),
+)
+
 _ISIS_INTERFACE = (
     Setting(
         "ip_router",
@@ -1633,6 +1865,14 @@ _ISIS_INTERFACE = (
         help="On by default: pad hellos to the full MTU, to catch MTU mismatches.",
         group="Timers",
     ),
+    _simple(
+        "hello_padding_always",
+        "Pad hellos always",
+        "isis hello-padding always",
+        help="Pad every hello, also once the adjacency is up. The switch lists the form "
+        "`no isis hello-padding always` for it.",
+        group="Timers",
+    ),
     Setting(
         "auth_type",
         "Authentication type",
@@ -1670,6 +1910,13 @@ _ISIS_INTERFACE = (
         group="Advanced",
     ),
     _simple("bfd", "BFD (IPv4)", "isis bfd", group="Advanced"),
+    _simple(
+        "bfd_disable",
+        "Turn BFD off here",
+        "isis bfd disable",
+        help="Keep BFD off on this interface although IS-IS runs BFD on every interface.",
+        group="Advanced",
+    ),
     _simple("bfd6", "BFD (IPv6)", "isis ipv6 bfd", group="Advanced"),
     _simple(
         "shutdown",
@@ -1684,9 +1931,9 @@ _ISIS_INTERFACE = (
 _ISIS_PROCESS, _ISIS_VRF, _ISIS_AF_SCOPE = _router_scopes(
     "isis",
     "IS-IS",
-    _ISIS_ROUTER,
-    _ISIS_ROUTER,
-    _ISIS_AF,
+    (*_ISIS_ROUTER, *_ISIS_MORE),
+    (*_ISIS_ROUTER, *_ISIS_MORE),
+    (*_ISIS_AF, *_ISIS_AF_MORE, *_ISIS_AF6_MORE),
     "Removes the process and every setting in it. Interfaces keep their own "
     "IS-IS lines until they are removed too.",
 )
@@ -1928,7 +2175,7 @@ ISIS = Protocol(
         _ISIS_PROCESS,
         _ISIS_VRF,
         _ISIS_AF_SCOPE,
-        _interface_scope(_ISIS_INTERFACE, "IS-IS lines on one interface."),
+        _interface_scope(_ISIS_INTERFACE + _ISIS_INTERFACE_MORE, "IS-IS lines on one interface."),
     ),
     about="Make a process, give it a NET, then turn IS-IS on for each interface "
     "(IPv4 and IPv6 separately).",

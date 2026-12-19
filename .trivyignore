@@ -14,3 +14,24 @@
 # 0.62.0 or later; Trivy does not warn about an ignore that is no longer
 # needed, so re-check when Compose releases a newer version.
 CVE-2026-78661
+
+# CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049,
+# CVE-2026-97050, CVE-2026-97053: golang.org/x/net v0.60.0 and the Go standard
+# library v1.27.4 inside the same Docker Compose plugin. Fixed in x/net 0.64.0
+# and Go 1.26.12 / 1.27.5, but the newest Compose in Docker's apt repository
+# (5.8.1, checked 2026-12-17) is built with the older ones. They are denial of
+# service or information leaks in HTTP client and server code paths (very large
+# Unicode hostnames, a backend sending very many trailers, crafted
+# Content-Type / Content-Disposition headers, an error-reporting option,
+# an HTTPS proxy). The plugin serves nothing and only talks to the local Docker
+# socket and ghcr.io, no proxy is configured for it, and none of this is on the
+# path of any NXray request.
+# Remove these lines once the image builds with a Compose built on x/net 0.64.0
+# and Go 1.27.5 or later; Trivy does not warn about an ignore that is no longer
+# needed, so re-check when Compose releases a newer version.
+CVE-2026-97044
+CVE-2026-97047
+CVE-2026-97048
+CVE-2026-97049
+CVE-2026-97050
+CVE-2026-97053

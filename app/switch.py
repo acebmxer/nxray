@@ -190,12 +190,43 @@ class Environment:
     fans: list[Fan]
     fan_speed_percent: int | None
     power_supplies: list[PowerSupply]
-    redundancy_mode: str
+    redundancy_mode: str  # the mode the switch runs in now ("Non-Redundant" with one supply)
     total_draw_w: int | None  # drawn from the mains by every supply together
     # What every supply gives the switch together, and what the switch can
     # count on in its power mode (one supply's worth when redundant).
     total_output_w: int | None = None
     total_capacity_w: int | None = None
+    # The mode set with ``power redundancy-mode``, as ``show environment power`` words it:
+    # "PS-Redundant", "Non-Redundant(combined)", "InSrc-Redundant"...
+    configured_mode: str = ""
+
+    @property
+    def combined(self) -> bool:
+        """Whether the switch is set to use its supplies together, with no backup expected."""
+        return "combined" in self.configured_mode.lower()
+
+    def unplugged_by_choice(self, supply: PowerSupply) -> bool:
+        """Whether a supply that is not OK is one left without power on purpose: the
+        switch is set to combined mode, the supply is shut down with no input power, and
+        the supplies that work can carry what the switch draws. A supply that failed, or
+        one the others cannot cover for, never counts."""
+        if not self.combined or supply.ok:
+            return False
+        if supply.status.strip().lower() != "shutdown" or (supply.input_w or 0) > 0:
+            return False
+        working = sum(s.capacity_w or 0 for s in self.power_supplies if s.ok)
+        return working > 0 and (self.total_output_w or 0) <= working
+
+    def supplies_failing(self) -> list[PowerSupply]:
+        """The supplies that need attention: not OK, and not left unplugged on purpose."""
+        return [s for s in self.power_supplies if not s.ok and not self.unplugged_by_choice(s)]
+
+    def fans_failing(self) -> list[Fan]:
+        """The fans that need attention: not OK, leaving out the fan inside a supply that
+        is unplugged on purpose (``Fan_in_PS2`` shuts down with supply 2)."""
+        unplugged = [s for s in self.power_supplies if self.unplugged_by_choice(s)]
+        quiet = {f"fan_in_ps{s.number}".lower() for s in unplugged}
+        return [f for f in self.fans if not f.ok and f.name.strip().lower() not in quiet]
 
 
 @dataclass(frozen=True)
@@ -393,6 +424,7 @@ def parse_environment(body: dict[str, Any]) -> Environment:
         total_draw_w=to_int(summary.get("tot_pow_input_actual_draw")),
         total_output_w=to_int(summary.get("tot_pow_out_actual_draw")),
         total_capacity_w=to_int(summary.get("tot_pow_capacity")),
+        configured_mode=str(summary.get("ps_redun_mode", "")),
     )
 
 
@@ -453,7 +485,8 @@ def health_problem_items(dashboard: Dashboard) -> list[tuple[str, str]]:
 
     Based only on the switch's own judgement: a sensor's alarm status and
     thresholds, and the status the switch reports for each fan and power
-    supply. The kind is one of the ``*_PROBLEM`` names above.
+    supply, leaving out a supply unplugged on purpose in combined power mode
+    and its fan. The kind is one of the ``*_PROBLEM`` names above.
     """
     problems: list[tuple[str, str]] = []
     for sensor in dashboard.environment.temperatures:
@@ -473,17 +506,16 @@ def health_problem_items(dashboard: Dashboard) -> list[tuple[str, str]]:
                     f"minor limit of {sensor.minor_c}°C.",
                 )
             )
-    for fan in dashboard.environment.fans:
-        if not fan.ok:
-            problems.append((FAN_PROBLEM, f"Fan {fan.name} reports {fan.status or 'no status'}."))
-    for supply in dashboard.environment.power_supplies:
-        if not supply.ok:
-            problems.append(
-                (
-                    POWER_PROBLEM,
-                    f"Power supply {supply.number} reports {supply.status or 'no status'}.",
-                )
+    # A supply unplugged on purpose in combined mode, and its fan, are no problem (#160).
+    for fan in dashboard.environment.fans_failing():
+        problems.append((FAN_PROBLEM, f"Fan {fan.name} reports {fan.status or 'no status'}."))
+    for supply in dashboard.environment.supplies_failing():
+        problems.append(
+            (
+                POWER_PROBLEM,
+                f"Power supply {supply.number} reports {supply.status or 'no status'}.",
             )
+        )
     return problems
 
 

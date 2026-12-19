@@ -119,7 +119,9 @@ USER nxray
 VOLUME ["/data"]
 # 8080: the app over plain HTTP, or with HTTPS on, a redirect to 8443.
 # 6343/udp: sFlow from the switch, only with NXRAY_SFLOW_PORT=6343.
-EXPOSE 8080 8443 6343/udp
+# 5514/udp, 1162/udp: syslog and SNMP traps from the switch, only when turned on under
+# Settings (the defaults; publish the ports chosen there).
+EXPOSE 8080 8443 6343/udp 5514/udp 1162/udp
 
 # With HTTPS on this asks nginx, not just the app behind it.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -307,6 +307,54 @@ _L2VNI = Scope(
             group="Flooding",
             help="Send this VNI's flooded traffic to each peer BGP lists.",
         ),
+        Setting(
+            key="suppress_arp_disable",
+            label="Do not suppress ARP",
+            line="suppress-arp disable",
+            group="Flooding",
+            help="Keep ARP requests flooding in this VNI when ARP suppression is on for every VNI.",
+        ),
+        Setting(
+            key="ingress_static",
+            label="Ingress replication to listed peers",
+            line="ingress-replication protocol static",
+            group="Flooding",
+            help="Send this VNI's flooded traffic to the peers you list, not to the ones "
+            "BGP lists.",
+        ),
+        Setting(
+            key="peer_vtep",
+            label="Peer VTEP",
+            line="peer-vtep {address}",
+            group="Flooding",
+            fields=(Field("address", "Address", "ipv4", placeholder="192.0.2.21"),),
+            help="A switch this VNI's traffic is sent to. Remove needs the same address.",
+        ),
+        Setting(
+            key="multisite_ir",
+            label="Multisite ingress replication",
+            line="multisite ingress-replication[ {optimized}]",
+            group="Flooding",
+            fields=(Field("optimized", "Optimized", "flag", choices=("optimized",)),),
+            help="Send this VNI's flooded traffic between sites by ingress replication. "
+            "Remove needs the same box ticked.",
+        ),
+        Setting(
+            key="overwrite_vlan",
+            label="Overwrite the VLAN",
+            line="overwrite-vlan {vlan}",
+            no_line="no overwrite-vlan",
+            group="Flooding",
+            fields=(Field("vlan", "VLAN", "vlan"),),
+            help="Rewrite the VLAN of this VNI's traffic.",
+        ),
+        Setting(
+            key="spine_anycast_gateway",
+            label="Spine anycast gateway",
+            line="spine-anycast-gateway",
+            group="Flooding",
+            help="Let a spine answer for the anycast gateway of this VNI.",
+        ),
     ),
 )
 
@@ -408,6 +456,48 @@ _VRF_AF = Scope(
         "these only while the bgp feature is on and EVPN is turned on above."
     ),
     settings=(
+        Setting(
+            key="import_map",
+            label="Import map",
+            line="import map {map}",
+            no_line="no import map",
+            group="Importing and exporting routes",
+            fields=(Field("map", "Route-map", "name", hint="Made on the Routing policy page"),),
+            help="Only the routes this route-map permits are imported into the VRF.",
+        ),
+        Setting(
+            key="export_map",
+            label="Export map",
+            line="export map {map}",
+            no_line="no export map",
+            group="Importing and exporting routes",
+            fields=(Field("map", "Route-map", "name", hint="Made on the Routing policy page"),),
+            help="Only the routes this route-map permits leave the VRF.",
+        ),
+        Setting(
+            key="import_default",
+            label="Import routes from the default VRF",
+            line="import vrf default map {map}[ {vpn}]",
+            no_line="no import vrf default map {map}",
+            group="Importing and exporting routes",
+            fields=(
+                Field("map", "Route-map", "name"),
+                Field("vpn", "Also advertise to VPN", "flag", choices=("advertise-vpn",)),
+            ),
+            help="Leak the routes the route-map permits from the default VRF into this one.",
+        ),
+        Setting(
+            key="export_default",
+            label="Export routes to the default VRF",
+            line="export vrf default map {map}[ {vpn}]",
+            no_line="no export vrf default map {map}",
+            group="Importing and exporting routes",
+            fields=(
+                Field("map", "Route-map", "name"),
+                Field("vpn", "Also allow VPN routes", "flag", choices=("allow-vpn",)),
+            ),
+            help="Leak the routes the route-map permits from this VRF into the default one.",
+        ),
         Setting(
             key="rt_both_auto",
             label="Import and export through EVPN (auto)",

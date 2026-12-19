@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
@@ -19,7 +20,18 @@ from app.display_time import (
     zone_choices,
     zone_name,
 )
+from app.routes.protocols import form_fields
 from app.security import csrf_token
+from app.switch_messages import (
+    CATEGORIES,
+    DEFAULT_SYSLOG_PORT,
+    DEFAULT_TRAP_PORT,
+    SYSLOG,
+    TRAP,
+    MessageSettingsError,
+    load_message_settings,
+    save_message_settings,
+)
 from app.tls import MAX_PEM_BYTES, CertificateError, current_certificate, install_certificate
 from app.update import (
     UpdateState,
@@ -56,6 +68,9 @@ def _render(
     settings = request.app.state.settings
     update = None
     checked_at = ""
+    listeners = request.app.state.messages
+    with open_db(settings.db_path) as conn:
+        messages = load_message_settings(conn)
     if settings.update_enabled:
         with open_db(settings.db_path) as conn:
             reap_stalled_update(conn, on_switch=settings.on_switch)
@@ -76,6 +91,13 @@ def _render(
             "time_zone": zone_name(),
             "time_zone_choices": zone_choices(),
             "clock_choice": clock_format(),
+            "messages": messages,
+            "message_categories": CATEGORIES,
+            "syslog_listener": listeners.status(SYSLOG),
+            "trap_listener": listeners.status(TRAP),
+            "default_syslog_port": DEFAULT_SYSLOG_PORT,
+            "default_trap_port": DEFAULT_TRAP_PORT,
+            "history_on": settings.history_interval > 0,
             "enable_https": settings.enable_https,
             "https_port": settings.https_port,
             "certificate": current_certificate(settings.tls_dir) if settings.enable_https else None,
@@ -123,6 +145,57 @@ def settings_time_zone(
     if changed_format:
         note_activity(request, username, "Settings", f"Set the clock to {words[2:]}")
     return _render(request, username, notice=f"Times are now shown in {time_zone}, on {words}.")
+
+
+@router.post("/settings/messages", response_class=HTMLResponse)
+def settings_messages(
+    request: Request,
+    username: str = Depends(admin_required),
+    form: Mapping[str, str] = Depends(form_fields),
+) -> Response:
+    """Turn the syslog and SNMP trap listeners on or off, move their ports, and choose which
+    messages raise an alert and a read of the switch (#189)."""
+    require_csrf(request, form.get("csrf", ""))
+    settings = request.app.state.settings
+    try:
+        with open_db(settings.db_path) as conn:
+            saved = save_message_settings(conn, settings.secret_key, dict(form))
+    except MessageSettingsError as exc:
+        return _render(request, username, error=str(exc), status_code=400)
+    listeners = request.app.state.messages
+    listeners.apply()
+    words = ", ".join(
+        word for word, on in (("syslog", saved.syslog_on), ("SNMP traps", saved.traps_on)) if on
+    )
+    log.info("%s set the switch messages: listening for %s", username, words or "nothing")
+    note_activity(
+        request,
+        username,
+        "Settings",
+        f"Set the switch messages: listening for {words or 'nothing'}",
+    )
+    problems = [
+        f"{name}: {status.error}"
+        for name, status in (
+            ("Syslog", listeners.status(SYSLOG)),
+            ("SNMP traps", listeners.status(TRAP)),
+        )
+        if status.on and status.error
+    ]
+    if problems:
+        return _render(
+            request,
+            username,
+            error="Saved, but NXray cannot listen: " + "; ".join(problems),
+            status_code=400,
+        )
+    return _render(
+        request,
+        username,
+        notice=(
+            f"Saved. NXray is listening for {words}." if words else "Saved. NXray is not listening."
+        ),
+    )
 
 
 @router.post("/settings/certificate", response_class=HTMLResponse)

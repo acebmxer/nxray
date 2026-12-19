@@ -1,0 +1,8 @@
+test imp client
+test imp delete pib
+test imp delete sa
+test imp display sa
+test imp pib
+test imp populate sa
+test imp type <str> mode <str> transform <str> key <str> key_len <uint> 
+test imp uuid <str> pid <uint> name <str> count <uint> sa <uint> iod <uint>

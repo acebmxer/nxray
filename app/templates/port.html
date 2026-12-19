@@ -112,6 +112,7 @@
 <section class="card">
   <h2 class="card-title">Port settings</h2>
   {{ pf.settings_part(forms, ctx) }}
+  {% if port %}<p class="note"><a href="/interface-settings?scope=ethernet&amp;id_port={{ name|urlencode }}#ethernet">More settings for this port</a>: link and media, switchport, VLAN mapping, IPv4, IPv6 and the others the switch has.</p>{% endif %}
 </section>
 
 {% if port %}

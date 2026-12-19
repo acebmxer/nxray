@@ -12,13 +12,23 @@
   // and a page that refreshes whole: its own address is fetched and <main> swapped.
   var none = form.hasAttribute("data-live-none");
   var whole = form.hasAttribute("data-live-whole");
-  // The page was just read when it was opened.
-  var lastRead = new Date();
+  // When the figures were read. A page the server says read the switch a few seconds
+  // before it was drawn (data-read-age) was read that long ago; any other page was just
+  // read when it was opened. ``skew`` is how far this browser's clock is from the
+  // server's, so a time the server stamps (data-live-at) is read on this clock.
+  var readAge = parseFloat(form.getAttribute("data-read-age"));
+  var knowsRead = !isNaN(readAge);
+  var lastRead = new Date(Date.now() - (knowsRead ? readAge * 1000 : 0));
+  var serverNow = parseInt(form.getAttribute("data-server-now"), 10);
+  var skew = serverNow ? Date.now() - serverNow * 1000 : 0;
   var floor = parseInt(form.getAttribute("data-live-floor"), 10) || 2;
   var timer = null;
   var paused = false;
   var stopped = false;
   var failures = 0;
+  // A whole page says how old it is once it came from the switch (the server said so)
+  // or was refreshed; one that read nothing from the switch (Activity) says nothing.
+  var wholeRead = knowsRead;
 
   form.classList.add("live-js");
 
@@ -96,43 +106,53 @@
     return false;
   }
 
-  function showStamp(text, warn) {
+  function showStamp(text, warn, readAt) {
     stamp.textContent = text;
     stamp.classList.toggle("live-warn", !!warn);
+    if (readAt) stamp.title = "Read from the switch at " + timeOfDay(readAt);
+    else stamp.removeAttribute("title");
+  }
+
+  // "Read 7 seconds ago": how long ago the figures on the page were read.
+  function readText(readAt, paused) {
+    var s = Math.max(0, Math.round((Date.now() - readAt.getTime()) / 1000));
+    var ago;
+    if (s < 60) ago = s + (s === 1 ? " second" : " seconds");
+    else if (s < 3600) ago = Math.floor(s / 60) + " min";
+    else ago = Math.floor(s / 3600) + " h";
+    return "Read " + ago + " ago" + (paused ? " (paused)" : "");
   }
 
   function describe() {
     var r = stampSource();
     if (stopped) return;
+    // The page could not be refreshed: that note stays until a refresh works.
+    if (failures) {
+      showStamp("NXray did not answer. Trying again.", true);
+      return;
+    }
     if (none) {
       pauseButton.hidden = true;
-      showStamp(seconds() ? "Nothing on this page refreshes" : "", false);
+      // A page with no refresh of its own still says how old what it shows is.
+      if (knowsRead) showStamp(readText(lastRead, false), false, lastRead);
+      else showStamp(seconds() ? "Nothing on this page refreshes" : "", false);
       return;
     }
-    if (whole) {
-      if (!seconds()) {
-        showStamp("", false);
-        pauseButton.hidden = true;
-        return;
-      }
-      pauseButton.hidden = false;
-      pauseButton.textContent = paused ? "Resume" : "Pause";
-      if (lastRead) showStamp("Updated " + timeOfDay(lastRead) + (paused ? " (paused)" : ""), false);
-      else showStamp(paused ? "(paused)" : "", false);
-      return;
-    }
-    if (!seconds()) {
-      showStamp("", false);
-      pauseButton.hidden = true;
-      return;
-    }
-    pauseButton.hidden = false;
+    pauseButton.hidden = !seconds();
     pauseButton.textContent = paused ? "Resume" : "Pause";
-    if (r && r.getAttribute("data-live-at")) {
-      var at = new Date(parseInt(r.getAttribute("data-live-at"), 10) * 1000);
-      var text = "Updated " + timeOfDay(at);
-      if (paused) text += " (paused)";
-      showStamp(text, r.hasAttribute("data-live-problem"));
+    if (whole) {
+      if (wholeRead) showStamp(readText(lastRead, paused && seconds()), false, lastRead);
+      else showStamp("", false);
+      return;
+    }
+    var stamped = r ? parseInt(r.getAttribute("data-live-at"), 10) : 0;
+    if (stamped > 0) {
+      var at = new Date(stamped * 1000 + skew);
+      showStamp(readText(at, paused && seconds()), r.hasAttribute("data-live-problem"), at);
+    } else if (seconds() || knowsRead) {
+      showStamp(readText(lastRead, paused && seconds()), false, lastRead);
+    } else {
+      showStamp("", false);
     }
   }
 
@@ -170,6 +190,7 @@
       if (i < scrolls.length) e.scrollLeft = scrolls[i];
     });
     lastRead = new Date();
+    wholeRead = true;
   }
 
   function apply(html) {
@@ -256,4 +277,8 @@
   });
 
   schedule(false);
+  // The words move: "Read 7 seconds ago" is drawn again every second.
+  setInterval(function () {
+    if (!document.hidden) describe();
+  }, 1000);
 })();

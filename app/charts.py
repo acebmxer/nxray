@@ -68,17 +68,19 @@ _TIME_STEPS = (
 _MAX_TIME_LABELS = 7
 
 
-def time_ticks(start: float, end: float) -> tuple[list[float], int]:
+def time_ticks(
+    start: float, end: float, steps: Sequence[int] = _TIME_STEPS
+) -> tuple[list[float], int]:
     """Round clock times (in the zone NXray shows, app/display_time.py) to label an axis,
     and the gap between them in seconds.
 
     The smallest step that gives at most seven labels, each on a multiple of
     the step, so a day chart reads 04:00, 08:00, 12:00 and a week chart
-    labels each midnight.
+    labels each midnight. ``steps`` is the list of spacings to choose from.
     """
     local_start = local_seconds(start)
     local_end = local_seconds(end)
-    for step in _TIME_STEPS:
+    for step in steps:
         first = math.ceil(local_start / step)
         last = math.floor(local_end / step)
         if last - first + 1 <= _MAX_TIME_LABELS:
@@ -400,15 +402,41 @@ def in_out_chart(
 
 # The Dashboard's health tiles: a small chart of the last 10 minutes with a
 # value scale from zero on the right and the times under it, like the traffic
-# cards, drawn at its own size in pixels (``.spark``) so its text stays 10px.
-SPARK_WIDTH = 210
-SPARK_HEIGHT = 104
+# cards. It fills the width its tile gives it (a box with a stretched plot and
+# the text over it, as ``in_out_chart`` does), at a fixed height in pixels
+# (``.spark``), so its text stays 10px at any width.
 _SPARK_LEFT = 2
 _SPARK_RIGHT = 38  # room for the value labels
 _SPARK_TOP = 6
 _SPARK_BOTTOM = 14  # room for the time labels
-_SPARK_TIME_GAP = 56  # the least room between two time labels ("12:56 PM" fits)
-_SPARK_TIME_EDGE = 24  # half a time label: none is cut off at either end
+# The times written come in three sets, for the plot widths in pixels of a
+# narrow, a wide and a very wide tile; the stylesheet shows the one that suits
+# the chart's width (``@container`` in style.css, at 240 and 300 pixels: the
+# plot width plus the margins above).
+_SPARK_PLOTS = (("narrow", 130), ("wide", 200), ("wider", 260))
+_SPARK_TIME_GAP = 48  # the least room between two time labels ("12:56 PM" is about 42)
+_SPARK_TIME_EDGE = 28  # a little over half a time label: none is cut off at either end
+# The spacings a tile chart's times may have: the usual ones and 3 minutes,
+# which puts three times under the last 10 minutes of a wide chart (the other
+# charts do not use it); a very wide one has room for every 2 minutes.
+_SPARK_TIME_STEPS = (*_TIME_STEPS[:2], 180, *_TIME_STEPS[2:])
+
+
+def _spark_times(start: float, end: float, plot_width: int) -> tuple[list[float], int]:
+    """The times to write under a tile chart whose plot is ``plot_width`` pixels wide:
+    the closest spacing that keeps ``_SPARK_TIME_GAP`` pixels between two times,
+    without those that would be cut off at either end."""
+    for step in _SPARK_TIME_STEPS:
+        if step / (end - start) * plot_width >= _SPARK_TIME_GAP:
+            moments, _ = time_ticks(start, end, (step,))
+            return [
+                moment
+                for moment in moments
+                if _SPARK_TIME_EDGE
+                <= (moment - start) / (end - start) * plot_width
+                <= plot_width - _SPARK_TIME_EDGE
+            ], step
+    return [], _SPARK_TIME_STEPS[-1]
 
 
 def sparkline(
@@ -428,49 +456,70 @@ def sparkline(
     The scale runs from zero to ``top`` (a figure with a fixed range, such as
     a percentage) or, without it, to a round value above the highest point,
     so the height of the line is the size of the figure, as on the other
-    charts. ``fmt`` writes the scale's values. Gaps break the line as in
-    ``area_chart``. ``colour`` is the CSS class that gives the line its
-    colour (``--series``).
+    charts (above, not on, the highest point). ``fmt`` writes the scale's
+    values. Gaps break the line as in ``area_chart``. ``colour`` is the CSS class
+    that gives the line its colour (``--series``). Three sets of times are written,
+    for a narrow, a wide and a very wide chart, so none overlaps at any width.
     """
     if not points:
         return None
     high = top if top is not None else max(value for _, value in points)
     ticks = nice_ticks(0.0, high if high > 0 else 1.0, target=2)
+    if top is None and high >= ticks[-1]:
+        # The highest point is itself a round value (50 on 0, 25, 50): the line
+        # would lie along the top edge, so the scale goes up to the next round value.
+        ticks = nice_ticks(0.0, high * 1.1, target=2)
     scale_top = ticks[-1]
-    right = SPARK_WIDTH - _SPARK_RIGHT
-    base = SPARK_HEIGHT - _SPARK_BOTTOM
-    plot_width = right - _SPARK_LEFT
-    plot_height = base - _SPARK_TOP
+    across = _SPARK_LEFT + _SPARK_RIGHT
+    down = _SPARK_TOP + _SPARK_BOTTOM
+
+    def share_across(moment: float) -> float:
+        return (moment - start) / (end - start)
+
+    def share_down(value: float) -> float:
+        return 1.0 - min(max(value, 0.0), scale_top) / scale_top
 
     def x_of(moment: float) -> float:
-        return _SPARK_LEFT + (moment - start) / (end - start) * plot_width
+        return share_across(moment) * _PLOT_WIDTH
 
     def y_of(value: float) -> float:
-        return base - min(max(value, 0.0), scale_top) / scale_top * plot_height
+        return share_down(value) * _PLOT_HEIGHT
 
-    parts = [
-        f'<svg class="spark" viewBox="0 0 {SPARK_WIDTH} {SPARK_HEIGHT}" '
-        f'width="{SPARK_WIDTH}" height="{SPARK_HEIGHT}" '
-        f'role="img" aria-label="{html.escape(label)}" xmlns="http://www.w3.org/2000/svg">'
+    plot = [
+        f'<svg class="chart-plot" viewBox="0 0 {_PLOT_WIDTH} {_PLOT_HEIGHT}" '
+        f'preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
     ]
     for tick in ticks:
         y = y_of(tick)
-        parts.append(
-            f'<line class="chart-grid" x1="{_SPARK_LEFT}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}"/>'
-            f'<text class="chart-text" x="{right + 4}" y="{y + 3.5:.1f}">'
-            f"{html.escape(fmt(tick))}</text>"
+        plot.append(
+            f'<line class="chart-grid" x1="0" x2="{_PLOT_WIDTH}" y1="{y:.1f}" y2="{y:.1f}"/>'
         )
-    parts.extend(_filled_segments(points, bucket, x_of, y_of, base, html.escape(colour)))
-    moments, step = time_ticks(start, end)
-    last_x = -math.inf
-    for moment in moments:
-        x = x_of(moment)
-        if x - last_x < _SPARK_TIME_GAP or not _SPARK_TIME_EDGE <= x <= right - _SPARK_TIME_EDGE:
-            continue
-        last_x = x
+    plot.extend(
+        _filled_segments(points, bucket, x_of, y_of, y_of(0.0), html.escape(colour), stretched=True)
+    )
+    plot.append("</svg>")
+    parts = [
+        f'<div class="spark" role="img" aria-label="{html.escape(label)}">',
+        *plot,
+        '<svg class="chart-axes" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">',
+    ]
+    # Text sits at a share of the box plus a fixed offset in pixels, so it lines
+    # up with the stretched plot at any size.
+    for tick in ticks:
+        share = share_down(tick)
         parts.append(
-            f'<text class="chart-text" x="{x:.1f}" y="{SPARK_HEIGHT - 2}" '
-            f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
+            f'<text class="chart-text" x="100%" dx="{4 - _SPARK_RIGHT}" '
+            f'y="{share * 100:.2f}%" dy="{_SPARK_TOP + 3.5 - share * down:.1f}" '
+            f'text-anchor="start">{html.escape(fmt(tick))}</text>'
         )
-    parts.append("</svg>")
+    for kind, plot_width in _SPARK_PLOTS:
+        moments, step = _spark_times(start, end, plot_width)
+        for moment in moments:
+            share = share_across(moment)
+            parts.append(
+                f'<text class="chart-text spark-{kind}" x="{share * 100:.2f}%" '
+                f'dx="{_SPARK_LEFT - share * across:.1f}" y="100%" dy="-2" '
+                f'text-anchor="middle">{html.escape(time_label(moment, step))}</text>'
+            )
+    parts.append("</svg></div>")
     return Markup("".join(parts))  # noqa: S704 - every label above went through html.escape

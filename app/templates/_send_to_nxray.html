@@ -1,0 +1,25 @@
+{#- The Switch admin page's "Send to NXray" forms (app/routes/switch_admin.py, #189),
+    drawn under the settings. -#}
+{% set nx = send_to_nxray(request) %}
+<section class="card" id="send-to-nxray">
+  <h2 class="card-title">Send the switch's messages to NXray</h2>
+  <p class="lead">Instead of waiting for NXray's next read, the switch can tell NXray the moment something happens: each line it logs (syslog) and, for events such as a link going down or a power supply failing, an SNMP trap. NXray keeps them on the <a href="/messages">Messages</a> page and can alert and read the switch at once; an NXray admin chooses which under <a href="/settings#messages">Settings</a>. NXray shows you the lines and asks first.</p>
+  {% if can_change %}
+  <form method="post" action="/switch-admin/send-to-nxray" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="send-address">NXray's address, as the switch reaches it</label>
+    <input id="send-address" name="address" type="text" value="{{ form.get('address') or nx.address }}" maxlength="64" spellcheck="false" placeholder="192.0.2.10" required>
+    <label for="send-vrf">VRF the switch reaches it in</label>
+    <input id="send-vrf" name="vrf" type="text" value="{{ form.get('vrf') or nx.vrf }}" maxlength="32" spellcheck="false" required>
+    <p class="hint">management for the mgmt0 port; default for the front ports.</p>
+    <div class="button-row">
+      <button type="submit" name="what" value="syslog" class="btn btn-primary"{% if not nx.syslog_on %} disabled{% endif %}>Send syslog to NXray</button>
+      <button type="submit" name="what" value="traps" class="btn btn-primary"{% if not nx.traps_on %} disabled{% endif %}>Send SNMP traps to NXray</button>
+    </div>
+    {% if not nx.syslog_on or not nx.traps_on %}<p class="hint">{% if not nx.syslog_on and not nx.traps_on %}NXray is listening for neither{% elif not nx.syslog_on %}NXray is not listening for syslog{% else %}NXray is not listening for SNMP traps{% endif %}: {% if current_role(request) == "admin" %}turn it on under <a href="/settings#messages">Settings</a>{% else %}an NXray admin turns it on under Settings{% endif %}. Syslog goes to UDP port {{ nx.syslog_port }}, traps to {{ nx.traps_port }} with the community NXray holds.</p>
+    {% else %}<p class="hint">Syslog goes to UDP port {{ nx.syslog_port }} at level 5 (notifications), traps to {{ nx.traps_port }} with the community NXray holds. Link and power-supply traps are on in the switch by default; the one for a configuration change is turned on under Switch-wide settings, snmp-server enable traps.</p>{% endif %}
+  </form>
+  {% else %}
+  <p class="dim">An NXray operator or admin sends them, once Switch admin changes are on.</p>
+  {% endif %}
+</section>

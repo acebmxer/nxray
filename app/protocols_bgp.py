@@ -35,6 +35,12 @@ route reflector client, maximum prefixes, allowas-in, default route, weight,
 AS override, unsuppress-map). Route-maps, prefix-lists and AS-path lists are
 made on the Routing policy page; here they are named.
 
+Added for #172, from the command list the switch gives with BGP on (no line was tried on it):
+the other address families (``af_other``, SRv6 inside an address family), peer-session, peer
+and peer-policy templates, neighbors given as a prefix, BMP servers, event history, the
+isolate and graceful-shutdown lines, and a ``reset`` setting that sends the ``default ...``
+form of a line.
+
 The VPN and labelled-unicast lines (``address-family vpnv4|vpnv6 unicast``,
 ``allocate-label option-b``, ``allocate-label all``, a neighbor's
 ``address-family ipv4 labeled-unicast``) follow Cisco's NX-OS 9.3 Label
@@ -94,7 +100,22 @@ LABELED_UNICAST = "ipv4 labeled-unicast"
 # tenant routed multicast's MVPN routes, default VRF only. The process's own part of them is
 # on the Multicast over VXLAN page.
 OVERLAY_FAMILIES = ("ipv4 mvpn", "l2vpn evpn")
-NEIGHBOR_FAMILIES = (*ADDRESS_FAMILIES, LABELED_UNICAST, *VPN_FAMILIES, *OVERLAY_FAMILIES)
+# More a neighbor can exchange (#172): IPv6 labelled unicast, IPv4 multicast distribution trees,
+# IPv6 multicast VPN, VPLS and BGP link-state.
+MORE_NEIGHBOR_FAMILIES = (
+    "ipv6 labeled-unicast",
+    "ipv4 mdt",
+    "ipv6 mvpn",
+    "l2vpn vpls",
+    "link-state",
+)
+NEIGHBOR_FAMILIES = (
+    *ADDRESS_FAMILIES,
+    LABELED_UNICAST,
+    *VPN_FAMILIES,
+    *OVERLAY_FAMILIES,
+    *MORE_NEIGHBOR_FAMILIES,
+)
 
 
 def _asn_field() -> Field:
@@ -136,6 +157,1002 @@ def _route_map(name: str = "route_map", optional: bool = False) -> Field:
 
 def _seconds(name: str, label: str, low: int, high: int, hint: str = "") -> Field:
     return Field(name, label, "int", minimum=low, maximum=high, hint=hint)
+
+
+# ---- more settings (#172): lines the switch lists while the bgp feature is on -------------
+
+
+_COMMUNITY = re.compile(
+    r"^(?:[0-9]{1,10}(?:\.[0-9]{1,5})?|[0-9]{1,3}(?:\.[0-9]{1,3}){3}):[0-9]{1,10}$"
+)
+
+
+def _community_field() -> Field:
+    return Field("community", "Community", "text", maximum=40, placeholder="65001:100")
+
+
+def _check_community(values: dict[str, str]) -> None:
+    """An extended community as the switch takes it: an AS number or an address, a colon and a
+    number."""
+    if not _COMMUNITY.fullmatch(values["community"]):
+        raise ValueError("Community is written like 65001:100 or 192.0.2.1:100")
+
+
+_UINT = 4294967295  # the largest value of a ``<uint>`` the switch lists without a range
+
+
+def _flag_setting(
+    key: str, label: str, line: str, help: str = "", group: str = "Settings", warning: str = ""
+) -> Setting:
+    """A setting that is one fixed line, on or off."""
+    return Setting(key, label, line, help=help, group=group, warning=warning)
+
+
+def _event_history(prefix: str, kinds: tuple[str, ...]) -> tuple[Setting, Setting]:
+    """``event-history <kind> [size <small|medium|large|disable>]`` and ``... size <bytes>``:
+    the switch's own debugging log of one kind of BGP event."""
+    kind = Field("kind", "Events", "choice", choices=kinds)
+    return (
+        Setting(
+            "event_history",
+            "Event history",
+            f"{prefix} {{kind}} [size {{size}}]",
+            (
+                kind,
+                Field(
+                    "size",
+                    "Size",
+                    "choice",
+                    choices=("small", "medium", "large", "disable"),
+                    optional=True,
+                    hint="Empty: keep this kind of event with the default size",
+                ),
+            ),
+            no_line=f"no {prefix} {{kind}}",
+            help="Keep a log of one kind of event inside the switch, to read with show "
+            "commands when something goes wrong",
+            group="Event history",
+        ),
+        Setting(
+            "event_history_bytes",
+            "Event history, size in bytes",
+            f"{prefix} {{kind}} size {{bytes}}",
+            (kind, Field("bytes", "Bytes", "int", minimum=32768, maximum=8388608)),
+            no_line=f"no {prefix} {{kind}}",
+            help="The same log, with the size given in bytes",
+            group="Event history",
+        ),
+    )
+
+
+_NEXTHOP_DELAY = Setting(
+    "nexthop_trigger_delay",
+    "Next-hop change delay",
+    "nexthop trigger-delay critical {critical} non-critical {non_critical}",
+    (
+        Field("critical", "Critical (ms)", "int", minimum=1, maximum=_UINT),
+        Field("non_critical", "Non-critical (ms)", "int", minimum=1, maximum=_UINT),
+    ),
+    help="How long to wait before reacting when the route to a next hop changes: for a change "
+    "that matters (critical) and one that does not",
+    group="Next hops",
+)
+_RETAIN_ROUTE_TARGET = Setting(
+    "retain_route_target",
+    "Keep route-targets by route-map",
+    "retain route-target route-map {route_map}",
+    (Field("route_map", "Route-map", "name", hint="A route-map made on the Routing policy page"),),
+    help="Keep routes whose route-targets this route-map allows, though no VRF imports them",
+    group="Routes",
+)
+
+
+def _maximum_paths(key: str, word: str, label: str, help: str) -> Setting:
+    return Setting(
+        key,
+        label,
+        f"maximum-paths {word} {{paths}}",
+        (Field("paths", "Paths", "int", minimum=1, maximum=64, hint="1 by default"),),
+        help=help,
+        group="Paths",
+    )
+
+
+_COMMON_MORE = (
+    _flag_setting(
+        "neighbor_down_fib_accelerate",
+        "Remove routes at once when a neighbor goes down",
+        "neighbor-down fib-accelerate",
+        "Take a lost neighbor's routes out of forwarding first, before BGP recalculates",
+        "Best path",
+    ),
+    Setting(
+        "timers_bestpath_limit",
+        "Best path limit",
+        "timers bestpath-limit {seconds} [{always}]",
+        (
+            _seconds("seconds", "Seconds", 1, 3600),
+            Field("always", "Also for new paths", "flag", choices=("always",)),
+        ),
+        help="Wait this long for a route's best path to settle after a restart",
+        group="Timers",
+    ),
+    Setting(
+        "timers_prefix_peer_timeout",
+        "Dynamic neighbor timeout",
+        "timers prefix-peer-timeout {seconds}",
+        (_seconds("seconds", "Seconds", 0, _UINT, "30 by default"),),
+        help="How long a neighbor made from a network range (dynamic neighbor) is kept after "
+        "its session ends",
+        group="Timers",
+    ),
+    Setting(
+        "timers_prefix_peer_wait",
+        "Dynamic neighbor wait",
+        "timers prefix-peer-wait {seconds}",
+        (_seconds("seconds", "Seconds", 0, _UINT, "90 by default"),),
+        help="How long to wait for dynamic neighbors to come up after a restart",
+        group="Timers",
+    ),
+)
+
+_PROCESS_MORE = (
+    Setting(
+        "affinity_group_activate",
+        "Activate an affinity group",
+        "affinity-group activate {group}",
+        (_seconds("group", "Group", 1, 65535),),
+        help="Turn on the affinity group neighbors can be put in",
+        group="Neighbor groups",
+    ),
+    _flag_setting(
+        "disable_policy_batching",
+        "Do not batch policy runs",
+        "disable-policy-batching",
+        "Run each route through the policy at once instead of in batches",
+        "Policy",
+    ),
+    _flag_setting(
+        "disable_policy_batching_nexthop",
+        "Do not batch next-hop policy runs",
+        "disable-policy-batching nexthop",
+        "As above, for next-hop changes",
+        "Policy",
+    ),
+    *(
+        Setting(
+            f"disable_policy_batching_ipv{version}",
+            f"Do not batch policy runs for an IPv{version} prefix-list",
+            f"disable-policy-batching ipv{version} prefix-list {{prefix_list}}",
+            (
+                Field(
+                    "prefix_list",
+                    "Prefix-list",
+                    "name",
+                    hint="A prefix-list made on the Routing policy page",
+                ),
+            ),
+            help=f"As above, for the IPv{version} networks this prefix-list allows",
+            group="Policy",
+        )
+        for version in (4, 6)
+    ),
+    Setting(
+        "dynamic_med_interval",
+        "Dynamic MED interval",
+        "dynamic-med-interval {minutes}",
+        (_seconds("minutes", "Minutes", 0, _UINT, "10 by default"),),
+        help="How often a MED that follows the IGP metric is looked at again",
+        group="Best path",
+    ),
+    _flag_setting(
+        "enhanced_error",
+        "Enhanced error handling",
+        "enhanced-error",
+        "Treat a damaged route attribute as a withdrawn route instead of resetting the session "
+        "(on by default; removing it turns it off)",
+        "Safety",
+    ),
+    *_event_history(
+        "event-history",
+        ("cli", "detail", "errors", "events", "nve", "objstore", "periodic", "socket"),
+    ),
+    Setting(
+        "fabric_soo",
+        "Fabric site of origin",
+        "fabric-soo {community}",
+        (_community_field(),),
+        check=_check_community,
+        help="The site-of-origin extended community of this fabric (VXLAN)",
+        group="Fabric",
+    ),
+    Setting(
+        "graceful_shutdown_activate",
+        "Graceful shutdown",
+        "graceful-shutdown activate [route-map {route_map}]",
+        (_route_map(optional=True),),
+        help="Tell neighbors to use other paths before this switch goes down: its routes are "
+        "sent as the least wanted",
+        warning="Traffic moves to other paths.",
+        group="Graceful shutdown",
+    ),
+    _flag_setting(
+        "graceful_shutdown_aware",
+        "Graceful shutdown aware",
+        "graceful-shutdown aware",
+        "On by default: honour the graceful shutdown a neighbor announces",
+        "Graceful shutdown",
+    ),
+    Setting(
+        "isolate",
+        "Isolate this switch",
+        "isolate [{include_local}]",
+        (Field("include_local", "Local routes too", "flag", choices=("include-local",)),),
+        help="Take this switch out of the path for maintenance: its routes become the least "
+        "wanted, so neighbors use others",
+        warning="Traffic moves to other switches and BGP routes are announced as the least wanted.",
+        group="On or off",
+    ),
+    _flag_setting(
+        "nexthop_suppress_default_resolution",
+        "Next hops may not resolve over the default route",
+        "nexthop suppress-default-resolution",
+        "Do not use a default route to reach a next hop",
+        "Next hops",
+    ),
+    Setting(
+        "rd_dual",
+        "Dual route distinguishers",
+        "rd dual [id {rd_id}]",
+        (_seconds("rd_id", "ID", 1, 65535, "Empty: the switch picks one"),),
+        no_line="no rd dual",
+        help="Give each VRF route two route distinguishers, as a Layer 3 VPN needs for multihoming",
+        group="Fabric",
+    ),
+    _flag_setting(
+        "suppress_fib_pending",
+        "Announce only routes in forwarding",
+        "suppress-fib-pending",
+        "Send a route to neighbors only after it is installed for forwarding",
+        "Safety",
+    ),
+)
+
+_VRF_MORE = (
+    Setting(
+        "allocate_index",
+        "Allocate index",
+        "allocate-index {index}",
+        (_seconds("index", "Index", 1, 8000),),
+        help="The label index this VRF takes",
+        group="Identity",
+    ),
+)
+
+_AF_MORE = (
+    _flag_setting(
+        "client_to_client_reflection",
+        "Reflect between route reflector clients",
+        "client-to-client reflection",
+        "On by default: a route reflector passes a client's routes to its other clients. "
+        "Removing it turns that off.",
+        "Route reflection and confederation",
+    ),
+    Setting(
+        "dampen_igp_metric",
+        "Dampen IGP metric changes",
+        "dampen-igp-metric {seconds}",
+        (_seconds("seconds", "Seconds", 20, 3600),),
+        help="Wait this long before BGP reacts to a changed IGP metric to a next hop",
+        group="Stability",
+    ),
+    Setting(
+        "inject_map",
+        "Inject a more specific route",
+        "inject-map {inject_map} exist-map {exist_map} [{copy_attributes}]",
+        (
+            Field(
+                "inject_map",
+                "Routes to announce",
+                "name",
+                hint="A route-map: the more specific routes",
+            ),
+            Field(
+                "exist_map",
+                "When these exist",
+                "name",
+                hint="A route-map: the aggregate and routes that must exist",
+            ),
+            Field("copy_attributes", "Copy the attributes", "flag", choices=("copy-attributes",)),
+        ),
+        help="Announce the more specific routes the first route-map names when an aggregate "
+        "and the routes the second route-map names exist",
+        group="What is announced",
+    ),
+    _maximum_paths(
+        "maximum_paths_eibgp",
+        "eibgp",
+        "Equal paths used (outside and inside)",
+        "How many equal routes, learned from outside and inside this AS, are used together",
+    ),
+    _maximum_paths(
+        "maximum_paths_local",
+        "local",
+        "Equal paths used (local)",
+        "How many equal locally originated routes are used together",
+    ),
+    _maximum_paths(
+        "maximum_paths_mixed",
+        "mixed",
+        "Equal paths used (mixed)",
+        "How many equal routes of any kind are used together",
+    ),
+    _NEXTHOP_DELAY,
+    Setting(
+        "timers_bestpath_defer",
+        "Defer best path",
+        "timers bestpath-defer {defer} maximum {maximum}",
+        (
+            _seconds("defer", "Defer (ms)", 100, 3000),
+            _seconds("maximum", "At most (ms)", 300, 300000),
+        ),
+        help="After a restart, wait before choosing best paths, but no longer than the maximum",
+        group="Timers",
+    ),
+    _flag_setting(
+        "wait_igp_convergence",
+        "Wait for the IGP",
+        "wait-igp-convergence",
+        "After a restart, wait for the IGP to settle before announcing routes",
+        "Stability",
+    ),
+)
+
+_VPN_AF_MORE = (
+    _maximum_paths(
+        "maximum_paths_eibgp",
+        "eibgp",
+        "Equal paths used (outside and inside)",
+        "How many equal routes, learned from outside and inside this AS, are used together",
+    ),
+    _maximum_paths(
+        "maximum_paths_mixed",
+        "mixed",
+        "Equal paths used (mixed)",
+        "How many equal routes of any kind are used together",
+    ),
+    _NEXTHOP_DELAY,
+    _RETAIN_ROUTE_TARGET,
+)
+
+# The other families a process (not a VRF) can have: their lines only exist while the family is
+# in the process.
+OTHER_FAMILIES = (
+    "ipv4 labeled-unicast",
+    "ipv6 labeled-unicast",
+    "ipv4 mdt",
+    "ipv4 mvpn",
+    "ipv6 mvpn",
+    "l2vpn evpn",
+    "l2vpn vpls",
+    "link-state",
+)
+
+_AF_OTHER_SETTINGS = (
+    _flag_setting(
+        "prefix_priority_high",
+        "Labelled routes first",
+        "prefix-priority high",
+        "labeled-unicast: handle the routes that carry labels before the others",
+        "Routes",
+    ),
+    _NEXTHOP_DELAY,
+    _RETAIN_ROUTE_TARGET,
+    _flag_setting(
+        "advertise_system_mac",
+        "Announce the system MAC",
+        "advertise-system-mac",
+        "l2vpn evpn: announce this switch's MAC address as an EVPN route",
+        "EVPN",
+    ),
+    _flag_setting(
+        "allow_vni_in_ethertag",
+        "Allow the VNI in the Ethernet tag",
+        "allow-vni-in-ethertag",
+        "l2vpn evpn: accept routes that carry the VNI in their Ethernet tag",
+        "EVPN",
+    ),
+    _maximum_paths(
+        "maximum_paths_local",
+        "local",
+        "Equal paths used (local)",
+        "l2vpn evpn: how many equal locally originated routes are used together",
+    ),
+    _maximum_paths(
+        "maximum_paths_mixed",
+        "mixed",
+        "Equal paths used (mixed)",
+        "l2vpn evpn: how many equal routes of any kind are used together",
+    ),
+)
+
+_BMP_SETTINGS = (
+    Setting(
+        "address",
+        "Server address and port",
+        "address {address} port-number {port}",
+        (
+            Field("address", "Address", "ip", hint="The monitoring server's IPv4 or IPv6 address"),
+            _seconds("port", "Port", 1, 65535),
+        ),
+        no_line="no address",
+        help="Where the monitoring server listens",
+        group="Server",
+    ),
+    Setting(
+        "bmp_update_source",
+        "Update source",
+        "update-source {source}",
+        (source_field("source", "Interface"),),
+        no_line="no update-source",
+        help="Talk to the monitoring server from this interface's address",
+        group="Server",
+    ),
+    Setting(
+        "bmp_vrf",
+        "VRF of the server",
+        "vrf {vrf}",
+        (Field("vrf", "VRF", "name"),),
+        no_line="no vrf {vrf}",
+        help="The VRF the monitoring server is reached through",
+        group="Server",
+    ),
+    Setting(
+        "bmp_description",
+        "Description",
+        "description {description}",
+        (Field("description", "Description", "text", maximum=80),),
+        no_line="no description",
+        help="A note for people: what this server is",
+        group="Server",
+    ),
+    _flag_setting(
+        "bmp_shutdown",
+        "Turned off",
+        "shutdown",
+        "Stop sending to this server without deleting it",
+        "Server",
+    ),
+    Setting(
+        "initial_delay",
+        "Start delay",
+        "initial-delay {seconds}",
+        (_seconds("seconds", "Seconds", 30, 720),),
+        help="Wait this long after BGP starts before sending the monitoring server anything",
+        group="Monitoring",
+    ),
+    Setting(
+        "initial_refresh_delay",
+        "Refresh delay",
+        "initial-refresh delay {seconds}",
+        (_seconds("seconds", "Seconds", 30, 720),),
+        help="Wait this long before the first full copy of the routes goes to the server",
+        group="Monitoring",
+    ),
+    _flag_setting(
+        "initial_refresh_skip",
+        "Skip the first full copy",
+        "initial-refresh skip",
+        "Send only changes, never the routes that existed when the session came up",
+        "Monitoring",
+    ),
+    Setting(
+        "stats_reporting_period",
+        "Statistics period",
+        "stats-reporting-period {seconds}",
+        (_seconds("seconds", "Seconds", 30, 720),),
+        help="How often counters go to the monitoring server",
+        group="Monitoring",
+    ),
+)
+
+_SRV6_SETTINGS = (
+    Setting(
+        "alloc_mode",
+        "Allocation mode",
+        "alloc mode {mode}",
+        (Field("mode", "Mode", "choice", choices=("per-vrf",)),),
+        help="How segment routing (SRv6) identifiers are given out: one for each VRF",
+        group="Segment routing",
+    ),
+)
+
+# ---- neighbor settings (#172) ----------------------------------------------------------
+
+_SESSION_MORE = (
+    Setting(
+        "affinity_group",
+        "Affinity group",
+        "affinity-group {group}",
+        (_seconds("group", "Group", 1, 65535),),
+        help="Put the neighbor in an affinity group",
+        group="Neighbor",
+    ),
+    _flag_setting(
+        "bfd_singlehop",
+        "BFD, directly connected",
+        "bfd singlehop",
+        "Notice a failed link within a second, for a neighbor on the same network",
+        "BFD",
+    ),
+    _flag_setting(
+        "bfd_multihop",
+        "BFD, not directly connected",
+        "bfd multihop",
+        "Notice a failed path within a second, for a neighbor several hops away",
+        "BFD",
+    ),
+    Setting(
+        "bfd_multihop_interval",
+        "BFD multihop timers",
+        "bfd multihop interval {interval} min_rx {min_rx} multiplier {multiplier}",
+        (
+            _seconds("interval", "Send every (ms)", 250, 999),
+            _seconds("min_rx", "Expect at least every (ms)", 250, 999),
+            _seconds("multiplier", "Missed packets before down", 1, 50),
+        ),
+        no_line="no bfd multihop interval",
+        help="How often BFD packets go back and forth, and how many may be missed",
+        group="BFD",
+    ),
+    Setting(
+        "bfd_multihop_authentication",
+        "BFD multihop authentication",
+        "bfd multihop authentication Keyed-SHA1 key-id {key_id} {key_kind} {key}",
+        (
+            _seconds("key_id", "Key ID", 1, 255),
+            Field("key_kind", "Key written as", "choice", choices=("key", "hex-key")),
+            Field("key", "Key", "secret"),
+        ),
+        no_line="no bfd multihop authentication",
+        help="Sign the BFD packets with a key both sides know",
+        group="BFD",
+    ),
+    Setting(
+        "bmp_activate_server",
+        "Monitoring server",
+        "bmp-activate-server {server}",
+        (_seconds("server", "Server", 1, 2, "One of the BMP servers made above"),),
+        help="Send this neighbor's routes to a BMP monitoring server",
+        group="Neighbor",
+    ),
+    _flag_setting(
+        "dont_capability_negotiate",
+        "Do not negotiate capabilities",
+        "dont-capability-negotiate",
+        "For an old neighbor that cannot take the capability exchange",
+        "Session",
+    ),
+    Setting(
+        "egress_engineering",
+        "Egress engineering",
+        "egress-engineering [peer-set {peer_set}]",
+        (Field("peer_set", "Peer set", "name", optional=True, hint="Empty: no peer set"),),
+        help="Let a controller steer traffic out through this neighbor (segment routing)",
+        group="Neighbor",
+    ),
+    Setting(
+        "graceful_shutdown_activate",
+        "Graceful shutdown",
+        "graceful-shutdown activate [route-map {route_map}]",
+        (_route_map(optional=True),),
+        help="Send this neighbor the routes as the least wanted, before shutting its session",
+        warning="Traffic moves to other paths.",
+        group="Session",
+    ),
+    Setting(
+        "inherit_peer_session",
+        "Use a session template",
+        "inherit peer-session {template}",
+        (Field("template", "Template", "name", hint="A session template made on this page"),),
+        help="Take this neighbor's session settings from a template",
+        group="Neighbor",
+    ),
+    _flag_setting(
+        "log_neighbor_changes_disable",
+        "Do not log this neighbor's changes",
+        "log-neighbor-changes disable",
+        "Stay quiet about this neighbor even though the process logs neighbor changes",
+        "Session",
+    ),
+    _flag_setting(
+        "low_memory_exempt",
+        "Keep this session when memory runs low",
+        "low-memory exempt",
+        "Do not close this neighbor's session when the switch is short of memory",
+        "Session",
+    ),
+    *(
+        Setting(
+            f"path_attribute_{word}{'_range' if span else ''}",
+            f"Path attribute {label}{' (range)' if span else ''}",
+            f"path-attribute {word}{' range' if span else ''} {{first}}"
+            f"{' {last}' if span else ''} in",
+            (
+                _seconds("first", "From type" if span else "Type", 1, 255),
+                *((_seconds("last", "To type", 1, 255),) if span else ()),
+            ),
+            help=f"{what}{' in a range of types' if span else ''}, in routes from this neighbor",
+            group="Path attributes",
+        )
+        for word, label, what in (
+            ("discard", "discard", "Drop an attribute and keep the route"),
+            (
+                "treat-as-withdraw",
+                "treat as withdraw",
+                "Treat a route with this attribute as withdrawn",
+            ),
+        )
+        for span in (False, True)
+    ),
+    Setting(
+        "peer_type",
+        "Peer type",
+        "peer-type {kind}",
+        (Field("kind", "Type", "choice", choices=("fabric-external", "fabric-border-leaf")),),
+        help="The role of this neighbor in a VXLAN fabric",
+        group="Neighbor",
+    ),
+)
+
+_INHERIT_PEER = Setting(
+    "inherit_peer",
+    "Use a peer template",
+    "inherit peer {template}",
+    (Field("template", "Template", "name", hint="A peer template made on this page"),),
+    help="Take this neighbor's settings from a peer template",
+    group="Neighbor",
+)
+
+_MAXIMUM_PEERS = Setting(
+    "maximum_peers",
+    "Most neighbors from this range",
+    "maximum-peers {peers}",
+    (_seconds("peers", "Neighbors", 1, 1000),),
+    help="How many neighbors may come up inside this network range",
+    group="Neighbor",
+)
+
+# What each "back to the default" list offers: the ``default <line>`` forms the switch lists with
+# no value to give. Each one puts the setting back to what the switch does without it.
+_RESET_SESSION = (
+    "affinity-group",
+    "bfd",
+    "bfd multihop",
+    "bfd singlehop",
+    "capability suppress 4-byte-as",
+    "description",
+    "disable-connected-check",
+    "dont-capability-negotiate",
+    "dscp",
+    "dynamic-capability",
+    "ebgp-multihop",
+    "graceful-shutdown activate",
+    "local-as",
+    "log-neighbor-changes",
+    "log-neighbor-changes disable",
+    "low-memory exempt",
+    "peer-type",
+    "remote-as",
+    "remove-private-as",
+    "remove-private-as all",
+    "remove-private-as replace-as",
+    "shutdown",
+    "timers",
+    "ttl-security hops",
+    "update-source",
+)
+_RESET_ENGRESS = ("egress-engineering",)
+_RESET_TRANSPORT = ("transport connection-mode passive",)
+_RESET_AF = (
+    "advertise local-labeled-route",
+    "advertise-map",
+    "advertisement-interval",
+    "allowas-in",
+    "as-override",
+    "capability additional-paths receive",
+    "capability additional-paths receive disable",
+    "capability additional-paths send",
+    "capability additional-paths send disable",
+    "default-originate",
+    "disable-peer-as-check",
+    "maximum-prefix",
+    "next-hop-self",
+    "next-hop-self all",
+    "next-hop-third-party",
+    "route-reflector-client",
+    "send-community",
+    "send-community both",
+    "send-community extended",
+    "send-community standard",
+    "soft-reconfiguration inbound",
+    "soo",
+    "suppress-inactive",
+    "unsuppress-map",
+    "weight",
+)
+# Only some families have these (EVPN, VPN, VPLS, MVPN): the switch says when a family has not.
+_RESET_AF_OTHER = (
+    "advertise-gw-ip",
+    "encapsulation mpls",
+    "import l2vpn evpn",
+    "import vpn unicast",
+    "rewrite-evpn-rt-asn",
+    "rewrite-rt-asn",
+    "suppress-signaling-protocol ldp",
+)
+
+
+def _reset(*tails: str) -> Setting:
+    """One form with a list of the settings that can be put back to their default."""
+    return Setting(
+        "reset",
+        "Back to the default",
+        "default {what}",
+        (Field("what", "Setting", "choice", choices=tuple(sorted(set(tails)))),),
+        removable=False,
+        button="Reset",
+        help="Put one setting back to what the switch does without it, whatever it is set to now",
+        group="Back to the default",
+    )
+
+
+def _reset_with_values(*, session: bool, policy: bool) -> tuple[Setting, ...]:
+    """The ``default`` forms that need a value to name what goes back to the default."""
+    found: list[Setting] = []
+    if session:
+        found += [
+            Setting(
+                "reset_bmp_activate_server",
+                "Back to the default: monitoring server",
+                "default bmp-activate-server {server}",
+                (_seconds("server", "Server", 1, 2),),
+                removable=False,
+                button="Reset",
+                group="Back to the default",
+            ),
+            Setting(
+                "reset_egress_engineering_peer_set",
+                "Back to the default: egress engineering peer set",
+                "default egress-engineering peer-set {peer_set}",
+                (Field("peer_set", "Peer set", "name"),),
+                removable=False,
+                button="Reset",
+                group="Back to the default",
+            ),
+            *(
+                Setting(
+                    f"reset_path_attribute_{word}{'_range' if span else ''}",
+                    f"Back to the default: path attribute {word}{' range' if span else ''}",
+                    f"default path-attribute {word}{' range' if span else ''} {{first}}"
+                    f"{' {last}' if span else ''} in",
+                    (
+                        _seconds("first", "From type" if span else "Type", 1, 255),
+                        *((_seconds("last", "To type", 1, 255),) if span else ()),
+                    ),
+                    removable=False,
+                    button="Reset",
+                    group="Back to the default",
+                )
+                for word in ("discard", "treat-as-withdraw")
+                for span in (False, True)
+            ),
+        ]
+    if policy:
+        found += [
+            *(
+                Setting(
+                    f"reset_{key}",
+                    f"Back to the default: {label}",
+                    f"default {word} {{{key}}} {{way}}",
+                    (
+                        Field(key, label[0].upper() + label[1:], "name"),
+                        Field("way", "Direction", "choice", choices=("in", "out")),
+                    ),
+                    removable=False,
+                    button="Reset",
+                    group="Back to the default",
+                )
+                for word, key, label in (
+                    ("route-map", "route_map", "route-map"),
+                    ("prefix-list", "prefix_list", "prefix-list"),
+                    ("filter-list", "filter_list", "AS-path filter"),
+                )
+            ),
+            Setting(
+                "reset_default_originate_route_map",
+                "Back to the default: default route with a route-map",
+                "default default-originate route-map {route_map}",
+                (_route_map(),),
+                removable=False,
+                button="Reset",
+                group="Back to the default",
+            ),
+        ]
+    return tuple(found)
+
+
+def _reset_address_family() -> Setting:
+    return Setting(
+        "reset_address_family",
+        "Back to the default: address family",
+        "default address-family {af}",
+        (
+            Field(
+                "af",
+                "Address family",
+                "choice",
+                choices=(
+                    "ipv4 unicast",
+                    "ipv4 multicast",
+                    "ipv4 labeled-unicast",
+                    "ipv4 mdt",
+                    "ipv4 mvpn",
+                    "ipv6 unicast",
+                    "ipv6 multicast",
+                    "ipv6 labeled-unicast",
+                    "ipv6 mvpn",
+                    "vpnv4 unicast",
+                    "vpnv6 unicast",
+                    "link-state",
+                    "l2vpn evpn",
+                    "l2vpn vpls",
+                ),
+            ),
+        ),
+        removable=False,
+        button="Reset",
+        help="Take this family's settings off this neighbor and put them back to the default",
+        group="Back to the default",
+    )
+
+
+_NEIGHBOR_AF_MORE = (
+    _flag_setting(
+        "advertise_local_labeled_route",
+        "Send locally labelled routes",
+        "advertise local-labeled-route",
+        "labeled-unicast: send the routes this switch gave a label itself",
+        "Routes",
+    ),
+    Setting(
+        "advertise_map",
+        "Send only when another route exists",
+        "advertise-map {advertise_map} {when} {condition_map}",
+        (
+            Field("advertise_map", "Routes to send", "name", hint="A route-map"),
+            Field("when", "When", "choice", choices=("exist-map", "non-exist-map")),
+            Field("condition_map", "Route-map to look for", "name", hint="A route-map"),
+        ),
+        no_line="no advertise-map {advertise_map} {when} {condition_map}",
+        help="Send the routes of the first route-map only while the routes of the second exist "
+        "(or do not)",
+        group="Filters",
+    ),
+    Setting(
+        "advertisement_interval",
+        "Time between updates",
+        "advertisement-interval {seconds}",
+        (_seconds("seconds", "Seconds", 1, 600),),
+        help="How long to wait between sending this neighbor route updates",
+        group="Routes",
+    ),
+    *(
+        Setting(
+            f"capability_additional_paths_{way}",
+            f"Additional paths: {way}",
+            f"capability additional-paths {way} [{{disable}}]",
+            (Field("disable", "Turn it off", "flag", choices=("disable",)),),
+            help=f"Agree with this neighbor to {way} more than the best path, or to not do so",
+            group="Additional paths",
+        )
+        for way in ("send", "receive")
+    ),
+    Setting(
+        "inherit_peer_policy",
+        "Use a policy template",
+        "inherit peer-policy {template} {sequence}",
+        (
+            Field("template", "Template", "name", hint="A policy template made on this page"),
+            _seconds("sequence", "Order", 1, 65535, "Lower numbers are looked at first"),
+        ),
+        no_line="no inherit peer-policy {template} {sequence}",
+        help="Take this family's settings from a policy template",
+        group="Filters",
+    ),
+    _flag_setting(
+        "next_hop_third_party",
+        "Third-party next hop",
+        "next-hop-third-party",
+        "Keep the next hop as it is when it is on the neighbor's own network",
+        "Routes",
+    ),
+    Setting(
+        "send_community_kind",
+        "Send communities (standard or both)",
+        "send-community {kind}",
+        (Field("kind", "Send", "choice", choices=("standard", "both")),),
+        help="Which community tags go to this neighbor: standard only, or standard and extended",
+        group="Routes",
+    ),
+    Setting(
+        "soo",
+        "Site of origin",
+        "soo {community}",
+        (_community_field(),),
+        check=_check_community,
+        help="Mark the routes from this neighbor with a site of origin, to stop loops between "
+        "sites",
+        group="Routes",
+    ),
+    _flag_setting(
+        "soo_auto",
+        "Site of origin, chosen by the switch",
+        "soo auto",
+        "Let the switch make the site of origin",
+        "Routes",
+    ),
+    _flag_setting(
+        "advertise_gw_ip",
+        "Send the gateway address",
+        "advertise-gw-ip",
+        "l2vpn evpn: send the gateway IP address in EVPN routes",
+        "EVPN",
+    ),
+    _flag_setting(
+        "encapsulation_mpls",
+        "EVPN over MPLS",
+        "encapsulation mpls",
+        "l2vpn evpn: send routes for MPLS transport instead of VXLAN",
+        "EVPN",
+    ),
+    Setting(
+        "import_vpn_unicast",
+        "Import VPN routes",
+        "import vpn unicast [route-map {route_map}] [{reoriginate}]",
+        (
+            _route_map(optional=True),
+            Field("reoriginate", "Send them on", "flag", choices=("reoriginate",)),
+        ),
+        help="l2vpn evpn: also take in VPN unicast routes, through a route-map if given",
+        group="EVPN",
+    ),
+    Setting(
+        "import_l2vpn_evpn",
+        "Import EVPN routes",
+        "import l2vpn evpn [route-map {route_map}] [{reoriginate}]",
+        (
+            _route_map(optional=True),
+            Field("reoriginate", "Send them on", "flag", choices=("reoriginate",)),
+        ),
+        help="VPN families: also take in EVPN routes, through a route-map if given",
+        group="EVPN",
+    ),
+    _flag_setting(
+        "rewrite_evpn_rt_asn",
+        "Rewrite EVPN route-targets' AS",
+        "rewrite-evpn-rt-asn",
+        "l2vpn evpn: put this switch's AS into the route-targets of routes from an eBGP neighbor",
+        "EVPN",
+    ),
+    _flag_setting(
+        "suppress_signaling_protocol_ldp",
+        "Do not signal with LDP",
+        "suppress-signaling-protocol ldp",
+        "l2vpn vpls: use BGP for pseudowire signalling and not LDP",
+        "VPLS",
+    ),
+)
 
 
 # ---- settings shared by the process and its VRF parts --------------------------------
@@ -251,6 +1268,7 @@ def _common_settings() -> tuple[Setting, ...]:
             help="Drop routes from other ASes whose AS path is longer than this",
             group="Safety",
         ),
+        *_COMMON_MORE,
     )
 
 
@@ -303,6 +1321,7 @@ _PROCESS_SETTINGS = (
         warning="Every BGP session on the switch goes down and its routes are withdrawn.",
         group="On or off",
     ),
+    *_PROCESS_MORE,
 )
 
 _VRF_SETTINGS = (
@@ -316,6 +1335,7 @@ _VRF_SETTINGS = (
         warning="This resets the sessions in this VRF.",
         group="Identity",
     ),
+    *_VRF_MORE,
 )
 
 # ---- address family settings -----------------------------------------------------------
@@ -520,6 +1540,7 @@ _AF_SETTINGS = (
         "neighbors that exchange labelled unicast (segment routing, on the MPLS page)",
         group="Labels",
     ),
+    *_AF_MORE,
 )
 
 _VPN_AF_SETTINGS = (
@@ -531,6 +1552,7 @@ _VPN_AF_SETTINGS = (
         "removing it turns that off",
         group="Labels",
     ),
+    *_VPN_AF_MORE,
 )
 
 # ---- neighbor settings -----------------------------------------------------------
@@ -856,6 +1878,39 @@ _NEIGHBOR_AF_SETTINGS = (
         help="Send this neighbor only the routes in use",
         group="Routes",
     ),
+    *_NEIGHBOR_AF_MORE,
+    _reset(*_RESET_AF, *_RESET_AF_OTHER),
+    *_reset_with_values(session=False, policy=True),
+)
+
+# What a neighbor and the places that hold neighbor settings take (#172): the session lines, and
+# the "back to the default" forms of the lines.
+_SESSION_PLACE_SETTINGS = (
+    *_NEIGHBOR_SETTINGS,
+    *_SESSION_MORE,
+    *_reset_with_values(session=True, policy=False),
+)
+_NEIGHBOR_ALL = (
+    *_SESSION_PLACE_SETTINGS,
+    _INHERIT_PEER,
+    _reset(*_RESET_SESSION, *_RESET_ENGRESS, *_RESET_TRANSPORT),
+    _reset_address_family(),
+)
+_PREFIX_NEIGHBOR_SETTINGS = (
+    *_SESSION_PLACE_SETTINGS,
+    _INHERIT_PEER,
+    _MAXIMUM_PEERS,
+    _reset(*_RESET_SESSION, *_RESET_ENGRESS),
+    _reset_address_family(),
+)
+_TEMPLATE_SESSION_SETTINGS = (
+    *_SESSION_PLACE_SETTINGS,
+    _reset(*_RESET_SESSION, *_RESET_ENGRESS, *_RESET_TRANSPORT),
+)
+_TEMPLATE_PEER_SETTINGS = (
+    *_SESSION_PLACE_SETTINGS,
+    _reset(*_RESET_SESSION, *_RESET_ENGRESS, *_RESET_TRANSPORT),
+    _reset_address_family(),
 )
 
 # ---- scopes ----------------------------------------------------------------------
@@ -911,7 +1966,7 @@ NEIGHBOR = Scope(
     "Neighbor",
     (_asn_field(), vrf_field(), _neighbor_field()),
     (_ENTER, _IN_VRF, "neighbor {address}"),
-    _NEIGHBOR_SETTINGS,
+    _NEIGHBOR_ALL,
     create=True,
     create_label="Add a neighbor",
     delete=(_ENTER, _IN_VRF, "no neighbor {address}"),
@@ -947,9 +2002,9 @@ NEIGHBOR_AF = Scope(
         _af_field(
             NEIGHBOR_FAMILIES,
             "Which kind of routes: IPv4 or IPv6, unicast (normal) or multicast; labelled "
-            "unicast for IPv4 routes with their MPLS labels; vpnv4 or vpnv6 for Layer 3 VPN "
-            "routes; l2vpn evpn for VXLAN EVPN and ipv4 mvpn for multicast over VXLAN (those "
-            "five in the default VRF only)",
+            "unicast for routes with their MPLS labels; vpnv4 or vpnv6 for Layer 3 VPN "
+            "routes; l2vpn evpn for VXLAN EVPN, mvpn and mdt for multicast over VXLAN or VPNs, "
+            "l2vpn vpls and link-state (all of these in the default VRF only)",
         ),
     ),
     (_ENTER, _IN_VRF, "neighbor {address}", "address-family {af}"),
@@ -959,6 +2014,149 @@ NEIGHBOR_AF = Scope(
     delete=(_ENTER, _IN_VRF, "neighbor {address}", "no address-family {af}"),
     delete_warning="Routes of this address family from this neighbor are withdrawn.",
     help="Which routes go to and come from one neighbor, and how",
+)
+
+
+def _name_field(label: str, hint: str) -> Field:
+    return Field("name", label, "name", hint=hint)
+
+
+AF_OTHER = Scope(
+    "af_other",
+    "Other address family",
+    (
+        _asn_field(),
+        _af_field(
+            OTHER_FAMILIES,
+            "labeled-unicast carries routes with labels; mdt and mvpn multicast over VPNs; "
+            "l2vpn evpn and vpls Layer 2 over Layer 3; link-state the network map for a "
+            "controller. Default VRF only.",
+        ),
+    ),
+    (_ENTER, "address-family {af}"),
+    _AF_OTHER_SETTINGS,
+    create=True,
+    create_label="Add an address family",
+    delete=(_ENTER, "no address-family {af}"),
+    delete_warning="Every route of this family is withdrawn from the neighbors.",
+    help="The families the lists above leave out. A line only works in the families that have "
+    "it: the switch says when one does not.",
+)
+
+PREFIX_NEIGHBOR = Scope(
+    "prefix_neighbor",
+    "Dynamic neighbors (a network range)",
+    (
+        _asn_field(),
+        vrf_field(),
+        Field(
+            "peer_prefix",
+            "Network range",
+            "prefix",
+            hint="Any router inside this range may connect, as a neighbor with these settings",
+            placeholder="192.0.2.0/24",
+        ),
+    ),
+    (_ENTER, _IN_VRF, "neighbor {peer_prefix}"),
+    _PREFIX_NEIGHBOR_SETTINGS,
+    create=True,
+    create_label="Add a network range",
+    delete=(_ENTER, _IN_VRF, "no neighbor {peer_prefix}"),
+    delete_warning="Every session that came up inside this range goes down.",
+    help="Neighbors that are made when a router inside a range connects. Set its remote AS first.",
+)
+
+TEMPLATE_SESSION = Scope(
+    "template_session",
+    "Session template",
+    (_asn_field(), _name_field("Template", "The template's name on this switch")),
+    (_ENTER, "template peer-session {name}"),
+    _TEMPLATE_SESSION_SETTINGS,
+    create=True,
+    create_label="Make a session template",
+    delete=(_ENTER, "no template peer-session {name}"),
+    delete_warning="Neighbors that use this template lose its settings.",
+    help="Session settings many neighbors can share (use one from a neighbor's form)",
+)
+
+TEMPLATE_PEER = Scope(
+    "template_peer",
+    "Peer template",
+    (_asn_field(), _name_field("Template", "The template's name on this switch")),
+    (_ENTER, "template peer {name}"),
+    _TEMPLATE_PEER_SETTINGS,
+    create=True,
+    create_label="Make a peer template",
+    delete=(_ENTER, "no template peer {name}"),
+    delete_warning="Neighbors that use this template lose its settings.",
+    help="A whole neighbor's settings many neighbors can share, address families included",
+)
+
+TEMPLATE_PEER_AF = Scope(
+    "template_peer_af",
+    "Peer template address family",
+    (
+        _asn_field(),
+        _name_field("Template", "The peer template's name"),
+        _af_field(NEIGHBOR_FAMILIES, "Which routes the template covers"),
+    ),
+    (_ENTER, "template peer {name}", "address-family {af}"),
+    _NEIGHBOR_AF_SETTINGS,
+    create=True,
+    create_label="Add an address family to the template",
+    delete=(_ENTER, "template peer {name}", "no address-family {af}"),
+    delete_warning="Every neighbor that uses the template loses this family's settings.",
+    help="Which routes a peer template sends and takes, and how",
+)
+
+TEMPLATE_POLICY = Scope(
+    "template_policy",
+    "Policy template",
+    (_asn_field(), _name_field("Template", "The template's name on this switch")),
+    (_ENTER, "template peer-policy {name}"),
+    _NEIGHBOR_AF_SETTINGS,
+    create=True,
+    create_label="Make a policy template",
+    delete=(_ENTER, "no template peer-policy {name}"),
+    delete_warning="Neighbors that use this template lose its settings.",
+    help="Policy settings (route-maps, prefix-lists and the like) many neighbors can share",
+)
+
+BMP_SERVER = Scope(
+    "bmp_server",
+    "BMP monitoring server",
+    (_asn_field(), Field("server", "Server", "int", minimum=1, maximum=2)),
+    (_ENTER, "bmp-server {server}"),
+    _BMP_SETTINGS,
+    create=True,
+    create_label="Add a monitoring server",
+    delete=(_ENTER, "no bmp-server {server}"),
+    delete_warning="The server stops getting this switch's BGP routes and statistics.",
+    help="Where BGP sends a copy of its routes and counters for a monitoring tool (1 or 2)",
+)
+
+SRV6 = Scope(
+    "srv6",
+    "Segment routing (SRv6)",
+    (
+        _asn_field(),
+        vrf_field(),
+        Field(
+            "af",
+            "Address family",
+            "choice",
+            choices=("ipv4 unicast", "ipv6 unicast"),
+            optional=True,
+            hint="Empty: the process or VRF itself",
+        ),
+    ),
+    (_ENTER, _IN_VRF, "[address-family {af}]", "segment-routing srv6"),
+    _SRV6_SETTINGS,
+    create=True,
+    create_label="Turn on segment routing",
+    delete=(_ENTER, _IN_VRF, "[address-family {af}]", "no segment-routing srv6"),
+    delete_warning="Segment routing identifiers are no longer handed out here.",
+    help="SRv6 for BGP, in the process, a VRF or one of their address families",
 )
 
 # ---- parsing ---------------------------------------------------------------------
@@ -1474,7 +2672,22 @@ BGP = Protocol(
         "show bgp ipv6 unicast vrf all",
     ),
     parse=parse_bgp,
-    scopes=(PROCESS, VRF, ADDRESS_FAMILY, VPN_AF, NEIGHBOR, NEIGHBOR_AF),
+    scopes=(
+        PROCESS,
+        VRF,
+        ADDRESS_FAMILY,
+        VPN_AF,
+        AF_OTHER,
+        SRV6,
+        NEIGHBOR,
+        NEIGHBOR_AF,
+        PREFIX_NEIGHBOR,
+        TEMPLATE_SESSION,
+        TEMPLATE_PEER,
+        TEMPLATE_PEER_AF,
+        TEMPLATE_POLICY,
+        BMP_SERVER,
+    ),
     about="BGP exchanges routes between autonomous systems (AS): each network has an AS "
     "number, and BGP tells neighbors which networks it can reach. A neighbor in another "
     "AS is outside (eBGP), one in the same AS inside (iBGP). The switch runs one BGP "

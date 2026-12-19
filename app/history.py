@@ -10,6 +10,9 @@ opening them costs the switch nothing.
 The four show commands per sample are the ones the dashboard and the Ports
 page already run when they open. Each sample is also what alerts are checked
 against (``app/alerts.py``).
+
+After each sample the switch's tables are read once more and compared with the
+read before, to find what changed on it (``app/switch_events.py``).
 """
 
 from __future__ import annotations
@@ -29,7 +32,10 @@ import httpx
 from app.alerts import AlertMonitor, dispatch, switch_label
 from app.charts import SERIES_COLOURS, Line, Point, line_chart
 from app.config import Settings
+from app.config_auto import check_running, scheduled_backup
+from app.config_tools import load_running
 from app.db import open_db
+from app.metrics import Snapshot, SnapshotStore
 from app.nxapi import NxapiClient, NxapiError, SwitchTarget
 from app.port_labels import get_labels
 from app.ports import Port, human_rate, parse_ports
@@ -42,8 +48,19 @@ from app.switch_connection import (
     list_connections,
     load_target,
 )
+from app.switch_events import purge as purge_events
+from app.switch_events import read_events, watch
+from app.switch_health import (
+    admin_accounts,
+    load_reading,
+    refresh_due,
+    run_checks,
+    store_summary,
+    summarize,
+)
 from app.switch_setup import KEY_CHANGED_MESSAGE, read_switch
 from app.traffic import vlan_traffic
+from app.users import list_users
 
 log = logging.getLogger("nxray.history")
 
@@ -176,6 +193,7 @@ def purge(conn: sqlite3.Connection, now: float, keep_days: int = KEEP_DAYS) -> i
     """Delete every switch's rows older than ``keep_days``. Returns how many went."""
     cursor = conn.execute("DELETE FROM history WHERE ts < ?", (now - keep_days * 86400,))
     conn.commit()
+    purge_events(conn, now)
     return cursor.rowcount
 
 
@@ -183,6 +201,32 @@ def last_sample_time(conn: sqlite3.Connection, switch_id: int) -> float | None:
     """When the newest row of a switch was stored, or None when nothing has been."""
     row = conn.execute("SELECT MAX(ts) FROM history WHERE switch_id = ?", (switch_id,)).fetchone()
     return row[0]
+
+
+class RereadQueue:
+    """Switches to read now, ahead of the regular sample (#189): a syslog line or a trap
+    from the switch asks for one (``app/message_listener.py``); the sampler's thread takes
+    them from here (``start_sampler``)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked: set[int] = set()
+        self._event = threading.Event()
+
+    def request(self, switch_id: int) -> None:
+        with self._lock:
+            self._asked.add(switch_id)
+        self._event.set()
+
+    def wait(self, timeout: float) -> set[int]:
+        """The switches asked for, waiting up to ``timeout`` seconds for one; empty when
+        none was."""
+        if not self._event.wait(timeout):
+            return set()
+        with self._lock:
+            asked, self._asked = self._asked, set()
+            self._event.clear()
+        return asked
 
 
 class Sampler:
@@ -198,8 +242,11 @@ class Sampler:
         *,
         background_alerts: bool = True,
         sflow_collector: Any = None,
+        snapshots: SnapshotStore | None = None,
     ) -> None:
         self._settings = settings
+        # Where each sample's reading is kept for /metrics and the API (app/metrics.py).
+        self._snapshots = snapshots
         # The sFlow collector (app/sflow.py) to tell which VLAN each port's
         # untagged frames belong to; None leaves them out.
         self._sflow_collector = sflow_collector
@@ -212,6 +259,11 @@ class Sampler:
         # Each switch's previous reading of its ports (an ``app.live.PortReading``),
         # to store each port's traffic since then rather than the switch's average.
         self._port_readings: dict[int, Any] = {}
+        # Why each switch's running configuration could not be read last time, to log it
+        # when it starts and when it ends rather than every minute.
+        self._config_problems: dict[int, str] = {}
+        # The same for the read of what changed (app/switch_events.py).
+        self._event_problems: dict[int, str] = {}
 
     def _measured_ports(self, switch_id: int, ports: list[Port], moment: float) -> list[Port]:
         """``ports`` with In and Out worked out from how far the byte counters
@@ -236,8 +288,12 @@ class Sampler:
         failure: str = "",
         reading: tuple[Environment, Resources, list[Port]] | None = None,
         rows: Sequence[Row] = (),
+        config_change: str | None = None,
+        config_known: bool = True,
     ) -> None:
         """Check the alerts against this sample, and send what starts or ends.
+        ``config_change`` is the change made outside NXray that the sample found (words),
+        ``config_known`` False when the running configuration could not be read.
         A failure here is logged; it never costs the sample."""
         monitor = self._monitors.setdefault(connection.id, AlertMonitor(connection.id))
         try:
@@ -249,7 +305,13 @@ class Sampler:
                         item: value for metric, item, value in rows if metric == PORT_ERRORS
                     }
                     events = monitor.checked(
-                        conn, moment, reading, new_errors, get_labels(conn, connection.id)
+                        conn,
+                        moment,
+                        reading,
+                        new_errors,
+                        get_labels(conn, connection.id),
+                        config_change=config_change,
+                        config_known=config_known,
                     )
             dispatch(
                 self._settings,
@@ -287,17 +349,129 @@ class Sampler:
             self._alert(connection, moment, failure=status.message)
             return status.message
         environment, resources, ports = data
+        measured = self._measured_ports(switch_id, ports, moment)
         rows, self._errors[switch_id] = build_rows(
-            environment,
-            resources,
-            self._measured_ports(switch_id, ports, moment),
-            self._errors.get(switch_id, {}),
+            environment, resources, measured, self._errors.get(switch_id, {})
         )
+        if self._snapshots is not None:
+            self._snapshots.put(
+                switch_id, Snapshot(moment, environment, resources, tuple(measured))
+            )
         with open_db(self._settings.db_path) as conn:
             record(conn, switch_id, moment, rows)
-        self._alert(connection, moment, reading=data, rows=rows)
+        change, known = self._watch_config(connection, target, moment, ports)
+        self._watch_events(connection, target, data[2], moment)
+        self._alert(
+            connection,
+            moment,
+            reading=data,
+            rows=rows,
+            config_change=change,
+            config_known=known,
+        )
         self._tell_sflow(switch_id, target)
         return None
+
+    def _watch_config(
+        self,
+        connection: SwitchConnection,
+        target: SwitchTarget,
+        moment: float,
+        ports: list[Port] | None = None,
+    ) -> tuple[str | None, bool]:
+        """Read the running configuration: compare it with the one NXray knew and take
+        the scheduled backup when one is due (``app/config_auto.py``). (the change made
+        outside NXray, in words, or None; whether the configuration could be read).
+        A failure here is logged; it never costs the sample."""
+        try:
+            status, running = read_switch(target, load_running, self._transport())
+            problem = "" if running is not None else status.message
+            if problem != self._config_problems.get(connection.id, ""):
+                if problem:
+                    log.warning("cannot read the running configuration: %s", problem)
+                else:
+                    log.info("the running configuration can be read again")
+                self._config_problems[connection.id] = problem
+            if running is None:
+                return None, False
+            with open_db(self._settings.db_path) as conn:
+                change = check_running(conn, connection.id, running, moment)
+            number = scheduled_backup(
+                self._settings.db_path,
+                connection.id,
+                connection.host,
+                running,
+                moment,
+                target,
+                self._transport(),
+                checkpoints=connection.security_changes_enabled,
+            )
+            if number is not None:
+                log.info("took scheduled backup %d of %s", number, connection.host)
+            self._watch_health(connection, target, running, ports, moment)
+            return (change.words if change else None), True
+        except Exception:
+            log.exception("watching the configuration failed")
+            return None, False
+
+    def _watch_health(
+        self,
+        connection: SwitchConnection,
+        target: SwitchTarget,
+        running: str,
+        ports: list[Port] | None,
+        moment: float,
+    ) -> None:
+        """Run the Health check (``app/switch_health.py``) when it is due and store its totals
+        for the Dashboard. It reuses the configuration and ports this sample read and makes
+        one more read of the switch at most every ``REFRESH_SECONDS``. A failure is logged;
+        it never costs the sample."""
+        try:
+            with open_db(self._settings.db_path) as conn:
+                if not refresh_due(conn, connection.id, moment):
+                    return
+                admins = admin_accounts(list_users(conn))
+            status, reading = read_switch(
+                target,
+                lambda client: load_reading(client, admins, running, ports),
+                self._transport(),
+            )
+            if reading is None:
+                log.warning("cannot run the health check: %s", status.message)
+                return
+            summary = summarize(run_checks(reading), moment)
+            with open_db(self._settings.db_path) as conn:
+                store_summary(conn, connection.id, summary)
+        except Exception:
+            log.exception("running the health check failed")
+
+    def _watch_events(
+        self, connection: SwitchConnection, target: SwitchTarget, ports: list[Port], moment: float
+    ) -> None:
+        """Read what a person would not notice (the address table, neighbors,
+        port-channels, features, the last restart) and store what differs from the
+        read before (``app/switch_events.py``). ``ports`` is this sample's reading of
+        the interfaces. A failure is logged when it starts and when it ends; it never
+        costs the sample."""
+        try:
+            status, reading = read_switch(
+                target, lambda client: read_events(client, ports), self._transport()
+            )
+            problem = "" if reading is not None else status.message
+            if problem != self._event_problems.get(connection.id, ""):
+                if problem:
+                    log.warning("cannot read what changed on the switch: %s", problem)
+                else:
+                    log.info("what changed on the switch can be read again")
+                self._event_problems[connection.id] = problem
+            if reading is None:
+                return
+            with open_db(self._settings.db_path) as conn:
+                found = watch(conn, connection.id, reading, get_labels(conn, connection.id), moment)
+            if found:
+                log.info("found %d change(s) on %s", len(found), connection.host)
+        except Exception:
+            log.exception("watching what changed on the switch failed")
 
     def _tell_sflow(self, switch_id: int, target: SwitchTarget) -> None:
         """Give the sFlow collector each port's untagged VLAN, read from the
@@ -325,8 +499,14 @@ class Sampler:
         known = {connection.id for connection in connections}
         for gone in set(self._errors) - known:
             del self._errors[gone]
+        if self._snapshots is not None:
+            self._snapshots.forget_except(known)
         for gone in set(self._monitors) - known:
             del self._monitors[gone]
+        for gone in set(self._config_problems) - known:
+            del self._config_problems[gone]
+        for gone in set(self._event_problems) - known:
+            del self._event_problems[gone]
         failures = []
         for connection in connections:
             failed = self.sample_switch(connection.id, moment)
@@ -339,14 +519,37 @@ class Sampler:
         return "; ".join(f"{label}: {failed}" for label, failed in failures)
 
 
+def _wait_for_next(
+    stop: threading.Event, rereads: RereadQueue | None, sampler: Sampler, seconds: float
+) -> None:
+    """Wait ``seconds`` for the next sample, reading at once any switch ``rereads`` asks
+    for meanwhile. Wakes within a second of ``stop``."""
+    if rereads is None:
+        stop.wait(max(0.0, seconds))
+        return
+    deadline = time.monotonic() + seconds
+    while not stop.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        for switch_id in sorted(rereads.wait(min(left, 1.0))):
+            try:
+                sampler.sample_switch(switch_id)
+            except Exception:
+                log.exception("reading switch %d on a message failed", switch_id)
+
+
 def start_sampler(
     settings: Settings,
     transport: Callable[[], httpx.BaseTransport | None],
     alert_transport: Callable[[], httpx.BaseTransport | None] = lambda: None,
     sflow_collector: Any = None,
+    snapshots: SnapshotStore | None = None,
+    rereads: RereadQueue | None = None,
 ) -> threading.Event | None:
     """Sample on its own thread until the returned event is set, checking the
-    alerts against each sample.
+    alerts against each sample. A switch put in ``rereads`` is read at once, besides
+    the regular sample.
 
     None when ``NXRAY_HISTORY_INTERVAL`` is 0 and history is off. A failure is
     logged when it starts and when it ends, not every minute.
@@ -355,7 +558,13 @@ def start_sampler(
     if not interval:
         return None
     stop = threading.Event()
-    sampler = Sampler(settings, transport, alert_transport, sflow_collector=sflow_collector)
+    sampler = Sampler(
+        settings,
+        transport,
+        alert_transport,
+        sflow_collector=sflow_collector,
+        snapshots=snapshots,
+    )
 
     def _loop() -> None:
         problem: str | None = None
@@ -379,7 +588,7 @@ def start_sampler(
                 else:
                     log.info("history is being recorded again")
                 problem = failed
-            stop.wait(max(0.0, interval - (time.monotonic() - began)))
+            _wait_for_next(stop, rereads, sampler, interval - (time.monotonic() - began))
 
     threading.Thread(target=_loop, daemon=True, name="history").start()
     return stop

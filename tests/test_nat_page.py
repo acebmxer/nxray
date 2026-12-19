@@ -567,3 +567,20 @@ def test_save_config_comes_back_here(logged_in: TestClient, enabled: FakeSwitch)
     saved = logged_in.post("/switch/save", data={"csrf": _csrf(logged_in), "back": "nat"})
     assert saved.status_code == 200
     assert "Add a static translation" in _text(saved.text) and enabled.saved
+
+
+def test_a_static_translation_and_a_pool_take_the_options_the_switch_lists() -> None:
+    def lines(scope: str, action: str, ident: dict[str, str]) -> tuple[str, ...]:
+        return build_nat_change(scope, "", action, ident, {}).lines
+
+    static = {"side": "inside", "real": "10.250.0.10", "translated": "198.51.100.10"}
+    assert lines(
+        "static", "create", {**static, "group": "5", "dynamic": "yes", "no_alias": "yes"}
+    ) == ("ip nat inside source static 10.250.0.10 198.51.100.10 group 5 dynamic no-alias",)
+    assert lines("static", "create", {**static, "no_alias": "yes", "add_route": "yes"}) == (
+        "ip nat inside source static 10.250.0.10 198.51.100.10 no-alias add-route",
+    )
+    pool = {"name": "web", "first": "198.51.100.100", "last": "198.51.100.110", "length": "24"}
+    assert lines("pool", "create", {**pool, "no_alias": "yes"}) == (
+        "ip nat pool web 198.51.100.100 198.51.100.110 prefix-length 24 no-alias",
+    )

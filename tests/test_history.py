@@ -189,12 +189,15 @@ def _rows(settings: Settings) -> list[tuple[str, str, float]]:
         ]
 
 
-def test_the_sampler_stores_one_sample_with_one_request(
+def test_the_sampler_stores_one_sample_with_four_requests(
     settings: Settings, switch: FakeSwitch
 ) -> None:
     sampler = history.Sampler(settings, switch.transport)
     assert sampler.sample_once() is None
-    assert len(switch.requests) == 1  # all four commands in one NX-API request
+    # All four commands in one NX-API request, the running configuration (#185), then the
+    # tables and the neighbor list that show what changed on the switch (#186).
+    assert len(switch.requests) == 4
+    assert switch.requests[0][0] == "show environment"
     assert {metric for metric, _, _ in _rows(settings)} >= {history.CPU, history.TEMPERATURE}
 
 
@@ -259,6 +262,37 @@ def test_the_thread_takes_a_sample_and_stops_when_told(
         assert _rows(settings)
     finally:
         stop.set()
+
+
+def test_a_switch_asked_for_is_read_at_once(settings: Settings, switch: FakeSwitch) -> None:
+    """A syslog line or a trap asks the sampler for a read ahead of the regular one (#189)."""
+    slow = dataclasses.replace(settings, history_interval=3600)
+    rereads = history.RereadQueue()
+    stop = history.start_sampler(slow, switch.transport, rereads=rereads)
+    assert stop is not None
+    try:
+        deadline = time.time() + 5
+        while not _rows(settings) and time.time() < deadline:
+            time.sleep(0.05)
+        first = len(_rows(settings))
+        assert first, "the first sample was not taken"
+        rereads.request(1)
+        deadline = time.time() + 5
+        while len(_rows(settings)) == first and time.time() < deadline:
+            time.sleep(0.05)
+        assert len(_rows(settings)) > first, "the asked-for read was not taken"
+    finally:
+        stop.set()
+
+
+def test_the_queue_gives_each_switch_once_and_times_out_empty() -> None:
+    queue = history.RereadQueue()
+    assert queue.wait(0.01) == set()
+    queue.request(2)
+    queue.request(2)
+    queue.request(5)
+    assert queue.wait(1) == {2, 5}
+    assert queue.wait(0.01) == set()
 
 
 # ---- the pages ----

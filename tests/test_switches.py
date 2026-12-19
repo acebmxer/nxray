@@ -267,7 +267,9 @@ def test_the_sampler_reads_every_switch_and_keeps_their_history_apart(
     ids = _ids(settings)
     sampler = history.Sampler(settings, fleet.transport)
     assert sampler.sample_once() is None
-    assert len(fleet.first.requests) == 1 and len(fleet.second.requests) == 1
+    # The sample's four commands in one request, the running configuration (#185), then the
+    # tables and the neighbor list that show what changed on the switch (#186).
+    assert len(fleet.first.requests) == 4 and len(fleet.second.requests) == 4
     with open_db(settings.db_path) as conn:
         counts = dict(
             conn.execute("SELECT switch_id, COUNT(*) FROM history GROUP BY switch_id").fetchall()

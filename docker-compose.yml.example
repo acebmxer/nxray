@@ -64,6 +64,13 @@ services:
       # both numbers the same as that setting. Uncomment to use it:
       #
       #   - "6343:6343/udp"
+      #
+      # Syslog and SNMP traps from the switch (the Messages page), if you turn
+      # them on under Settings, Messages from the switch. Keep each number the
+      # same as the port chosen there (5514 and 1162 are the defaults).
+      #
+      #   - "5514:5514/udp"
+      #   - "1162:1162/udp"
     volumes:
       # Holds the SQLite database, the session signing key and, with
       # built-in HTTPS on, its certificate.

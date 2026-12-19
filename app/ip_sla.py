@@ -126,6 +126,16 @@ _SOURCE = Field(
 )
 
 
+_CONTROL = Field(
+    "control",
+    "Control messages",
+    "choice",
+    choices=("enable", "disable"),
+    optional=True,
+    hint="Whether the switch first asks the responder to open the port; default enable",
+)
+
+
 def _target(hint: str = "The address to measure to") -> Field:
     return Field("target", "Target address", "ipv4", hint=hint, placeholder="192.0.2.1")
 
@@ -155,6 +165,100 @@ def _measure(key: str, label: str, line: str, fields: tuple[Field, ...], hint: s
         fields=fields,
         help=f"{hint} {_ONCE}",
     )
+
+
+# The lines the switch lists inside an operation besides the ones above (#174): the traffic class,
+# the destination of a TCP or UDP probe, a jitter probe's clock, precision and packet priority, and
+# the ``default`` form of each setting. A probe takes only the lines of its own kind; the switch
+# refuses the others with its reason.
+_DEFAULTS = (
+    "frequency",
+    "threshold",
+    "timeout",
+    "owner",
+    "tag",
+    "tos",
+    "traffic-class",
+    "request-data-size",
+    "verify-data",
+    "data-pattern",
+    "precision",
+    "operation-packet-priority",
+    "clock-tolerance",
+    "history buckets-kept",
+    "history distributions-of-statistics-kept",
+    "history enhanced",
+    "history filter",
+    "history hours-of-statistics-kept",
+    "history lives-kept",
+    "history statistics-distribution-interval",
+)
+
+
+def _check_clock(values: dict[str, str]) -> None:
+    high = {"absolute": 100000, "percent": 100}[values["kind"]]
+    if int(values["value"]) > high:
+        raise ValueError(f"Tolerance is a number from 0 to {high}")
+
+
+_MORE = (
+    Setting(
+        key="traffic_class",
+        label="Traffic class",
+        line="traffic-class {value}",
+        no_line="no traffic-class",
+        group="Packets",
+        fields=(Field("value", "Class", "int", 1, 255),),
+        help="The IPv6 traffic class of the probe's packets.",
+    ),
+    Setting(
+        key="dest_ipaddr",
+        label="Destination address (TCP, UDP, jitter)",
+        line="dest-ipaddr {address}",
+        no_line="no dest-ipaddr",
+        group="Packets",
+        fields=(Field("address", "Address", "host", hint="An IP address or a name"),),
+        help="Where a TCP, UDP or jitter probe is sent.",
+    ),
+    Setting(
+        key="clock_tolerance",
+        label="Clock tolerance (jitter)",
+        line="clock-tolerance ntp oneway {kind} {value}",
+        no_line="no clock-tolerance",
+        group="Jitter",
+        fields=(
+            Field("kind", "As", "choice", choices=("absolute", "percent")),
+            Field("value", "Tolerance", "int", 0, 100000, hint="Microseconds, or a percentage"),
+        ),
+        check=_check_clock,
+    ),
+    Setting(
+        key="precision",
+        label="Precision (jitter)",
+        line="precision {unit}",
+        no_line="no precision",
+        group="Jitter",
+        fields=(Field("unit", "Unit", "choice", choices=("microseconds", "milliseconds")),),
+    ),
+    Setting(
+        key="packet_priority",
+        label="Packet priority (jitter)",
+        line="operation-packet-priority {priority}",
+        no_line="no operation-packet-priority",
+        group="Jitter",
+        fields=(Field("priority", "Priority", "choice", choices=("high", "normal")),),
+    ),
+    Setting(
+        key="default_line",
+        label="Back to the default",
+        line="default {what}",
+        group="Back to the default",
+        removable=False,
+        button="Reset",
+        fields=(Field("what", "Setting", "choice", choices=_DEFAULTS),),
+        help="Put one setting of this entry back to what the switch does without it.",
+    ),
+)
 
 
 _ENTRY = Scope(
@@ -190,14 +294,23 @@ _ENTRY = Scope(
         _measure(
             "udp_echo",
             "UDP echo",
-            "udp-echo {target} {port}[ source-ip {source}]",
-            (_target(), _port(), _SOURCE),
+            "udp-echo {target} {port}[ control {control}][ source-ip {source}]"
+            "[ source-port {source_port}]",
+            (
+                _target(),
+                _port(),
+                _CONTROL,
+                _SOURCE,
+                _port("source_port", "Source port", optional=True),
+            ),
             "The round-trip time of a UDP packet echoed back by the target.",
         ),
         _measure(
             "udp_jitter",
             "UDP jitter",
-            "udp-jitter {target} {port}[ codec {codec}][ source-ip {source}]"
+            "udp-jitter {target} {port}[ codec {codec}][ advantage-factor {advantage}]"
+            "[ codec-interval {codec_interval}][ codec-numpackets {codec_packets}]"
+            "[ codec-size {codec_size}][ control {control}][ source-ip {source}]"
             "[ source-port {source_port}][ num-packets {packets}][ interval {interval}]",
             (
                 _target("A device that answers IP SLA (an IP SLA responder)"),
@@ -210,6 +323,20 @@ _ENTRY = Scope(
                     optional=True,
                     hint="Send like a voice call with this codec (gives a MOS score)",
                 ),
+                Field(
+                    "advantage",
+                    "Advantage factor",
+                    "int",
+                    0,
+                    20,
+                    optional=True,
+                    hint="With a codec: how much better than normal a user rates the call "
+                    "for the line's trouble",
+                ),
+                Field("codec_interval", "Codec interval (ms)", "int", 4, 60000, optional=True),
+                Field("codec_packets", "Codec packets", "int", 1, 60000, optional=True),
+                Field("codec_size", "Codec packet size", "int", 16, 16384, optional=True),
+                _CONTROL,
                 _SOURCE,
                 _port("source_port", "Source port", optional=True),
                 Field("packets", "Packets", "int", 1, 60000, optional=True, hint="Default 10"),
@@ -400,6 +527,7 @@ _ENTRY = Scope(
                 Field("buckets", "Buckets", "int", 1, 100),
             ),
         ),
+        *_MORE,
     ),
 )
 
@@ -642,12 +770,20 @@ _MEASURES = (
     ("icmp_echo", re.compile(r"icmp-echo (?P<target>\S+)(?: source-ip (?P<source>\S+))?")),
     (
         "udp_echo",
-        re.compile(r"udp-echo (?P<target>\S+) (?P<port>\d+)(?: source-ip (?P<source>\S+))?"),
+        re.compile(
+            r"udp-echo (?P<target>\S+) (?P<port>\d+)(?: control (?P<control>enable|disable))?"
+            r"(?: source-ip (?P<source>\S+))?(?: source-port (?P<source_port>\d+))?"
+        ),
     ),
     (
         "udp_jitter",
         re.compile(
             r"udp-jitter (?P<target>\S+) (?P<port>\d+)(?: codec (?P<codec>\S+))?"
+            r"(?: advantage-factor (?P<advantage>\d+))?"
+            r"(?: codec-interval (?P<codec_interval>\d+))?"
+            r"(?: codec-numpackets (?P<codec_packets>\d+))?"
+            r"(?: codec-size (?P<codec_size>\d+))?"
+            r"(?: control (?P<control>enable|disable))?"
             r"(?: source-ip (?P<source>\S+))?(?: source-port (?P<source_port>\d+))?"
             r"(?: num-packets (?P<packets>\d+))?(?: interval (?P<interval>\d+))?"
         ),

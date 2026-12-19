@@ -64,6 +64,7 @@ DIRECTIONS = ("rx", "tx", "both")
 TYPE_LOCAL = "local"
 TYPE_ERSPAN = "erspan-source"
 TYPE_ERSPAN_DST = "erspan-destination"
+TYPE_ACL = "acl-capture"
 
 _ORIGIN = re.compile(r"monitor erspan origin ip-address (\S+) global")
 
@@ -79,15 +80,36 @@ def _session_field() -> Field:
     )
 
 
-def _direction_field() -> Field:
+def _direction_field(optional: bool = False) -> Field:
     return Field(
         "direction",
         "Direction",
         "choice",
         choices=DIRECTIONS,
+        optional=optional,
         hint="rx: traffic coming in; tx: going out; both. While sFlow is on the switch "
         "takes only rx on a port",
     )
+
+
+def _check_header(values: dict[str, str]) -> None:
+    if values["rfc"] and values["version"] != "3":
+        raise ValueError("RFC compliant applies to type 3 only")
+
+
+def _check_marker(values: dict[str, str]) -> None:
+    if values["seconds"] and values["milliseconds"]:
+        raise ValueError("give the interval in seconds or in milliseconds, not both")
+
+
+_ACL = Field("acl", "ACL", "name", hint="An ACL made on the ACLs page")
+_SHARING = Field(
+    "sharing",
+    "Share the ACL with other sessions",
+    "flag",
+    choices=("allow-sharing",),
+    hint="Tick to let other sessions use the same ACL",
+)
 
 
 def _settings(erspan: bool) -> tuple[Setting, ...]:
@@ -111,6 +133,16 @@ def _settings(erspan: bool) -> tuple[Setting, ...]:
             group="Sources",
             fields=(port_field(), _direction_field()),
             help="A port or port-channel whose traffic is copied. Set it again for another port.",
+        ),
+        Setting(
+            key="source_interface_pfc",
+            label="Source port, with pause frames",
+            line="source interface {port}[ {direction}] allow-pfc",
+            no_line="no source interface {port}",
+            group="Sources",
+            fields=(port_field(), _direction_field(optional=True)),
+            help="A port whose traffic is copied together with its priority flow control "
+            "(pause) frames.",
         ),
         Setting(
             key="source_vlan",
@@ -147,8 +179,149 @@ def _settings(erspan: bool) -> tuple[Setting, ...]:
             ),
             help="Copy only traffic of these VLANs from the source ports.",
         ),
+        Setting(
+            key="filter_vlan_untagged",
+            label="Only these VLANs, and untagged traffic",
+            line="filter vlan[ {vlans}] include-untagged",
+            no_line="no filter vlan[ {vlans}] include-untagged",
+            group="Sources",
+            fields=(
+                Field(
+                    "vlans",
+                    "VLANs",
+                    "vlans",
+                    optional=True,
+                    hint="VLAN numbers and ranges, such as 10,20-30; empty: only untagged traffic",
+                    placeholder="10,20-30",
+                ),
+            ),
+            help="Copy the traffic of these VLANs from the source ports and the traffic "
+            "that carries no VLAN tag.",
+        ),
+        Setting(
+            key="filter_acl",
+            label="Only traffic an IPv4 ACL permits",
+            line="filter access-group {acl}[ {sharing}]",
+            no_line="no filter access-group {acl}[ {sharing}]",
+            group="Sources",
+            fields=(_ACL, _SHARING),
+            help="Copy only the traffic this ACL permits. Remove needs the same ACL.",
+        ),
+        Setting(
+            key="filter_acl6",
+            label="Only traffic an IPv6 ACL permits",
+            line="filter ipv6 access-group {acl}[ {sharing}]",
+            no_line="no filter ipv6 access-group {acl}[ {sharing}]",
+            group="Sources",
+            fields=(_ACL, _SHARING),
+            help="Copy only the traffic this IPv6 ACL permits. Remove needs the same ACL.",
+        ),
+        Setting(
+            key="filter_ip",
+            label="Only traffic between two networks",
+            line="filter ip {source} {source_mask} {destination} {destination_mask}",
+            group="Sources",
+            fields=(
+                Field("source", "Source address", "ipv4", placeholder="192.0.2.0"),
+                Field("source_mask", "Source mask", "ipv4", placeholder="255.255.255.0"),
+                Field("destination", "Destination address", "ipv4", placeholder="198.51.100.0"),
+                Field("destination_mask", "Destination mask", "ipv4", placeholder="255.255.255.0"),
+            ),
+            help="Copy only traffic from this network to that one. Remove needs the same "
+            "four values. Not tried on a switch.",
+        ),
+        Setting(
+            key="filter_tx_control",
+            label="Also copy control packets sent out",
+            line="filter tx control-packets",
+            group="Sources",
+            help="Set copies the control packets the switch itself sends. Remove stops it.",
+        ),
+        Setting(
+            key="rate_limit_auto",
+            label="Limit the rate automatically",
+            line="rate-limit auto",
+            removable=False,
+            group="Session",
+            help="The switch picks a rate for the copied traffic so the destination is not "
+            "flooded. Not tried on a switch.",
+        ),
+        Setting(
+            key="source_drops",
+            label="Source: packets dropped in forwarding",
+            line="source forward-drops rx[ {low}]",
+            no_line="no source forward-drops rx[ {low}]",
+            group="Sources",
+            fields=(
+                Field(
+                    "low",
+                    "Low priority only",
+                    "flag",
+                    choices=("priority-low",),
+                    hint="Tick to copy only the drops of low-priority traffic",
+                ),
+            ),
+            help="Copy the packets the switch drops while forwarding them.",
+        ),
+        Setting(
+            key="source_vsan",
+            label="Source: VSANs",
+            line="source vsan {vsans}[ {direction}]",
+            no_line="no source vsan {vsans}",
+            group="Sources",
+            fields=(
+                Field(
+                    "vsans",
+                    "VSANs",
+                    "numlist",
+                    1,
+                    4093,
+                    hint="VSAN numbers and ranges, such as 10,20-30",
+                ),
+                Field("direction", "Direction", "choice", choices=DIRECTIONS, optional=True),
+            ),
+            help="Copy a Fibre Channel VSAN's traffic. A switch with no Fibre Channel refuses "
+            "it. Not tried on a switch.",
+        ),
     ]
     if erspan:
+        settings += [
+            Setting(
+                key="header_type",
+                label="ERSPAN header type",
+                line="header-type {version}[ {rfc}]",
+                no_line="no header-type {version}[ {rfc}]",
+                group="Tunnel",
+                fields=(
+                    Field("version", "Type", "choice", choices=("2", "3")),
+                    Field(
+                        "rfc",
+                        "RFC compliant",
+                        "flag",
+                        choices=("rfc-compliant",),
+                        hint="Type 3 only",
+                    ),
+                ),
+                check=_check_header,
+                help="Which ERSPAN header the copied traffic carries. Remove needs the same "
+                "values. Not tried on a switch.",
+            ),
+            Setting(
+                key="marker_packet",
+                label="Marker packets",
+                line="marker-packet[ seconds {seconds}][ milliseconds {milliseconds}]",
+                no_line="no marker-packet",
+                group="Tunnel",
+                fields=(
+                    Field("seconds", "Every (seconds)", "int", 1, 4, optional=True),
+                    Field("milliseconds", "Every (milliseconds)", "int", 100, 900, optional=True),
+                ),
+                check=_check_marker,
+                help="Send a marker packet to the analyzer now and then, so it can line the "
+                "copies up in time. Give the interval in seconds or milliseconds, or neither "
+                "for the switch's own. Not tried on a switch.",
+            ),
+        ]
         settings += [
             Setting(
                 key="destination_ip",
@@ -258,6 +431,48 @@ _SPAN = Scope(
     delete_warning="The session stops copying traffic and is removed.",
     help="Copies traffic from ports or VLANs to another port of this switch.",
     settings=_settings(erspan=False),
+)
+
+_ACL_CAPTURE = Scope(
+    key="acl_capture",
+    label="ACL capture session",
+    ident=(_session_field(),),
+    enter=("monitor session {session} type acl-capture",),
+    create=True,
+    create_label="Make an ACL capture session",
+    delete=("no monitor session {session}",),
+    delete_warning="The session stops copying traffic and is removed.",
+    help="Copies the traffic that an ACL line with the capture option matches to a port of "
+    "this switch.",
+    settings=(
+        Setting(
+            key="description",
+            label="Description",
+            line="description {text}",
+            no_line="no description",
+            group="Session",
+            fields=(Field("text", "Description", "text", maximum=32, hint="Up to 32 characters"),),
+            help="A name for what this session is for.",
+        ),
+        Setting(
+            key="destination_interface",
+            label="Destination port",
+            line="destination interface {port}",
+            no_line="no destination interface {port}",
+            group="Destination",
+            fields=(port_field(),),
+            help="The port the captured traffic leaves from.",
+        ),
+        Setting(
+            key="destination_group",
+            label="Destination group",
+            line="destination group {group}",
+            no_line="no destination group {group}",
+            group="Destination",
+            fields=(Field("group", "Group", "int", 1, 12, hint="1 to 12"),),
+            help="A group of destination ports made on the switch.",
+        ),
+    ),
 )
 
 _ERSPAN = Scope(
@@ -395,6 +610,22 @@ _ORIGIN_SCOPE = Scope(
             fields=(Field("address", "Address", "ipv4", placeholder="192.0.2.1"),),
             help="An IPv4 address of this switch, such as a loopback's.",
         ),
+        Setting(
+            key="granularity",
+            label="Time stamp precision",
+            line="monitor erspan granularity {granularity}",
+            no_line="no monitor erspan granularity {granularity}",
+            fields=(
+                Field(
+                    "granularity",
+                    "Precision",
+                    "choice",
+                    choices=("100_us", "100_ns", "1588", "ns"),
+                    hint="How finely ERSPAN time-stamps the copied packets",
+                ),
+            ),
+            help="Remove needs the same value. Not tried on a switch.",
+        ),
     ),
 )
 
@@ -476,7 +707,7 @@ def parse_monitor(bodies: list[dict[str, Any]], origin: str = "") -> ProtocolVie
         sources = [*_sources(row), *(f"VLAN {v}" for v in _vlan_sources(row))]
         destination = _first(row, "destinations") or _first(row, "dst_ip") or "-"
         table_lines.append((number, kind, _state(row), "; ".join(sources) or "-", destination))
-        if kind not in (TYPE_LOCAL, TYPE_ERSPAN, TYPE_ERSPAN_DST) or not number.isdigit():
+        if kind not in (TYPE_LOCAL, TYPE_ERSPAN, TYPE_ERSPAN_DST, TYPE_ACL) or not number.isdigit():
             continue  # a session type NXray has no form for: shown in the table only
         facts = [("Type", kind), ("State", _state(row))]
         if sources:
@@ -485,7 +716,7 @@ def parse_monitor(bodies: list[dict[str, Any]], origin: str = "") -> ProtocolVie
             facts.append(("Source VLANs", "; ".join(vlans)))
         if filtered := _first(row, "filter_vlans"):
             facts.append(("Only VLANs", filtered))
-        if kind in (TYPE_LOCAL, TYPE_ERSPAN_DST):
+        if kind in (TYPE_LOCAL, TYPE_ERSPAN_DST, TYPE_ACL):
             facts.append(("Destination port", _first(row, "destinations") or "none"))
             if kind == TYPE_ERSPAN_DST:
                 if source := _first(row, "src_ip", "source_ip"):
@@ -500,7 +731,9 @@ def parse_monitor(bodies: list[dict[str, Any]], origin: str = "") -> ProtocolVie
                 facts.append(("VRF", vrf))
         instances.append(
             Instance(
-                {TYPE_ERSPAN: "erspan", TYPE_ERSPAN_DST: "erspan_dst"}.get(kind, "span"),
+                {TYPE_ERSPAN: "erspan", TYPE_ERSPAN_DST: "erspan_dst", TYPE_ACL: "acl_capture"}.get(
+                    kind, "span"
+                ),
                 {"session": number},
                 f"Session {number}",
                 tuple(facts),
@@ -535,7 +768,7 @@ MONITOR = Protocol(
     features=(),
     commands=(SESSIONS_COMMAND,),
     parse=parse_monitor,
-    scopes=(_SPAN, _ERSPAN, _ERSPAN_DST, _PORT, _ORIGIN_SCOPE),
+    scopes=(_SPAN, _ACL_CAPTURE, _ERSPAN, _ERSPAN_DST, _PORT, _ORIGIN_SCOPE),
     about=(
         "For a local session: mark the destination port, make the session, add its "
         "sources and its destination port, then turn it on. For ERSPAN: set the source "

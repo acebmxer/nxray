@@ -251,6 +251,33 @@ def test_alarms_link_to_their_card(logged_in: TestClient, switch: FakeSwitch) ->
     assert 'id="temperatures"' in page and 'id="power"' in page
 
 
+def _one_supply_unplugged(mode: str) -> dict:
+    """``show environment`` as cisco-25gb gave it with supply 2's cord out (#160)."""
+    body = copy.deepcopy(load_fixture("show_environment"))
+    row = body["powersup"]["TABLE_psinfo"]["ROW_psinfo"][1]
+    row.update(ps_status="Shutdown", actual_out="    0 W", actual_input="    0 W")
+    for fan in body["fandetails"]["TABLE_faninfo"]["ROW_faninfo"]:
+        if fan["fanname"] == "Fan_in_PS2":
+            fan["fanstatus"] = "Shutdown"
+    body["powersup"]["power_summary"].update(ps_redun_mode=mode, ps_oper_mode="Non-Redundant")
+    return body
+
+
+def test_an_unplugged_supply_needs_attention_only_when_a_backup_is_expected(
+    logged_in: TestClient, switch: FakeSwitch
+) -> None:
+    switch.bodies["show environment"] = _one_supply_unplugged("PS-Redundant")
+    box = _box(logged_in.get("/").text)
+    assert "Power supply 2 reports Shutdown." in box
+    assert "Fan Fan_in_PS2 reports Shutdown." in box
+    switch.bodies["show environment"] = _one_supply_unplugged("Combined")
+    page = logged_in.get("/").text
+    assert "Power supply 2 reports Shutdown." not in page
+    assert "Fan_in_PS2 reports" not in page
+    # The Power card still shows the supply as it is, and the mode it is set to.
+    assert "Non-Redundant (set to Combined)" in page
+
+
 def test_stored_errors_and_link_resets_list_the_port(
     logged_in: TestClient, switch: FakeSwitch
 ) -> None:

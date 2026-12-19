@@ -42,6 +42,53 @@
 </section>
 
 <section class="card">
+  <h2 class="card-title">API tokens</h2>
+  <p class="lead">A token lets a program (a script, Prometheus, Grafana, Home Assistant) read NXray's figures without signing in: send it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>/api/v1/switches</code>, <code>/api/v1/switches/&lt;id&gt;/ports</code> and <code>/api/v1/alerts</code>{% if metrics_on %} or, for Prometheus, to <code>/metrics</code>{% endif %}. A token only reads, whatever your role is, and stops working when your account is disabled or deleted.{% if not metrics_on %} <code>/metrics</code> is off until <code>NXRAY_ENABLE_METRICS=true</code> is set.{% endif %}</p>
+  {% if new_token %}
+  <p class="alert alert-ok" role="status">Your new token (shown once):</p>
+  <p><code class="mono" id="new-token">{{ new_token }}</code></p>
+  {% endif %}
+  {% if tokens %}
+  <table class="table table-devices">
+    <thead><tr><th>Name</th><th>Ends in</th><th>Made</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+      {% for t in tokens %}
+      <tr>
+        <td>{{ t.name }}</td>
+        <td class="mono">{{ t.hint }}</td>
+        <td class="mono">{{ t.created_at|local_time }}</td>
+        <td class="mono">{{ t.last_used_at|local_time if t.last_used_at else "never" }}</td>
+        <td>
+          <form method="post" action="/account/tokens/revoke" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="token_id" value="{{ t.id }}">
+            <button type="submit" class="btn btn-quiet">Revoke</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>You have no API tokens.</p>
+  {% endif %}
+  {% if tokens|length < max_tokens %}
+  <form method="post" action="/account/tokens/create" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="token_name">Name</label>
+    <input id="token_name" name="name" type="text" maxlength="{{ name_max }}" required placeholder="Grafana">
+    <label for="token_password">Current password</label>
+    <input id="token_password" name="current_password" type="password"
+           autocomplete="current-password" required>
+    <p class="hint">Up to {{ max_tokens }} tokens. The token is shown once; only a fingerprint of it is kept.</p>
+    <button type="submit" class="btn btn-primary">Make a token</button>
+  </form>
+  {% else %}
+  <p class="note">An account can have {{ max_tokens }} tokens. Revoke one to make another.</p>
+  {% endif %}
+</section>
+
+<section class="card">
   <h2 class="card-title">Two-factor sign-in</h2>
   {% if account and account.totp_enabled %}
   <p><span class="badge badge-ok">on</span> Signing in asks for a code from your

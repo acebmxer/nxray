@@ -263,6 +263,13 @@ class SwitchConnection:
         return self.monitor_changes_enabled
 
     @property
+    def copp_changes_enabled(self) -> bool:
+        """True when NXray may change control-plane policing: the same as for monitor
+        sessions (the broad role or the stored admin login; the limited role has no rule
+        numbers left)."""
+        return self.monitor_changes_enabled
+
+    @property
     def pfc_changes_enabled(self) -> bool:
         """True when NXray may change priority flow control: the same as for monitor
         sessions (the broad role or the stored admin login; the limited role has no rule
@@ -416,6 +423,13 @@ class SwitchConnection:
         return self.monitor_changes_enabled
 
     @property
+    def interface_settings_changes_enabled(self) -> bool:
+        """True when NXray may change the interface settings of the Interface settings page: the
+        same as for monitor sessions (the broad role or the stored admin login; the limited role
+        has no rules for them)."""
+        return self.monitor_changes_enabled
+
+    @property
     def rmon_changes_enabled(self) -> bool:
         """True when NXray may change RMON events and alarms: the same as for monitor sessions
         (the broad role or the stored admin login; the limited role has no rules for it)."""
@@ -465,6 +479,13 @@ class SwitchConnection:
         tech-support: with the stored admin login only. These are commands outside
         configuration mode the broad role does not permit, and SCP signs in as the
         account that copies."""
+        return self.changes_enabled and self.role_mode == ROLE_STORED
+
+    @property
+    def action_changes_enabled(self) -> bool:
+        """True when NXray may run the Commands page's actions (clear, copy, install, restart
+        and so on): with the stored admin login only. They are commands outside
+        configuration mode, which the broad role does not permit."""
         return self.changes_enabled and self.role_mode == ROLE_STORED
 
     @property
@@ -818,9 +839,10 @@ def set_config_saved(conn: sqlite3.Connection, switch_id: int, saved: bool) -> N
 
 def delete_connection(conn: sqlite3.Connection, switch_id: int) -> bool:
     """Forget a switch: its login, and what NXray kept about it (history, port
-    labels, config backups, open problems, which of its accounts belong to
-    which NXray user, its sFlow traffic, the Dashboard problems each user
-    dismissed). True if one was removed.
+    labels, config backups and their schedule, what it knew of the
+    configuration, open problems, which of its accounts belong to which NXray
+    user, its sFlow traffic, the Dashboard problems each user dismissed, the changes it
+    found and who looked at them, its Health check totals). True if one was removed.
 
     The account stays on the switch; only NXray's copy of the login goes. The
     activity log and the alert log keep their lines: they name the switch in
@@ -835,6 +857,13 @@ def delete_connection(conn: sqlite3.Connection, switch_id: int) -> bool:
         "switch_accounts",
         "sflow_traffic",
         "attention_dismissed",
+        "backup_schedule",
+        "config_watch",
+        "switch_events",
+        "events_state",
+        "known_macs",
+        "events_seen",
+        "health_summary",
     ):
         conn.execute(f"DELETE FROM {table} WHERE switch_id = ?", (switch_id,))  # fixed names
     conn.commit()

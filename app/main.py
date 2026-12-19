@@ -26,9 +26,11 @@ from app.dependencies import (
     templates,
 )
 from app.display_time import load_zone
-from app.history import start_sampler
+from app.history import RereadQueue, start_sampler
 from app.live import LiveCache
 from app.logging_conf import configure_logging
+from app.message_listener import MessageListeners
+from app.metrics import SnapshotStore
 from app.page_reads import PageReads
 from app.role_upgrade import upgrade_stored_roles
 from app.routes import (
@@ -36,8 +38,11 @@ from app.routes import (
     activity,
     alerts,
     analytics,
+    api,
     auth,
     callhome,
+    changes,
+    commands,
     config_page,
     copp,
     dashboard,
@@ -51,12 +56,14 @@ from app.routes import (
     health,
     history,
     igmp_snooping,
+    interface_settings,
     ip_sla,
     itd,
     licensing,
     live,
     loopbacks,
     maintenance,
+    messages,
     monitor,
     mpls,
     nat,
@@ -78,12 +85,14 @@ from app.routes import (
     rmon,
     routing,
     scheduler,
+    search,
     security,
     settings_page,
     spanning_tree,
     switch_accounts,
     switch_admin,
     switch_files,
+    switch_health,
     switch_page,
     system_settings,
     telemetry,
@@ -179,7 +188,11 @@ async def lifespan(app: FastAPI):
         lambda: app.state.nxapi_transport,
         lambda: app.state.alert_transport,
         app.state.sflow_collector,
+        app.state.snapshots,
+        app.state.rereads,
     )
+    # The syslog and trap listeners the Settings page turns on (app/message_listener.py).
+    app.state.messages.apply()
     # On app.state because the Traffic page can start the collector later (an install on the
     # switch), and it is stopped here either way.
     app.state.sflow_stop = start_collector(
@@ -196,6 +209,7 @@ async def lifespan(app: FastAPI):
         stop_sampler.set()
     if app.state.sflow_stop is not None:
         app.state.sflow_stop.set()
+    app.state.messages.stop()
     log.info("NXray stopped")
 
 
@@ -222,6 +236,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # sFlow samples added up per switch and minute (app/sflow.py); listened for
     # only with NXRAY_SFLOW_PORT set.
     app.state.sflow_collector = SflowCollector()
+    # Each switch's newest sample, for /metrics and the API (app/metrics.py).
+    app.state.snapshots = SnapshotStore()
+    # Switches the syslog and trap listeners want read now (app/history.py), and the
+    # listeners themselves (app/message_listener.py); both idle until the Settings page
+    # turns one on.
+    app.state.rereads = RereadQueue()
+    app.state.messages = MessageListeners(
+        app.state.settings,
+        reread=app.state.rereads.request,
+        alert_transport=lambda: app.state.alert_transport,
+        background_alerts=lambda: app.state.alerts_background,
+    )
     # ...and a pretend SSH shell opener here (app/switch_ssh.py), and a pretend SSH
     # session opener for the switch file pages' commands and copies. An NXray on the switch
     # uses the switch's own command line for the switch it runs on: the switch refuses an SSH
@@ -307,6 +333,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(nat.router)
     app.include_router(track.router)
     app.include_router(igmp_snooping.router)
+    app.include_router(interface_settings.router)
     app.include_router(nbm.router)
     app.include_router(trm.router)
     app.include_router(flexlink.router)
@@ -325,7 +352,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(switch_admin.router)
     app.include_router(security.router)
     app.include_router(config_page.router)
+    app.include_router(commands.router)
     app.include_router(activity.router)
+    app.include_router(api.router)
+    app.include_router(changes.router)
+    app.include_router(messages.router)
+    app.include_router(switch_health.router)
+    app.include_router(search.router)
     app.include_router(alerts.router)
     app.include_router(features.router)
     app.include_router(users.router)

@@ -149,6 +149,23 @@ def _destination(key: str, label: str, word: str, kind: str, example: str) -> Se
     )
 
 
+_GENERAL = Scope(
+    key="general",
+    label="Telemetry",
+    ident=(),
+    enter=("telemetry",),
+    help="A setting of the telemetry feature as a whole.",
+    settings=(
+        Setting(
+            key="batch_dme_events",
+            label="Send DME events in batches",
+            line="batch-dme-events",
+            group="Telemetry",
+            help="Gather the changes of event-based DME paths and send them together.",
+        ),
+    ),
+)
+
 _PROFILE = Scope(
     key="profile",
     label="Destination profile",
@@ -240,6 +257,25 @@ _DESTINATION = Scope(
             fields=(Field("vrf", "VRF", "usevrf"),),
             check=_check_vrf,
             help="Where this group's collectors are reached; the profile's VRF when not set.",
+        ),
+        Setting(
+            key="use_chunking",
+            label="Chunking",
+            line="use-chunking[ size {size}]",
+            group="Group",
+            fields=(
+                Field(
+                    "size",
+                    "Chunk size (bytes)",
+                    "int",
+                    minimum=64,
+                    maximum=4096,
+                    optional=True,
+                    hint="64 to 4096; empty for the switch's own size",
+                ),
+            ),
+            help="Cut big messages into chunks of this size before sending (gRPC only). "
+            "Remove takes the line out; no size needed.",
         ),
     ),
 )
@@ -334,6 +370,59 @@ _SENSOR = Scope(
             check=_check_show,
             help="The switch runs the command and sends its output.",
         ),
+        Setting(
+            key="native_path",
+            label="Native path with options",
+            line="path {name}[ alias {alias}][ depth {depth}][ query-condition {query}]"
+            "[ filter-condition {filter}]",
+            no_line="no path {name}",
+            group="Native paths",
+            fields=(
+                Field(
+                    "name",
+                    "Path",
+                    "choice",
+                    choices=("environment", "interface", "vxlan"),
+                    hint="The switch's own sensor path (data source NATIVE)",
+                ),
+                Field(
+                    "alias",
+                    "Alias",
+                    "name",
+                    optional=True,
+                    hint="A short name the collector sees the path under",
+                ),
+                Field("depth", "Depth", "choice", choices=DEPTHS, optional=True),
+                Field("query", "Query condition", "telpath", optional=True),
+                Field("filter", "Filter condition", "telpath", optional=True),
+            ),
+            help="Set adds the path; Remove needs only the path.",
+        ),
+        Setting(
+            key="native_resources",
+            label="Native path: resources",
+            line="path resources[ depth {depth}]",
+            no_line="no path resources",
+            group="Native paths",
+            fields=(Field("depth", "Depth", "choice", choices=DEPTHS, optional=True),),
+            help="CPU, memory and process figures. Remove takes the path out.",
+        ),
+        Setting(
+            key="native_plain",
+            label="Native path without options",
+            line="path {name}",
+            no_line="no path {name}",
+            group="Native paths",
+            fields=(
+                Field(
+                    "name",
+                    "Path",
+                    "choice",
+                    choices=("adjacency", "mac", "mac-all", "rib"),
+                    hint="The switch's own sensor path (data source NATIVE)",
+                ),
+            ),
+        ),
     ),
 )
 
@@ -391,6 +480,7 @@ class TelemetryConfig:
     and each group's, by kind and number."""
 
     found: bool = False
+    general: list[str] = field(default_factory=list)
     profile: list[str] = field(default_factory=list)
     destinations: dict[str, list[str]] = field(default_factory=dict)
     sensors: dict[str, list[str]] = field(default_factory=dict)
@@ -429,6 +519,8 @@ def parse_telemetry_config(config: str) -> TelemetryConfig:
                 current = target.setdefault(number, [])
         elif current is not None:
             current.append(line)
+        else:
+            found.general.append(line)
     return found
 
 
@@ -481,6 +573,10 @@ def parse_telemetry_view(
     instances: list[Instance] = []
     if config is not None:
         instances.append(_profile_instance(parsed.profile))
+        if "batch-dme-events" in parsed.general:
+            instances.append(
+                Instance("general", {}, "Telemetry", (), {"batch_dme_events": {}}),
+            )
     collector_rows: list[tuple[str, ...]] = []
     for number, lines in parsed.destinations.items():
         values: dict[str, dict[str, str]] = {}
@@ -597,7 +693,7 @@ TELEMETRY = Protocol(
     features=(FEATURE,),
     commands=COMMANDS,
     parse=lambda bodies: parse_telemetry_view(*(bodies + [None] * 3)[:3], None),
-    scopes=(_PROFILE, _DESTINATION, _SENSOR, _SUBSCRIPTION),
+    scopes=(_GENERAL, _PROFILE, _DESTINATION, _SENSOR, _SUBSCRIPTION),
     about=(
         "Make a destination group (where the data goes) and a sensor group (what is sent), "
         "then a subscription that joins them with an interval."

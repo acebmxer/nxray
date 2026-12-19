@@ -14,6 +14,19 @@
 <div class="card"><p>No switch is set up yet.</p></div>
 {% elif problem %}
 <div class="card"><p class="alert alert-error" role="alert">{{ problem }}</p></div>
+{% elif needs_login %}
+<section class="card">
+  <h2 class="card-title">Sign in to the switch</h2>
+  <p>NXray runs on this switch. This page runs the switch's own install tool as its admin, so it needs the switch's admin login. The switch checks it. It is used for this one request and never stored.</p>
+  <form method="post" action="/on-switch/read" class="stack form-narrow" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="admin_user">Switch admin username</label>
+    <input id="admin_user" name="admin_user" type="text" value="{{ admin_user }}" autocomplete="off" spellcheck="false" required>
+    <label for="admin_password">Switch admin password</label>
+    <input id="admin_password" name="admin_password" type="password" autocomplete="off" required>
+    <div class="button-row"><button type="submit" class="btn btn-primary">Show NXray on the switch</button></div>
+  </form>
+</section>
 {% elif tool_missing or (state and not state.installed) %}
 <section class="card">
   <h2 class="card-title">Not installed on this switch</h2>

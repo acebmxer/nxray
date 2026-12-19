@@ -9,7 +9,12 @@ It gathers, each with a link to where it can be looked into:
   switch's clock, linked to the switch's log;
 - ports whose errors or discards rose in the last ``WINDOW_SECONDS``, and
   ports whose link was reset ``FLAP_RESETS`` times or more in that time
-  (flapping), each linked to the port's own page.
+  (flapping), each linked to the port's own page;
+- for an admin, a change made to the switch's configuration outside NXray
+  (``app/config_auto.py``), linked to the Config page's comparison of the
+  configuration NXray knew with the running one;
+- the Health check's failing checks, as one line linked to that page
+  (``app/switch_health.py``).
 
 The ports' part comes from what history stored (``app/history.py``: the
 increase of each port's error and link-reset counters between two samples),
@@ -30,8 +35,8 @@ import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from urllib.parse import quote
 
+from app.config_auto import KNOWN, outside_change
 from app.history import PORT_ERRORS, PORT_RESETS, recent_totals
 from app.ports import Port, port_sort_key
 from app.switch import (
@@ -42,6 +47,8 @@ from app.switch import (
     SystemInfo,
     health_problem_items,
 )
+from app.switch_events import port_page, port_title
+from app.switch_health import load_summary
 
 # How far back the ports are looked at.
 WINDOW_SECONDS = 3600
@@ -111,15 +118,40 @@ def restart_attention(system: SystemInfo) -> Attention | None:
     )
 
 
-def port_page(name: str) -> str:
-    """A port's own page."""
-    return f"/ports/detail?name={quote(name, safe='')}"
+def config_attention(conn: sqlite3.Connection, switch_id: int) -> Attention | None:
+    """The line for a change made outside NXray to the switch's configuration, or None.
+    Kept under the moment it was first seen, so accepting it and a later change shows
+    again after a dismissal."""
+    change = outside_change(conn, switch_id)
+    if change is None:
+        return None
+    return Attention(
+        change.words,
+        f"/config?a={KNOWN}&b=running#compare",
+        "Config",
+        problem=f"config:{int(change.since)}",
+    )
+
+
+def health_attention(conn: sqlite3.Connection, switch_id: int) -> Attention | None:
+    """The line for Health check results that fail (#190), or None. Kept under the failing
+    checks' titles, so one more failing check shows again after a dismissal."""
+    summary = load_summary(conn, switch_id)
+    if summary is None or not summary.failing:
+        return None
+    many = summary.failing != 1
+    return Attention(
+        f"{summary.failing} health check{'s fail' if many else ' fails'}: "
+        f"{'; '.join(summary.failed_titles)}.",
+        "/health-check",
+        "Health check",
+        problem="health:" + "|".join(summary.failed_titles),
+    )
 
 
 def _named(name: str, port: Port | None, labels: Mapping[str, str]) -> str:
     """ "Ethernet1/5 (NAS)": the port with its NXray label, else its description."""
-    what = labels.get(name, "").strip() or (port.description.strip() if port else "")
-    return f"{name} ({what})" if what else name
+    return port_title(name, port.description if port else "", labels)
 
 
 def _count(number: float, one: str, many: str) -> str:
@@ -183,9 +215,11 @@ def needs_attention(
     labels: Mapping[str, str],
     *,
     now: float,
+    admin: bool = False,
 ) -> list[Attention]:
     """Every line of the Needs attention box, most urgent first: the
-    switch's own alarms, then an abnormal last restart, then the ports.
+    switch's own alarms, then an abnormal last restart, then (for an ``admin``) a
+    change made outside NXray to the configuration, then failing Health checks, then the ports.
     Empty when all is well."""
     lines = [
         Attention(words, *_ENVIRONMENT_LINKS[kind], environment_problem(kind, words))
@@ -194,6 +228,12 @@ def needs_attention(
     restart = restart_attention(data.system)
     if restart is not None:
         lines.append(restart)
+    config = config_attention(conn, switch_id) if admin else None
+    if config is not None:
+        lines.append(config)
+    health = health_attention(conn, switch_id)
+    if health is not None:
+        lines.append(health)
     since = now - WINDOW_SECONDS
     errors = recent_totals(conn, switch_id, PORT_ERRORS, since=since, now=now)
     resets = recent_totals(conn, switch_id, PORT_RESETS, since=since, now=now)

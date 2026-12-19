@@ -261,10 +261,14 @@ starts NXray, so it comes back after a reload once the configuration is saved.
 On the tested switch NXray started 8 seconds after `System ready` in the log
 after a real reload (with the same rule entered by hand).
 
+After a reload the interface can get its address some seconds after `System
+ready`. NXray waits (up to three minutes) until the address it answers on exists
+before it starts, and `status` has a line `page answers`, which says whether the
+web page itself answers, not only whether the program is running.
+
 ## The NXray on the switch page
 
-**Switch > NXray on the switch** (an NXray admin, with the stored admin login
-set up on the Switch page) shows what the install tool says: how it runs, the
+**Switch > NXray on the switch** (an NXray admin) shows what the install tool says: how it runs, the
 version, whether it runs now, the address, whether it starts after a reload (and
 whether the start rule is saved) and which VRF NX-API answers in. It starts,
 stops, restarts, updates and removes NXray on the switch, over SSH as the
@@ -277,9 +281,13 @@ switch's admin:
   same without the stored admin login.)
 - **Remove** is the install's undo, below.
 
-It works from any NXray that has the switch's admin login, including one on
-another machine. If you use it from the NXray that runs on the switch, stop,
-restart, update and remove take that page away for a minute or two.
+An NXray on another machine needs the switch's admin login stored on the Switch
+page ("Limited role, and store the switch admin login"). The NXray that runs on
+the switch needs nothing stored: the page asks for the switch's admin username
+and password, the switch checks them, and they are used for that one request and
+never kept. Start, stop, restart, update and remove ask for them again. If you
+use it from the NXray that runs on the switch, stop, restart, update and remove
+take that page away for a minute or two.
 
 ## Updating from the Settings page
 
@@ -386,7 +394,9 @@ install tool yet, and has not been tried on a switch.
 - **NXray cannot reach the switch.** `show nxapi` must say `nxapi enabled`, and
   `show running-config | include nxapi` must show `nxapi use-vrf default`.
 - **It does not start after a reload.** Run `show logging | include System
-  ready` and `show running-config eem`; the rule must be there and saved.
+  ready` and `show running-config eem`; the rule must be there and saved. If it
+  started but the page refuses connections, `status` says `page answers: no`;
+  the end of the log (below) tells why, and `restart` starts it again.
 - **The log.** `run bash tail -20 /bootflash/nxray-switch/data/nxray.log`.
 - **Go back.** The copy of the configuration from before the install is in
   `bootflash:nxray-switch/backups`; `undo` is the safer way back.
@@ -405,7 +415,7 @@ with its checksum and the tool. It is not signed, so install it with
 the repository secret `NXRAY_RELEASE_SIGNING_KEY` (`switch/sign-package.sh`)
 and stop when it is missing; a signed release is the only kind the tool
 installs without `--allow-unsigned`. The package carries NXray's own Python
-(python-build-standalone 3.15.2, checked against its published checksum, with
+(python-build-standalone 3.15.3, checked against its published checksum, with
 the libraries installed as wheels the switch's older C library accepts) and its
 own nginx 1.26 for HTTPS, because the switch has Python 3.4, glibc 2.22 and an
 nginx 1.7 that belongs to NX-API and is left alone. The libraries are the exact

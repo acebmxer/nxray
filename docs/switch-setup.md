@@ -121,8 +121,8 @@ picked, and try again. This way a change can never land on a switch other
 than the one the page showed.
 
 History reads every switch each minute, one after the other, and alerts name
-the switch they are about. The alert rules, the e-mail settings and the
-webhooks are the same for every switch.
+the switch they are about. The alert rules, the e-mail settings, the
+webhooks and the push channels are the same for every switch.
 
 ## Changing the address, and Run setup again
 
@@ -1030,18 +1030,27 @@ port-channel must exist first (Port-channels page); the same domain and vPC
 numbers are set on the other switch of the pair, from its own NXray. Written
 from Cisco's NX-OS 9.3 guides; not yet tried on a switch.
 
-**Control-plane policing.** The **Control-plane policing** page only reads, so it needs no
-rule of its own and works with every role mode. It reads `show policy-map interface
-control-plane` (the policy, its classes, rate limits and counters). Read on cisco-25gb
-(NX-OS 9.3(16)).
+**Control-plane policing.** The **Control-plane policing** page reads `show policy-map interface
+control-plane` (the policy, its classes, rate limits and counters; read on cisco-25gb, NX-OS
+9.3(16)) and `show running-config` (the control-plane class-maps and policy-maps). Its changes
+(`class-map type control-plane`, `policy-map type control-plane`, `control-plane`,
+`service-policy input`, `service-policy-dynamic input`, `scale-factor`) need the broad role or a
+stored admin login, like the QoS page: the limited role has no rule numbers left. Cisco's own
+classes and policies (`copp-system-p-...`) are not changed. Built from the switch's own command
+list (NX-OS 9.3(16)); not yet tried on a switch. A limit that is too low drops routing protocol
+and management traffic, NXray's too.
 
 **Priority flow control.** The **Priority flow control** page needs no rule of its own, so
 it works with the broad role and with a stored admin login, and is off with the limited
 role (it has no rule numbers left). It reads `show interface priority-flow-control detail`
 and `show interface brief`, and types `priority-flow-control mode on|off|auto` and
 `priority-flow-control watch-dog-interval on|off` on a port, and, for the whole switch,
-`priority-flow-control watch-dog-interval on|off` and `priority-flow-control
-override-interface mode off`, each with its `no` form. Which classes are paused is set on the
+`priority-flow-control watch-dog-interval on|off`, `priority-flow-control
+override-interface mode off`, `priority-flow-control watch-dog interval <100-1000>`,
+`priority-flow-control watch-dog shutdown-multiplier <1-10>`, `priority-flow-control
+auto-restore|fixed-restore multiplier <n>`, `priority-flow-control watch-dog
+internal-interface-multiplier <n>` and `priority-flow-control watch-dog forced on|off`, each
+with its `no` form. Which classes are paused is set on the
 QoS page (`pause pfc-cos` in a network-qos policy). The show output was read on cisco-25gb
 (NX-OS 9.3(16)); the configuration lines are written from Cisco's NX-OS 9.3 guide and were
 not tried on a switch.
@@ -1249,7 +1258,8 @@ off with the limited role. It reads `show interface brief`, `show vrf`, `show tr
 `show running-config` (as text), and types `track <1-512> interface <interface>
 line-protocol|ip routing|ipv6 routing`, `track <n> ip|ipv6 route <prefix> reachability`,
 `track <n> ip sla <entry> state|reachability`, `track <n> list boolean and|or` and `track <n>
-list threshold weight|percentage`, and inside one `delay [up <0-180>] [down <0-180>]`,
+list threshold weight|percentage`, and inside one `delay [up [milliseconds] <n>] [down
+[milliseconds] <n>]` (seconds 0 to 180, milliseconds 100 to 60000),
 `vrf member <vrf>` (route objects), `object <n> [not|weight <1-255>]` and `threshold
 weight|percentage [up <n>] [down <n>]` (lists), each with its `no` form, and `no track <n>`.
 Tried on cisco-25gb (NX-OS 9.3(16)) with throwaway objects.
@@ -1409,12 +1419,120 @@ installed, and OpenFlow's switch lines are refused until the TCAM has an OpenFlo
 restart), so NXray only shows OpenFlow.
 
 **Switch-wide settings.** This page needs no rule of its own, so it works with the broad role
-and with a stored admin login, and is off with the limited role. It reads `show running-config`
-as text and types `logging source-interface`, `ip dns source-interface`, `ip http
-source-interface`, `ip tcp path-mtu-discovery|mss|synwait-time`, `xml server
-max-session|validate all`, `acllog match-log-level`, `rate-limit cpu`, `time-range`, `system
-default|routing|urpf|vlan`, `switching-mode`, `hardware ...`, `ip load-sharing` and other
-switch-wide lines, each with its `no` form.
+and with a stored admin login, and is off with the limited role. It reads `show interface
+brief`, `show vrf` and `show running-config` as text, and types `logging source-interface`, `ip
+dns source-interface`, `ip http source-interface`, `ip tcp path-mtu-discovery|mss|synwait-time`,
+`xml server max-session|validate all`, `acllog match-log-level`, `rate-limit cpu`, `time-range`,
+`system default|routing|urpf|vlan`, `switching-mode`, `hardware ...`, `ip load-sharing` and
+every other switch-wide line the switch lists that no other page sends (`lldp ...`, `cdp ...`,
+`port-channel load-balance ...`, `ip host`, `ip <service> source-interface`, `boot ...`, `cli
+alias`, `system login block-for`, `cfs ...`, `copp profile`, `hardware profile|qos|ip
+verify|rate-limiter ...`, `ip arp ...`, `ipv6 nd ...`, `ip igmp ...`, `ipv6 mld snooping ...`,
+`mac address-table limit|notification ...`, `ip community-list`, `mpls strip ...`, `system nve
+...`, `spanning-tree domain`, `system routing template-...`, `... event-history ... size` and
+others), each with its `no` form. Boot lines go with the switch's admin login: the broad
+role denies `boot`. With the stored admin login the change is sent at once; otherwise the confirm
+page asks for the admin username and password for that one change and never stores them.
+
+The power and fan lines (`power redundancy-mode`, `hardware fan-zone ... raise-speed`, `hardware
+fan-sprom`, `poweroff module`) are sent the same way: the switch refuses them to NXray's own
+account, so the confirm page asks for the admin login (unless the stored one is in use).
+
+The same page has the management access and sign-in security lines: `ssh cipher-mode|ciphers|
+kexalgos|keytypes|macs|idle-timeout|login-attempts|login-gracetime|rekey`, `telnet
+login-attempts`, `nxapi http|https port`, `nxapi idle-timeout|ssl ciphers|ssl protocols|use-vrf|
+certificate|client certificate authentication`, `password prompt username|secure-mode|
+strength-check`, `userpassphrase min-length|max-length|default-lifetime|default-warntime|
+default-gracetime`, `user max-logins`, `login on-success|on-failure log`, `banner exec`, `aaa
+authentication rejected`, `aaa bypass-user`, `radius-server directed-request|attribute
+message-authenticator|key 6|7|test ...`, `role feature-group name`, `key-chain macsec-psk|
+tunnelencrypt-psk no-show` and `cts enable`; the lines under `line vty`, `line console`,
+`interface mgmt0`, `aaa server radius dynamic-author` (`port`, `server-key`, `client`), `role
+name <r>` (`vlan policy deny`, `vrf policy deny`) and `fabric database type <t>` with `server
+protocol ldap|xmpp|radius` (`db-table`, `db-security user`, `db-jid`, `user-jid`,
+`shared-secret`). The lines that begin `aaa`, `radius-server` or `role` go only with the
+stored admin login: the broad role denies them, and the page says so before sending. The
+NX-API lines can cut NXray off (it reaches the switch over NX-API), and an access list on
+`line vty` that does not permit NXray's address stops its SSH sessions; the confirm page warns
+of both. Built from `show cli list recurse`; none of these lines was tried on a switch.
+
+The same page has the monitoring lines: `logging level <facility> <0-7>` for each of the 121
+facilities the switch lists, `logging event link-status|trunk-status`, `logging history [size]`,
+`logging ip access-list ...`, `logging module`, `logging origin-id hostname|ip|string`,
+`logging rate-limit`, `logging rfc-strict 5424`, `logging secure ocsp strict` and the shared
+`logging distribute|commit|abort`; `ntp access-group`, `allow control|private`, `authenticate`,
+`authentication-key`, `trusted-key`, `logging`, `master`, `passive`, `peer`, `source` and
+`source-interface`; `snmp-server` user, traps, context, counter cache, packet size, source
+interfaces, TCP sessions and the other switch-wide lines; `sflow counter-poll-interval`,
+`extended switch`, `max-datagram-size` and `max-sampled-size`; `diagnostic bootup level` and
+`diagnostic monitor`; `icam monitor ...` (80 scale limits, TCAMs, entries, system and the alarm
+levels); `archive` with `time-period`, `write-memory` and `archive config`; `analytics
+cluster`; `event manager policy`; `private-vlan synchronize`; the lines of `vrf context <vrf>`
+(`permit vrf`, `vpn id`, and the same lines as the whole-switch settings: `ip auto-discard`,
+`ip domain-list`, SSM translation, multicast RPF, service reflection) and its `address-family
+ipv4|ipv6 unicast` `maximum routes`; a port profile's `max-ports` and `state enabled`; and
+`hardware profile packet-drop` with its `drop-trigger`, `sampling-rate` and `source` lines. The
+`event manager` line is sent with the switch's admin login (the broad role denies it): the stored one, or one typed on the confirm page. Left out
+because the switch's list gives no way to reach them: the `profile` mode's `start-threshold`
+and `stop-threshold` and the `param-inst` mode's `verify profile`. `show current` and `show
+pending` are show commands with nothing to set. Built from `show cli list recurse`; none of
+these lines was tried on a switch.
+
+**Interface settings.** This page needs no rule of its own, so it works with the broad role
+and with a stored admin login, and is off with the limited role. It reads `show interface
+brief` and `show running-config` as text. Its settings are many, so it draws the forms of one
+place at a time: pick an Ethernet port, a port-channel, a sub-interface or a port profile (`GET
+/interface-settings?scope=ethernet&id_port=Ethernet1/3`), then open a group. It types, inside
+`interface <name>` or `port-profile [type <t>] <name>`, the lines of the switch's own list for
+those modes (`show cli list recurse`, read on cisco-25gb): `link debounce|loopback|mac-up
+timer|max-bringup timer|dfe adaptive-tuning|active-jitter-management|transmit reset-skip`,
+`speed auto ...`, `speed-group`, `media-type`, `mdix auto`, `negotiate auto`, `power
+efficient-ethernet ...`, `timestamp ...`, `lldp dcbx version|tlv-set ...`, `logging event
+port ...`, `snmp trap link-status`, `switchport block|dot1q ethertype|host|isolated|mac-learn
+disable|monitor ingress|priority extend|trunk allow-multi-tag|virtual-ethernet-bridge|vlan
+mapping|voice vlan|autostate exclude`, `l2protocol tunnel ...`, `spanning-tree bridge-domain
+...`, `ipv6 dhcp guard|snooping|nd raguard ...`, `mvr-type|mvr-vlan|mvr-group`, `mode
+tap-aggregation`, `lacp ...`, `port-channel bfd|port ...`, `ip arp|proxy-arp|local-proxy-arp|
+directed-broadcast|forward|igmp|load-sharing|redirects|unreachables|unnumbered|verify unicast
+...`, `ipv6 mld ...` and `ipv6 nd ...`, each with its `no` form. A line the interface cannot
+take is refused by the switch and its reason is shown. mgmt0, sub-interfaces and tunnels are not
+in the broad role's port list (`permit interface` names Ethernet ports, port-channels, VLAN
+interfaces, `nve1` and loopbacks), so their changes go only with the stored admin login, and
+the page says so before sending. The same page also takes VLAN interfaces, loopbacks, tunnels
+and `nve1` (#165): the lines of the port modules that the switch lists for them, and `autostate`,
+`carrier-delay`, `ip drop-glean`, `ip arp delete-adj-on-mac-delete|refresh-adj-on-mac-delete|
+unnum-svi-dup-ip-detection`, `ipv6 forward`, `ipv6 nd delete-adj-on-mac-delete|local-proxy` and
+`qos-mode pipe`. Left out: `delay` and `threshold`, which belong to tracked objects. None of
+these lines was tried on a switch.
+
+**Lines for hardware this switch does not have (#171).** These sit on the two pages above and
+need no rule of their own (the broad role refuses only `username`, `role`, `aaa`, `tacacs-server`,
+`radius-server` and `boot`). **Switch-wide settings** has places for `vdc <name>` (`limit-resource
+vlan|vrf|port-channel|monitor-session*|u4route-mem|u6route-mem|m4route-mem|m6route-mem|module-type`,
+`allocate interface|shared interface|fcoe-vlan-range`, `ha-policy`, `boot-order`, `allow
+feature-set`), `vdc resource template <name>` (the same limits), `fex <number>` (`hardware
+N2232P|N2232TM-E|UCS2208XP|UCS2204XP slow-port-error-disable-time`), `line com1` (`databits`,
+`parity`, `stopbits 1|2`, `flowcontrol hardware`), `personality` (`track running-state|
+startup-state|data`, `binary-location`), `vp-group <n>` (`vp add|remove|move interface`, `vlan
+add|remove`), `segment-routing` > `srv6` > `locators` > `locator <name>` and `encapsulation` >
+`source-address`, `virtual-service global` (`signing level`) and `spanning-tree
+pseudo-information` (`vlan|bridge-domain|mst ... designated|root priority`), and single lines:
+`downlink delay`, `fabricpath multicast aggregate-routes`, `hardware fabricpath mac-learning
+module`, `ecp max-retries|mode lan|retransmission-timer-exponent`, `chassis management-instance`,
+`fabric database override-profile|override-vrf-profile` and `vdc combined-hostname`.
+**Interface settings** has a place **Other interface type** (`interface vethernet1`, `vfc1`,
+`fc1/1`, `Tunnel-te1` and so on) with `inherit port-profile`, `shutdown force`, `ip unnumbered`,
+`untagged cos` and `lldp dcbx version|tlv-set ...`; the other interface lines the switch lists for
+the host ports of a fabric extender, `vethernet` and Gigabit Ethernet are the ones the Ethernet
+port place already types (a fabric extender's host port, `Ethernet101/1/1`, is an Ethernet port).
+The **Commands** page's actions gained `switchto vdc`, `switchback`, `vdc-all`, `virtual-service
+move name ... log|core to <place>` and `virtual-service reset force`. A network-qos class-map
+takes `match protocol fcoe|iscsi`. The entry lines of `fex` and `virtual-service global` come from
+Cisco's guide, because the switch's list has none while the feature is off. Left out: `attach
+module` and `attach console module` (they open a shell on a module). None of these lines was tried
+on a switch: it has none of the hardware, and a line it refuses is shown with its reason.
+
+**Lines of features this switch has switched off (#173, #174).** They sit on the Interface settings, Switch-wide settings and routing pages. The `tacacs-server` lines are refused by the broad role, so they are sent with the switch's admin login (stored, or typed on the confirm page). The switch listed each command with its feature on; the feature was turned off again afterwards.
 
 **TWAMP server, RMON, Flow analytics and Maintenance mode.** These pages need no rule of
 their own for their settings, so they work with the broad role and with a stored admin login,
@@ -1426,7 +1544,9 @@ twamp`. RMON reads `show rmon events|alarms|hcalarms|info` as text and types `rm
 hcalarm` with their `no` forms; the switch keeps an event's description and owner when it is
 entered again. Flow analytics reads `show running-config analytics all` and types the `flow
 exporter|record|monitor|profile|filter|event <name>` objects and `flow system config` with
-their lines. Maintenance mode reads `show system mode`, `show maintenance timeout|maint-delay|
+their lines, including a record's `collect counter packets [long]` and `collect transport tcp
+flags` and an event's `group drop-events` and `group latency-events` captures (not tried on a
+switch). Maintenance mode reads `show system mode`, `show maintenance timeout|maint-delay|
 snapshot-delay|profile`, `show maintenance on-reload reset-reasons` and `show snapshots`, and
 types `system mode maintenance timeout|snapshot-delay|maint-delay|always-use-custom-profile|
 on-reload reset-reason`, and, outside configuration mode (rules 41 and 42, below),
@@ -1477,7 +1597,12 @@ same fixed menu as the scheduler's, one `action <label> cli <command>` line each
 of several lines takes the labels `<n>.1`, `<n>.2`, ...). Tried on cisco-25gb: an applet with
 a description, an `event cli match`, `syslog`, `cli` and `event-default` actions, and an
 environment variable (its value must be quoted). The other event and action lines are from
-Cisco's NX-OS 9.3 guide and were not tried; timers and `event none` need `feature evmed`.
+Cisco's NX-OS 9.3 guide and were not tried; timers and `event none` need `feature evmed`. The
+`event syslog` line takes a tag, a period and a priority, and `event counter` a tag; the page
+also has the events `event module` (one module, with a tag), `module-failure`, `gold module`,
+`internal-link-flap`, `neighbor-discovery interface`, `poweroverbudget`, `snmp oid`, `sysmgr
+memory`, `sysmgr switchover`, `temperature module|sensor` and `test match`, built from the
+switch's own command list (`show cli list recurse`) and not tried on a switch.
 
 **Call Home.** The **Call Home** page needs no rule of its own, so it works with the broad
 role and with a stored admin login, and is off with the limited role. It reads `show vrf`,
@@ -1487,8 +1612,12 @@ running-config callhome` (all as text), and types, inside `callhome`: `email-con
 its bare `no` form), `switch-priority`, `duplicate-message throttle`, `periodic-inventory
 notification`, `enable`, `callhome test`, `destination-profile <name>` with `format`,
 `transport-method`, `index <n> email-addr`, `index <n> http`, `message-level`,
-`message-size` and `alert-group`, `no destination-profile <name>`, and the `transport email
-mail-server|from|reply-to` and `transport http use-vrf|proxy server|proxy enable` lines.
+`message-size` and `alert-group`, `no destination-profile <name>`, the `transport email
+mail-server|smtp-server|from|reply-to` and `transport http use-vrf|proxy server|proxy enable`
+lines, `alert-group <group> [index <1-5>] user-def-cmd <show command>`, `destination-profile
+<name> email-addr|http <address>` without a number (the form of the switch's own profiles)
+and, inside `email`, `smtp-host` and `smtp-port`. The lines in this last sentence are from the
+switch's command list and were not tried on a switch.
 Tried on cisco-25gb with throwaway values: the contact, profile and transport lines and
 their `no` forms (the switch wants an index on every email or web address, and
 `transport-method` adds a method). Not tried: `enable` (it starts sending), the test
@@ -1568,7 +1697,13 @@ generate rsa label <l> [exportable] modulus <bits>` and `crypto key zeroize rsa 
 ca trustpoint <t>` with `rsakeypair <l>`, `enrollment terminal`, `revocation-check <how>`,
 `delete certificate force` and `delete ca-certificate`; `no crypto ca trustpoint <t>`; and
 `crypto ca import <t> pkcs12 bootflash:<file> <password>` (copy the file there on the Files
-page first). A pasted CA certificate goes over SSH (`crypto ca authenticate <t>`, the
+page first). It also reads `show running-config | section crypto` and types `ocsp url`,
+`revocation-check ocsp|crl ...` and `delete crl` in a trustpoint, `crypto ca lookup
+local|remote|both`, `crypto ca remote ldap [server-group|crl-refresh-time]`, `crypto ca crl
+request`, `crypto ca enroll`, `crypto ca export <t> pkcs12`, `crypto cert ssh-authorize`, the
+trust pool's `cabundle url`, `source-interface`, `vrf` and `http proxy server` under `crypto ca
+trustpool policy`, and a certificate map's `filter subject-name|altname-email|altname-upn`
+under `crypto certificatemap mapname <m>` (not tried on a switch). A pasted CA certificate goes over SSH (`crypto ca authenticate <t>`, the
 certificate, `END OF INPUT`), and NXray answers yes only when the switch shows the
 fingerprints of the certificates it read. Tried on cisco-25gb with a throwaway key pair,
 trustpoints and test CA: everything but the new SSH host key, which would replace the key
@@ -1596,6 +1731,71 @@ restarts the switch. Tried on cisco-25gb (NX-OS 9.3(16)): the reads, SCP both wa
 delete with a throwaway file, the checksums, the compatibility check (which reported
 "disruptive") and tech-support (125 MB in about four minutes, 8 MB gzipped). Not tried: the
 install itself.
+
+**Commands.** This page (under Switch, NXray admins only: the answers include the whole
+configuration, SNMP communities among them) runs any show command the switch lists (and, in a second
+group, any action: see the next paragraph). It is built
+from the switch's own list (`show cli list` in exec mode on NX-OS 9.3(16): 24 484 forms, kept in
+`app/show_commands.txt.gz`; `scripts/build_show_commands.py` rebuilds it from a saved listing).
+You pick a command a word at a time or search for it; a value goes in a field that says what it
+takes. Nothing is typed whole: each word is one of the list's, each value passes the check of its
+place, and the line sent is always a listed form, so no `;`, `|` or second command can get through.
+The answer is read with NXray's own account (or the stored admin login in the stored mode) and
+shown as the switch prints it, up to a million characters. `tech-support`, `internal`,
+`consistency-checker`, `forwarding`, `routing`, `logging onboard` and `running-config all` ask once
+more first, and wait up to five minutes instead of one. Tried on cisco-25gb (2026-12-14, read-only
+login): one bare form of 657 commands; the 68 that need a value and the 238 heavy ones were not sent.
+
+The switch lists a feature's show, clear and debugging commands only while the feature is on, so
+the lists also hold what it printed with each of about 50 switched-off features (BGP, OSPF, HSRP,
+vPC, NAT, PTP and the like) turned on for a moment and off again, and with BFD and VRRP on
+together (`show vrrp bfd-sessions` appears only then): the show forms join the show group, `clear`
+and the like the Actions, and `debug` the Troubleshooting group. They are in
+`scripts/feature_exec_forms.txt.gz`; `scripts/build_show_commands.py --feature-listing <file>`
+rebuilds that file from a saved listing. A command of a feature that is off still runs on the
+switch only when the feature is on; the switch's own message says so otherwise.
+
+**Commands, actions.** The same page has a second group, **Actions** (`/commands?line=&group=actions`):
+the commands that clear, copy, install, restart and the like, from the same listing (5 661 forms in
+`app/action_commands.txt.gz`: the 380 commands issue #169 names and the shorter commands on the way
+to them, such as `reload`; `scripts/build_show_commands.py` rebuilds both files, and
+`scripts/action_commands_heads.txt` is the issue's list). The builder starts empty and the first
+word is chosen. An action always asks first and shows the lines the switch gets: `terminal
+dont-ask`, then the command, in one request, so a question the command asks is answered yes. It
+says in plain words what the command does (restart, erase, clear) and waits up to two minutes (ten
+for `install`, `copy`, `tar`, `format`, `factory-reset` and the other slow ones). It runs as the
+switch's admin, with the stored admin login only: these are commands outside configuration mode,
+which the broad role does not permit. A restart that gets no answer counts as sent. An action that
+can change the running configuration (`rollback`, `configure replace`, a copy into running-config)
+leaves the switch marked as having unsaved changes. Twelve of the issue's commands are not on the
+page: six are only named in the help text of debug lines, and six end in a whole command line
+(`guestshell run`, `send session`, `watch`, `terminal alias` with a command, one-word `guestshell
+<command>`) or a password (`terminal password`), and NXray never sends free text as a command.
+Not tried on a switch; no restart, erase or install was run.
+
+**Commands, troubleshooting.** A third group, **Troubleshooting**
+(`/commands?line=&group=troubleshoot`), holds the debugging and troubleshooting commands the switch
+lists: `debug`, `undebug`, `debug-filter`, `test`, the event-history and log-dump commands
+(`bloggerd`, `l2rib event-history`, `tac-pac`) and the few others issue #170 names (25 841 forms in
+`app/troubleshooting_commands.txt.gz` and `app/troubleshooting_config_commands.txt.gz`; the second
+file holds the forms only the switch's configuration list has, such as `bloggerd log-dump all`;
+`scripts/troubleshooting_commands_heads.txt` is the issue's list). It is built and run like the
+actions: a word at a time, always a question first with the two lines the switch gets, the stored
+admin login only. The question says in plain words what the command does: a `debug` turns on debug
+messages that do not show on the page and make the switch work harder (turn them off with `undebug
+all`), a `test` is an internal test meant for Cisco's support staff that can disturb forwarding or
+crash the switch, `tac-pac` and `bloggerd` write files to the switch's storage and wait up to ten
+minutes. A command only the configuration list has leaves the switch marked as having unsaved
+changes. Seventeen of the issue's 1 119 commands are not on the page: eight have no form in the
+switch's own list (`debug all`, `debug-filter all`, `dest`, `iif`, `l2 hg2`, `l4`, `pktmgr
+inband-frame`, `test forwarding pd-history`) and nine only open a shell, or take a command line for
+one (`bfshell`, `innoshell`, `bcm-shell module`, `dchal module`, `tahoe-python module` and their
+`cmd` forms), which this page cannot finish and NXray never sends as typed text; four forms with a
+float, a range or a crossbar number are left out too, because the page has no check for those
+values. Tried on cisco-25gb (2026-12-14, read-only login): two commands of the configuration list,
+sent as plain lines with no `configure terminal`, were accepted, and `commit verbose` answered
+"Incomplete command" the same way with and without it. No debug, test or log dump was run through
+NXray.
 
 **QoS.** The **QoS** page needs no rule of its own, so it works with the broad role and
 with a stored admin login, and is off with the limited role (it has no rule numbers left).
@@ -1626,7 +1826,13 @@ types `monitor session <n>` (`monitor session <n> type erspan-source` for ERSPAN
 the switch needs every time) with its `source interface`, `source vlan`, `filter vlan`,
 `destination interface` or `destination ip`, `erspan-id`, `vrf`, `ip ttl`, `ip dscp`,
 `mtu` and `shut` / `no shut`, `switchport monitor` on a destination port, and `monitor
-erspan origin ip-address <address> global`, each with its `no` form. Tried on
+erspan origin ip-address <address> global`, each with its `no` form. It also types `filter
+access-group|ipv6 access-group <acl> [allow-sharing]`, `filter ip <four addresses>`, `filter
+tx control-packets`, `rate-limit auto`, `source forward-drops rx [priority-low]`, `source vsan`,
+an ERSPAN source's `header-type 2|3 [rfc-compliant]` and `marker-packet [seconds|milliseconds
+<n>]`, and `monitor erspan granularity`, built from the switch's command list and not tried
+on a switch (an earlier try of `header-type` was refused, and the switch refuses what it cannot
+do). Tried on
 cisco-25gb (NX-OS 9.3(16)) with throwaway sessions: sessions are numbered 1 to 32, the
 switch refuses `tx` and `both` on a port source while sFlow is on, a description is at
 most 32 characters, and `header-type` was refused. A session did not leave "Session
@@ -1659,7 +1865,22 @@ with a Save config button. **Take a backup now** stores the running
 configuration in NXray, with who took it and an optional note, and makes a
 switch checkpoint of the same moment named `nxray-<number>`. Backups can be
 downloaded as text, compared with the running or saved configuration or with
-each other, and deleted (their checkpoint with them). **Roll back to this**
+each other, and deleted (their checkpoint with them). **Automatic backups** has NXray
+take one by itself every day or every week at an hour of the time zone chosen on the
+Settings page, and keep the newest 1 to 100 of them (default 14); it is off until set,
+per switch. The backup is taken by the history read after the hour passed, from the
+configuration that read fetched, so it is not late by more than a minute and, if NXray was
+not running at the hour, it is taken when NXray reads the switch next. Each one gets a
+checkpoint like a backup taken by hand, and only automatic backups are ever deleted to stay
+within the number to keep. Each time history reads the switch, NXray also compares the
+running configuration with the one it last knew (the first it read, moved on by every
+change made through NXray and by **Accept these changes**), and when the two differ and
+NXray made no change since, a **Changed outside NXray** card on this page and a line in the
+Dashboard's Needs attention box (admins only) say how many lines differ, with a link to the
+comparison (**The configuration NXray last knew** with the running one). A difference is
+shown once two reads in a row see it; a change NXray makes in the same minute as one made
+outside it counts as NXray's. Both need NXray's role to read the configuration (security
+and config changes, above). The Alerts page can send it. **Roll back to this**
 shows what would change and asks for the switch admin login: NXray's own
 account has no rule to roll back, so a stolen NXray cannot undo the switch's
 configuration wholesale. NXray then takes a backup of the configuration it is

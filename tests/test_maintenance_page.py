@@ -122,7 +122,9 @@ def test_the_view_shows_the_mode_and_what_is_set() -> None:
         "HW_ERROR, MANUAL_RELOAD, MAINTENANCE"
     )
     assert [s.title for s in snapshots] == ["nxprobe1", "nxprobe2"]
-    assert any("does not put the switch into or out of maintenance mode" in n for n in view.notes)
+    assert any(
+        "Starting maintenance mode takes the switch off the network" in n for n in view.notes
+    )
     unset = parse_maintenance(
         "System Mode: Maintenance\n",
         "Maintenance mode timeout value: 0 minutes\n",
@@ -132,7 +134,7 @@ def test_the_view_shows_the_mode_and_what_is_set() -> None:
         "",
         "",
     )
-    assert unset.instances[0].values == {}
+    assert unset.instances[0].values == {"start": {}}  # in maintenance mode: it can be ended
     assert dict(unset.instances[0].facts)["Time limit"] == "none"
     assert "The switch is in Maintenance mode now." in unset.notes[0]
 
@@ -170,7 +172,7 @@ def test_page_reads_the_mode_and_the_snapshots(logged_in: TestClient, switch: Fa
     assert page.status_code == 200, text(page.text)
     shown = text(page.text)
     assert "System mode Normal" in shown and "first probe snapshot" in shown
-    assert "never puts" not in shown and "does not put the switch into" in shown
+    assert "Starting maintenance mode takes the switch off the network" in shown
     assert [r[0] for r in switch.requests][:2] == ["show system mode", "show maintenance timeout"]
 
 
@@ -277,13 +279,14 @@ def test_changes_are_off_in_the_limited_role(
     assert config_requests(switch) == []
 
 
-def test_nothing_here_enters_maintenance_mode() -> None:
-    """The one command that takes the switch off the network is not in any scope."""
+def test_only_the_start_setting_enters_maintenance_mode() -> None:
+    """Only the one setting that starts maintenance mode (with ``non-interactive``) and its ``no``
+    form take the switch off the network; no other line of any scope does."""
     from app.maintenance import SCOPES
 
     allowed = re.compile(
         r"system mode maintenance (timeout|maint-delay|snapshot-delay|always-use-custom-profile"
-        r"|on-reload reset-reason) ?.*"
+        r"|on-reload reset-reason) ?.*|system mode maintenance \{how\}"
     )
     lines = [line for scope in SCOPES for setting in scope.settings for line in (setting.line,)]
     lines += [line for scope in SCOPES for line in (*scope.enter, *(scope.delete or ()))]

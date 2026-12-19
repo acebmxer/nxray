@@ -38,8 +38,9 @@ without: "Verify feature fabric forwarding is enabled before enabling auto-confi
 ``vmtracker connection <name> refresh`` answered "ERROR: failure" with no vCenter. The switch
 refuses every ``no remote`` form ("Please specify IP and Port together"), so the address is
 changed, never removed; ``remote hostname`` was refused, so only an address is offered;
-``allowed-vlans add|remove`` start from every VLAN there (``add`` after a list allows them
-all), so they are not offered; ``no allowed-vlans`` is not a command. ``vmtracker set
+``allowed-vlans add`` starts from every VLAN there (after a list it allows them all), so it is
+not offered; ``allowed-vlans remove`` is (#174), taking VLANs out of the ones allowed;
+``no allowed-vlans`` is not a command. ``vmtracker set
 device-id`` is in the switch's command list, but neither the guide nor the switch says what
 it takes: not offered.
 
@@ -259,6 +260,15 @@ _CONNECTION = Scope(
             (_vlans("VLANs left out"),),
             removable=False,
             group="VLANs",
+        ),
+        Setting(
+            "allowed_remove",
+            "Take these VLANs out of the allowed ones",
+            "allowed-vlans remove {vlans}",
+            (_vlans("VLANs to take out"),),
+            removable=False,
+            group="VLANs",
+            help="Leaves the other allowed VLANs as they are.",
         ),
         Setting(
             "allowed_all",

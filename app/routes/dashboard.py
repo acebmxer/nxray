@@ -8,7 +8,8 @@ refresh took a moment ago is used as it is); the traffic cards are drawn from
 that reading's trail and the stored minutes, and the list of port-channels is
 asked for at most once a minute, so a port-channel's card is there from the
 start. The Needs attention box gathers the switch's own alarms, an abnormal
-last restart and the ports whose errors rose or whose link went up and down in
+last restart, for an admin a change made to the switch's configuration outside
+NXray, and the ports whose errors rose or whose link went up and down in
 the last hour (``app/dashboard_attention.py``); each account can dismiss a
 line once it has read it. The page then refreshes by itself
 (``/live/dashboard``), even for a browser set to Off, so the cards move.
@@ -54,6 +55,7 @@ from app.routes.live import (
 from app.routes.ports import ports_link
 from app.switch import Dashboard
 from app.switch_connection import set_switch_identity
+from app.switch_events import Recorded, dashboard_changes
 from app.switch_setup import ConnectionStatus, load_dashboard_status
 
 router = APIRouter()
@@ -89,6 +91,8 @@ def dashboard(
     tiles: list[HealthTile] = []
     attention: list[Attention] = []
     dismissed = 0
+    recent_changes: list[Recorded] = []
+    changes_new = 0
     ports_face = None
     ports_problem = ""
     color = strip_mode(color)
@@ -119,6 +123,9 @@ def dashboard(
                 floor=request.app.state.settings.live_min_interval,
             )
             account = current_account(request)
+            recent_changes, changes_new = dashboard_changes(
+                conn, account.id if account else None, connection.id
+            )
             attention, dismissed = shown_attention(
                 conn,
                 account.id if account else None,
@@ -130,6 +137,7 @@ def dashboard(
                     ports.value.ports if ports.value else [],
                     get_labels(conn, connection.id),
                     now=now,
+                    admin=bool(account and account.is_admin),
                 ),
             )
     return templates.TemplateResponse(
@@ -142,6 +150,8 @@ def dashboard(
             "data": data,
             "attention": attention,
             "attention_dismissed": dismissed,
+            "recent_changes": recent_changes,
+            "changes_new": changes_new,
             "dashboard_back": "/" + dashboard_query(color),
             "history_on": request.app.state.settings.history_interval > 0,
             "live_page": HEALTH,

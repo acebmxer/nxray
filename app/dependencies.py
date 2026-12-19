@@ -6,21 +6,25 @@ app, which would be a circular import.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app import __version__
 from app.activity import record_activity
 from app.alerts import notify_change, switch_label
+from app.api_tokens import account_for_token, bearer_token
+from app.config_auto import mark_nxray_change
 from app.dashboard_headroom import power_bars, temperature_bars
 from app.db import open_db
 from app.display_time import clock_format, local_time, zone_name
 from app.features import feature_anchor
 from app.live import LIVE_CHOICES, refreshes_whole_page, shared_show_reads
+from app.navigation import GROUPS, NAV
 from app.nxapi import SwitchTarget, page_reads, shared_reads
 from app.port_changes import ROLE_VERSION, missing_changes
 from app.ports import human_bytes, human_rate
@@ -35,6 +39,7 @@ from app.switch_connection import (
     load_target,
 )
 from app.switch_setup import KEY_CHANGED_MESSAGE
+from app.update import update_on_offer
 from app.users import User, get_user
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -140,7 +145,9 @@ async def reuse_page_reads(
         return await call_next(request)
     if reload_asked(request):
         reads.clear()
-    token = page_reads.set(reads.reader(seconds))
+    # How old the answers the page shows are, for the top bar (``read_age``).
+    request.state.read_ages = ages = []
+    token = page_reads.set(reads.reader(seconds, ages))
     try:
         return await call_next(request)
     finally:
@@ -243,6 +250,24 @@ def admin_required(request: Request) -> str:
     if account is None or not account.is_admin:
         raise Forbidden("admin")
     return username
+
+
+def token_account(request: Request) -> User:
+    """The account whose API token the request carries (``Authorization: Bearer``), for the
+    read-only routes of ``app/routes/api.py``; a 401 for no token, an unknown one or a
+    disabled account. Only those routes read it: a token opens no page and no form."""
+    token = bearer_token(request.headers.get("authorization"))
+    account = None
+    if token is not None:
+        with open_db(request.app.state.settings.db_path) as conn:
+            account = account_for_token(conn, token)
+    if account is None:
+        raise HTTPException(
+            status_code=401,
+            detail="A valid API token is needed (Authorization: Bearer <token>).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return account
 
 
 def current_role(request: Request) -> str | None:
@@ -352,7 +377,34 @@ def broad_behind(request: Request) -> list[SwitchConnection]:
     return [switch for switch in switches if switch.broad_role_behind]
 
 
+def update_badge(request: Request) -> str:
+    """The words of the top bar's update badge (``v0.5.0 available``), for an admin when
+    the update check found a newer NXray; empty for everyone else and when none is on
+    offer. The badge links to the Settings page, where the update is applied."""
+    account = current_account(request)
+    settings = request.app.state.settings
+    if account is None or not account.is_admin or not settings.update_enabled:
+        return ""
+    with open_db(settings.db_path) as conn:
+        on_offer, version = update_on_offer(conn)
+    if not on_offer:
+        return ""
+    return f"v{version} available" if version else "Update available"
+
+
+def read_age(request: Request) -> float | None:
+    """Seconds since the oldest switch answer this page shows was read, or None when the
+    page read nothing from the switch (see ``reuse_page_reads``)."""
+    ages: list[float] | None = getattr(request.state, "read_ages", None)
+    return max(ages) if ages else None
+
+
 templates.env.globals["switch_picker"] = switch_picker
+templates.env.globals["menu_items"] = NAV
+templates.env.globals["menu_groups"] = GROUPS
+templates.env.globals["update_badge"] = update_badge
+templates.env.globals["read_age"] = read_age
+templates.env.globals["server_now"] = lambda: int(time.time())
 templates.env.globals["role_behind"] = role_behind
 templates.env.globals["broad_behind"] = broad_behind
 templates.env.globals["ui_preferences"] = ui_preferences
@@ -378,6 +430,9 @@ def note_activity(request: Request, username: str, area: str, what: str, switch:
         record_activity(conn, username, area, what, switch)
         # A change to NXray's own settings names no switch.
         label = switch_label(get_connection(conn, selected_switch_id(request))) if switch else ""
+        if switch:
+            # So the difference it makes is not taken for a change made outside NXray.
+            mark_nxray_change(conn, selected_switch_id(request), time.time())
     notify_change(
         settings,
         username,

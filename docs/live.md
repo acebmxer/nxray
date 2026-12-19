@@ -11,8 +11,13 @@ window of the Traffic and History pages, which move by themselves (see below).
 
 The top bar has a **Refresh** box on every page: **Off, Live, 3 s, 5 s, 10 s,
 15 s, 30 s, 60 s**. The choice is kept for this browser (a cookie, like the
-theme) and applies to every page. Next to it the page shows *Updated
-hh:mm:ss*, and a **Pause** button.
+theme) and applies to every page. Next to it the page shows *Read 7 seconds
+ago* and a **Pause** button. The words are there on every page that shows
+figures from the switch, even with Refresh off, and count up by themselves;
+with a refresh on they start again from 0 each time the figures are read.
+Point at them to see the time of day. A page opened a few seconds after
+another that read the same lists (`NXRAY_PAGE_READ_SECONDS`) says how old
+those lists are, not 0.
 
 Three kinds of page:
 
@@ -234,3 +239,19 @@ background) from the stored samples, one a minute, so its lines run through the
 whole 10 minutes. Times are in the chosen time zone, as on the History page.
 
 The refresh is read-only; nothing in it changes a switch.
+
+## A newer NXray, and the search box
+
+Two more things sit in the top bar of every page.
+
+- **A newer version.** When the daily check finds a newer NXray, an NXray admin sees a green
+  *v0.5.0 available* next to the Refresh box on every page. It links to **Settings, Updates**,
+  where **Update now** applies it. It goes away once the update is applied, and nobody else sees it.
+  It needs self-update turned on (`NXRAY_ENABLE_SELF_UPDATE`, or NXray on the switch); with it off
+  nothing is checked.
+- **Search.** The box at the top finds a page, a setting or a switch command by word, in any
+  order and any case, so *ntp*, *storm control* and *Storm-Control* all work. The answer lists the
+  pages of the menu, every setting form of the settings pages (each links to the section that
+  holds it, such as *Switch-wide settings, Interface*), NXray's own settings, and, for an NXray
+  admin, the show commands, actions and troubleshooting commands of the Commands page. It reads
+  nothing from the switch.

@@ -5,28 +5,45 @@ holds every setting of the switch, SNMP communities included.
 ``GET /config`` shows the backups and what differs between the running and the
 saved configuration; ``?a=&b=`` compares two of running, ``startup`` and
 ``backup-<n>``. ``POST /config/backup`` takes a backup, ``POST
-/config/backup/delete`` deletes one (after a confirm page), ``GET
-/config/backup/<n>.txt`` downloads one, and ``POST /config/rollback`` rolls the
-switch back to one, after a confirm page that shows what changes and asks for
-the switch admin login (used once, never stored). ``POST /config/reload``
-restarts the switch, saving its configuration first when asked, after a confirm
-page that asks for the switch admin login and SSH port (used once, never
-stored).
+/config/schedule`` sets when NXray takes one by itself, ``POST /config/accept``
+takes the running configuration as the one NXray knows (the notice for a change
+made outside NXray goes: ``app/config_auto.py``), ``POST /config/backup/delete``
+deletes one (after a confirm page), ``GET /config/backup/<n>.txt`` downloads one, and
+``POST /config/rollback`` rolls the switch back to one, after a confirm page that shows
+what changes and asks for the switch admin login (used once, never stored).
+``POST /config/reload`` restarts the switch, saving its configuration first when
+asked, after a confirm page that asks for the switch admin login and SSH port
+(used once, never stored).
 """
 
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.config_auto import (
+    FREQUENCIES,
+    KNOWN,
+    WEEKDAYS,
+    accept_changes,
+    hour_words,
+    known_config,
+    last_scheduled_backup,
+    load_schedule,
+    outside_change,
+    parse_schedule,
+    save_schedule,
+    schedule_words,
+)
 from app.config_tools import (
     NOTE_MAX,
     Backup,
     SwitchConfigs,
-    checkpoint_name,
     config_diff,
+    create_backup_checkpoint,
     delete_backup,
     diff_counts,
     get_backup,
@@ -45,6 +62,7 @@ from app.dependencies import (
     stored_switch,
     templates,
 )
+from app.display_time import zone_name
 from app.nxapi import NxapiClient, NxapiCommandError, NxapiError, SwitchTarget
 from app.port_changes import SSH_TIMEOUT
 from app.security import csrf_token
@@ -83,11 +101,13 @@ def _backup_id(value: str) -> int | None:
 
 
 def _label(name: str, backups: dict[int, Backup]) -> str | None:
-    """'running', 'startup' or 'backup-<n>' in words; None when unknown."""
+    """'running', 'startup', 'known' or 'backup-<n>' in words; None when unknown."""
     if name == "running":
         return "the running configuration"
     if name == "startup":
         return "the saved configuration"
+    if name == KNOWN:
+        return "the configuration NXray last knew"
     number = _backup_id(name.removeprefix("backup-")) if name.startswith("backup-") else None
     backup = backups.get(number) if number is not None else None
     if backup is None:
@@ -100,12 +120,24 @@ def _text(name: str, configs: SwitchConfigs | None, request: Request) -> str | N
         return configs.running if configs else None
     if name == "startup":
         return configs.startup if configs else None
+    if name == KNOWN:
+        with open_db(request.app.state.settings.db_path) as conn:
+            return known_config(conn, selected_switch_id(request))
     number = _backup_id(name.removeprefix("backup-"))
     if number is None:
         return None
     with open_db(request.app.state.settings.db_path) as conn:
         found = get_backup(conn, selected_switch_id(request), number)
     return found[1] if found else None
+
+
+def _clear_flag_if_saved(request: Request, connection: SwitchConnection | None, same: bool) -> None:
+    """Drop the "Unsaved changes" label when the switch itself says the running and saved
+    configurations are the same. The label is a flag NXray keeps; a save made on the
+    switch's own CLI, or a change that was undone, would otherwise leave it on."""
+    if same and connection is not None and connection.unsaved_changes:
+        with open_db(request.app.state.settings.db_path) as conn:
+            set_unsaved_changes(conn, connection.id, False)
 
 
 def render_config_page(
@@ -120,8 +152,13 @@ def render_config_page(
     """Read the switch fresh and show the Config page, with a message, comparing
     ``a`` with ``b`` when both are given."""
     connection, target, problem = stored_switch(request)
+    switch_id = selected_switch_id(request)
     with open_db(request.app.state.settings.db_path) as conn:
-        backups = list_backups(conn, selected_switch_id(request))
+        backups = list_backups(conn, switch_id)
+        schedule = load_schedule(conn, switch_id)
+        last_scheduled = last_scheduled_backup(conn, switch_id)
+        outside = outside_change(conn, switch_id)
+        has_known = known_config(conn, switch_id) is not None
     status = configs = None
     if target is not None:
         status, configs = read_switch(
@@ -131,6 +168,7 @@ def render_config_page(
     unsaved = None
     if configs is not None and configs.startup is not None:
         unsaved = config_diff(configs.startup, configs.running)
+        _clear_flag_if_saved(request, connection, not unsaved)
     compare = None
     if a and b:
         first, second = _label(a, by_id), _label(b, by_id)
@@ -150,6 +188,16 @@ def render_config_page(
             "problem": problem,
             "configs": configs,
             "backups": backups,
+            "schedule": schedule,
+            "schedule_words": schedule_words(schedule),
+            "last_scheduled": last_scheduled,
+            "frequencies": FREQUENCIES,
+            "weekdays": WEEKDAYS,
+            "hours": [(hour, hour_words(hour)) for hour in range(24)],
+            "zone": zone_name(),
+            "outside": outside,
+            "has_known": has_known,
+            "known": KNOWN,
             "unsaved": unsaved,
             "unsaved_counts": diff_counts(unsaved) if unsaved is not None else None,
             "compare": compare,
@@ -217,12 +265,10 @@ def _take_backup(
             f"Backup {number} is stored in NXray. The switch made no checkpoint for it, so it "
             "cannot be rolled back to: security and config changes are off on the Switch page."
         )
-    name = checkpoint_name(number)
     try:
-        with NxapiClient(target, transport=transport) as client:
-            client.create_checkpoint(name)
+        name = create_backup_checkpoint(target, number, transport)
     except NxapiError as exc:
-        log.warning("checkpoint %s refused: %s", name, exc)
+        log.warning("checkpoint for backup %d refused: %s", number, exc)
         return number, (
             f"Backup {number} is stored in NXray, but the switch made no checkpoint for it, so "
             f"it cannot be rolled back to: {connection_error(exc, target)}"
@@ -259,6 +305,64 @@ def config_backup(
         connection.host,
     )
     return render_config_page(request, username, notice=f"Done: {message}")
+
+
+@router.post("/config/schedule", response_class=HTMLResponse)
+def config_schedule(
+    request: Request,
+    username: str = Depends(admin_required),
+    csrf: str = Form(""),
+    frequency: str = Form("off"),
+    hour: str = Form("2"),
+    weekday: str = Form("0"),
+    keep: str = Form("14"),
+) -> Response:
+    """Set when NXray takes a backup of this switch by itself (``app/config_auto.py``)."""
+    require_csrf(request, csrf)
+    connection, _target, problem = stored_switch(request)
+    if connection is None:
+        return render_config_page(request, username, error=problem or "No switch is set up yet.")
+    try:
+        schedule = parse_schedule(
+            {"frequency": frequency, "hour": hour, "weekday": weekday, "keep": keep}
+        )
+    except ValueError as exc:
+        return render_config_page(request, username, error=f"Not saved: {exc}")
+    with open_db(request.app.state.settings.db_path) as conn:
+        save_schedule(conn, connection.id, schedule)
+    note_activity(
+        request, username, "Config", f"Set automatic backups to {schedule_words(schedule)}"
+    )
+    return render_config_page(
+        request, username, notice=f"Done: automatic backups are {schedule_words(schedule)}."
+    )
+
+
+@router.post("/config/accept", response_class=HTMLResponse)
+def config_accept(
+    request: Request, username: str = Depends(admin_required), csrf: str = Form("")
+) -> Response:
+    """Take the running configuration as the one NXray knows, so the notice for a change
+    made outside NXray goes. Changes nothing on the switch."""
+    require_csrf(request, csrf)
+    connection, target, problem = stored_switch(request)
+    if connection is None or target is None:
+        return render_config_page(request, username, error=problem or "No switch is set up yet.")
+    status, running = read_switch(target, load_running, transport=request.app.state.nxapi_transport)
+    if running is None:
+        return render_config_page(request, username, error=f"Not accepted: {status.message}")
+    with open_db(request.app.state.settings.db_path) as conn:
+        accept_changes(conn, connection.id, running, time.time())
+    note_activity(
+        request,
+        username,
+        "Config",
+        "Accepted the changes made to the configuration outside NXray",
+        connection.host,
+    )
+    return render_config_page(
+        request, username, notice="Done: NXray takes the running configuration as the one it knows."
+    )
 
 
 def _confirm(request: Request, username: str, lines: list[str], fields: dict[str, str]) -> Response:
@@ -540,6 +644,7 @@ def config_reload(
     unsaved = None
     if configs is not None and configs.startup is not None:
         unsaved = sum(diff_counts(config_diff(configs.startup, configs.running)))
+        _clear_flag_if_saved(request, connection, unsaved == 0)
     # A stored switch admin login restarts the switch with no login typed.
     stored = _stored_login(request, connection.id)
     # with_login=yes: the switch refused NXray's own account, so use the admin login.

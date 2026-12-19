@@ -181,6 +181,13 @@ _GLOBAL = Scope(
             help="Reserved for each flow no policy names (default 0).",
         ),
         Setting(
+            "flow_immediate_recovery",
+            "Flow bandwidth, recover at once",
+            "nbm flow bandwidth immediate-recovery",
+            group="Default flows",
+            help="After a link comes back, flows are given their bandwidth again at once.",
+        ),
+        Setting(
             "flow_dscp",
             "Flow DSCP",
             "nbm flow dscp {dscp}",
@@ -546,6 +553,8 @@ def _global_values(lines: list[str], policer: bool) -> dict[str, dict[str, str]]
             values["mode"] = {"mode": match.group(1)}
         elif match := re.fullmatch(r"nbm flow bandwidth (\d+) (kbps|mbps|gbps)", line):
             values["flow_bandwidth"] = {"amount": match.group(1), "unit": match.group(2)}
+        elif line == "nbm flow bandwidth immediate-recovery":
+            values["flow_immediate_recovery"] = {}
         elif match := re.fullmatch(r"nbm flow dscp (\d+)", line):
             values["flow_dscp"] = {"dscp": match.group(1)}
         elif line == "no nbm flow policer":

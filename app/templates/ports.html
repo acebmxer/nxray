@@ -93,8 +93,9 @@
       {% endif %}
       {% endfor %}
     </nav>
-    {% if bulk_on %}
     <span class="box-gap"></span>
+    <a class="btn btn-quiet" href="/ports.csv?show={{ show|urlencode }}">Download CSV</a>
+    {% if bulk_on %}
     <a class="btn btn-quiet" href="{{ ports_link(show, color) }}&amp;select=all#change-several">Tick every port shown</a>
     {% if ticked %}<a class="btn btn-quiet" href="{{ ports_link(show, color) }}#change-several">Clear the ticks</a>{% endif %}
     {% endif %}
