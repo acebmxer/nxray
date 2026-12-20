@@ -200,7 +200,7 @@ def test_a_bad_value_is_refused_and_the_old_ones_stay(
 
 def test_a_port_that_cannot_be_opened_is_said_so(logged_in: TestClient) -> None:
     taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    taken.bind(("0.0.0.0", 0))  # noqa: S104
+    taken.bind(("127.0.0.1", 0))
     port = taken.getsockname()[1]
     try:
         response = _post_settings(logged_in, syslog_on="on", syslog_port=str(port))
