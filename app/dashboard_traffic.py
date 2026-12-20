@@ -17,7 +17,10 @@ the same as a stored sample: the switch renews its byte counters only about
 every 2 seconds, so a single reading taken every 2 seconds holds none, one or
 two of those renewals and swings between nothing and double the real rate.
 Averaged over a minute, the live part runs on from the stored part with no
-jump, and still moves at every refresh.
+jump, and still moves at every refresh. Live readings only come while a
+Dashboard page is open and refreshing, so every stretch they do not cover,
+and the time since the last one, is drawn from the stored samples
+(``with_stored_minutes``) rather than left blank.
 
 Each card is drawn on its own scale. Every card is the same size, three to a
 row (``card_places``).
@@ -34,7 +37,7 @@ from typing import Any
 from markupsafe import Markup
 
 from app.charts import Point, in_out_chart
-from app.history import LIVE_SPAN, PORT_IN, PORT_OUT, rate_text, read_series, stitch
+from app.history import LIVE_SPAN, PORT_IN, PORT_OUT, fill_gaps, rate_text, read_series
 from app.live import PortFigures
 from app.neighbors import PortChannel
 from app.ports import port_sort_key
@@ -169,6 +172,20 @@ def minute_average(
     return points
 
 
+def with_stored_minutes(stored: Sequence[Point], live: Sequence[Point]) -> list[Point]:
+    """``live`` with the stored minutes in every stretch it does not cover: all
+    of them before the first live point, and after that those with no live
+    point within half a minute, so a card has no hole where no Dashboard page was
+    refreshing (a hidden tab takes no readings) and runs on to the present
+    after the last reading (#196)."""
+    if not live:
+        return list(stored)
+    first = live[0][0]
+    before = [point for point in stored if point[0] < first]
+    after = [point for point in stored if point[0] >= first]
+    return before + fill_gaps(after, live, STORED_BUCKET / 2)
+
+
 def _stored_points(series: dict[str, list[Point]], members: tuple[str, ...]) -> list[Point]:
     """The stored minutes of ``members`` added up, minute by minute."""
     sums: dict[float, float] = {}
@@ -266,8 +283,8 @@ def traffic_cards(
         live_in, live_out = _live_pieces(trail, members, start)
         older_in = _stored_points(stored_in, members)
         older_out = _stored_points(stored_out, members)
-        ins = stitch(older_in, minute_average(older_in, live_in, start=start))
-        outs = stitch(older_out, minute_average(older_out, live_out, start=start))
+        ins = with_stored_minutes(older_in, minute_average(older_in, live_in, start=start))
+        outs = with_stored_minutes(older_out, minute_average(older_out, live_out, start=start))
         if not ins and not outs:
             continue
         drawn.append((window_average(ins) + window_average(outs), name, ins, outs))

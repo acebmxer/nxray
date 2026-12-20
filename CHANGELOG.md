@@ -9,6 +9,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Dashboard's traffic cards no longer show blank gaps and cut-off lines (#196).** A card
+  drew the stored minutes only until its live readings began, and live readings only come while
+  a Dashboard page is open and refreshing, so a hidden tab left a hole, a straight drop where the
+  line stopped, and an empty right-hand end. Every stretch the live readings do not cover, and
+  the time since the last one, is now drawn from the stored minutes.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
