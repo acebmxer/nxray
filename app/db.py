@@ -555,6 +555,33 @@ _MIGRATIONS: list[str] = [
         failed_titles TEXT NOT NULL DEFAULT ''
     );
     """,
+    # 25 -> 26: the NetBox sync (app/netbox.py, app/netbox_sync.py, issue #198).
+    # netbox_settings is one row (id = 1): the NetBox address, the API token (AES-GCM
+    # encrypted like the trap community), whether to check NetBox's certificate, whether a
+    # device NetBox does not have yet is made (with the site and role named here), and how
+    # often the sync runs by itself ("off", "hourly" or "daily"). netbox_sync_result holds the
+    # latest run per switch: when it ended, whether it went through, a line for each kind of
+    # object, and the problems it met, one per line.
+    """
+    CREATE TABLE netbox_settings (
+        id              INTEGER PRIMARY KEY CHECK (id = 1),
+        url             TEXT NOT NULL DEFAULT '',
+        token_encrypted TEXT NOT NULL DEFAULT '',
+        verify_tls      INTEGER NOT NULL DEFAULT 1,
+        create_devices  INTEGER NOT NULL DEFAULT 0,
+        site            TEXT NOT NULL DEFAULT '',
+        role            TEXT NOT NULL DEFAULT '',
+        frequency       TEXT NOT NULL DEFAULT 'off'
+    );
+    INSERT INTO netbox_settings (id) VALUES (1);
+    CREATE TABLE netbox_sync_result (
+        switch_id   INTEGER PRIMARY KEY,
+        finished_at REAL NOT NULL,
+        ok          INTEGER NOT NULL,
+        summary     TEXT NOT NULL DEFAULT '',
+        problems    TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

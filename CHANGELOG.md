@@ -9,6 +9,24 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+### Added
+
+- **NXray can copy a switch into NetBox (#198).** **Settings, NetBox** (admins) takes NetBox's
+  address and an API token (stored encrypted, never shown again) and has **Test the connection**
+  and **Sync now** buttons; the sync can also run **every hour** or **every day**. For each
+  switch it makes and keeps right, in NetBox, the device's serial number, the VLANs, every
+  Ethernet port, port-channel and VLAN interface (description, on or off, MTU, speed, VRF,
+  access or trunk mode with the untagged and tagged VLANs, and a port's port-channel), the IP
+  addresses on them with their VRF, and the inventory items (module, power supplies, fans). A
+  switch NetBox has no device for is made only when **Make the device when NetBox has none** is
+  ticked, under the site and device role named there. A sync only adds and changes: it never
+  deletes anything in NetBox, never takes an address NetBox gave another device, and never
+  changes an existing device's site, role or status or an interface's type. A table under the
+  buttons says when each switch last synced and what was made, changed and already right, with
+  NetBox's own words for anything it refused. The switch is only read. See
+  [NetBox](docs/netbox.md). Tried against NXray's pretend switch and a pretend NetBox, not a
+  real NetBox.
+
 ### Fixed
 
 - **The Dashboard's traffic cards no longer show blank gaps and cut-off lines (#196).** A card

@@ -31,6 +31,7 @@ from app.live import LiveCache
 from app.logging_conf import configure_logging
 from app.message_listener import MessageListeners
 from app.metrics import SnapshotStore
+from app.netbox_sync import start_netbox_scheduler
 from app.page_reads import PageReads
 from app.role_upgrade import upgrade_stored_roles
 from app.routes import (
@@ -193,6 +194,10 @@ async def lifespan(app: FastAPI):
     )
     # The syslog and trap listeners the Settings page turns on (app/message_listener.py).
     app.state.messages.apply()
+    # The NetBox sync's schedule (app/netbox_sync.py); idle until the Settings page sets one.
+    stop_netbox = start_netbox_scheduler(
+        settings, lambda: app.state.nxapi_transport, lambda: app.state.netbox_transport
+    )
     # On app.state because the Traffic page can start the collector later (an install on the
     # switch), and it is stopped here either way.
     app.state.sflow_stop = start_collector(
@@ -205,6 +210,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    stop_netbox.set()
     if stop_sampler is not None:
         stop_sampler.set()
     if app.state.sflow_stop is not None:
@@ -260,6 +266,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # this to False so a change alert is sent before the request answers.
     app.state.alert_transport = None
     app.state.alerts_background = True
+    # ...and an httpx.MockTransport for NetBox here (app/netbox.py).
+    app.state.netbox_transport = None
 
     @app.exception_handler(RedirectToLogin)
     async def _redirect_to_login(request: Request, exc: RedirectToLogin) -> RedirectResponse:

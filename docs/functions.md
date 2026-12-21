@@ -680,6 +680,9 @@ sends nothing. A switched port's MTU is 1500 or 9216 (`system jumbomtu`).
 | `settings_page` | `(request, username) -> Response` | `GET /settings`, built-in HTTPS, its certificate and self-update, admin only | router | v0.1.0 |
 | `settings_time_zone` | `(request, username, csrf, time_zone) -> Response` | `POST /settings/time-zone`: stores the time zone every page, graph and alert message shows times in | router | v0.4.0 |
 | `settings_messages` | `(request, username, form) -> Response` | `POST /settings/messages`: turns the syslog and SNMP trap listeners on or off, moves their ports, sets the community and the kinds that alert; says so when a port cannot be opened | router | v0.5.0 |
+| `settings_netbox` | `(request, username, form) -> Response` | `POST /settings/netbox`: keeps NetBox's address, API token, certificate check, the site and role for a device NXray makes and how often the sync runs; an empty address turns it off | router | v0.5.1 |
+| `settings_netbox_test` | `(request, username, csrf) -> Response` | `POST /settings/netbox/test`: NetBox's version and one read with the saved address and token | router | v0.5.1 |
+| `settings_netbox_sync` | `(request, username, csrf) -> Response` | `POST /settings/netbox/sync`: copies every switch into NetBox now and shows what each sync did | router | v0.5.1 |
 | `settings_update_beta` | `(request, username, csrf, include_beta) -> Response` | `POST /settings/update/beta`: stores **Include beta versions** and checks again; refused while an update runs | router | v0.2.0 |
 | `settings_update_apply` | `(request, username, csrf) -> Response` | `POST /settings/update/apply`: refuses unless an update is waiting and none is running, then starts it | router | v0.1.0 |
 | `settings_update_check` | `(request, username, csrf) -> Response` | `POST /settings/update/check`: compares ghcr.io with this container now | router | v0.1.0 |
@@ -2364,6 +2367,33 @@ and deleted from the page).
 | `purge_messages` | `(conn, now, keep_days=KEEP_DAYS) -> int` | Deletes messages older than 14 days and, per switch, all but the newest 50 000 | `message_listener.MessageListeners` | v0.5.0 |
 | `list_messages` | `(conn, switch_id, *, source="", worst=None, category="", since=0.0, search="", limit=500) -> list[StoredMessage]` | A switch's messages newest first, filtered (text taken literally) | `routes/messages` | v0.5.0 |
 | `count_messages` | `(conn, switch_id) -> int` | How many messages are kept for a switch | tests | v0.5.0 |
+
+## `app/netbox.py` — the NetBox settings and client
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `load_netbox_settings` | `(conn) -> NetBoxSettings` | The saved NetBox address, certificate check, device-making choice, site, role and schedule; never the token | `routes/settings_page`, `netbox_sync` | v0.5.1 |
+| `netbox_token` | `(conn, secret_key) -> str` | The API token, decrypted; "" when none or the secret key changed | `routes/settings_page.settings_netbox_test`, `netbox_sync._run` | v0.5.1 |
+| `clean_url` | `(text) -> str` | NetBox's address as kept: http or https, a host, no user name, query or trailing `/` or `/api`; `NetBoxSettingsError` otherwise | `save_netbox_settings` | v0.5.1 |
+| `save_netbox_settings` | `(conn, secret_key, form) -> NetBoxSettings` | Checks and keeps the Settings page's NetBox form (token encrypted; empty token keeps the old one; empty address forgets it all) | `routes/settings_page.settings_netbox` | v0.5.1 |
+| `slugify` | `(text) -> str` | A NetBox slug for a name | `netbox_sync._device` | v0.5.1 |
+| `check_connection` | `(client) -> str` | Proves the address and token work (NetBox's version, one read); the sentence the page shows, or `NetBoxError` | `routes/settings_page.settings_netbox_test` | v0.5.1 |
+
+## `app/netbox_sync.py` — copying a switch into NetBox
+
+| Function | Signature | Does | Used by | Since |
+| --- | --- | --- | --- | --- |
+| `interface_type` | `(hardware, bandwidth_bits=0) -> str` | NetBox's interface type for a port, from the fastest speed the switch says it can run | `build_facts` | v0.5.1 |
+| `speed_kbps` | `(port) -> int \| None` | A port's speed for NetBox: what the link runs while up, else the speed set; `None` on automatic speed while down | `build_facts` | v0.5.1 |
+| `build_facts` | `(hostname, inventory, ports, vlans, routing, channels) -> Facts` | What NetBox should hold about a switch: the device, VLANs, interfaces (ports, port channels, VLAN interfaces), addresses and inventory items; pure | `read_facts`, tests | v0.5.1 |
+| `read_facts` | `(client) -> Facts` | Reads a switch with `show` commands only and builds its facts | `sync_switch` | v0.5.1 |
+| `sync_facts` | `(nb, facts, settings) -> Report` | Writes the facts into NetBox, adding and changing only (never deleting); a failure of the device stops it, any other part is a problem in the report | `sync_switch` | v0.5.1 |
+| `store_result` | `(conn, result) -> None` | Keeps a switch's latest sync result | `sync_switch` | v0.5.1 |
+| `load_results` | `(conn) -> dict[int, SyncResult]` | The latest sync result of each switch | `routes/settings_page`, `due_switches` | v0.5.1 |
+| `sync_switch` | `(settings, switch_id, *, nxapi_transport=None, netbox_transport=None, now=time.time) -> SyncResult \| None` | Syncs one switch and keeps the result; `None` when another sync is running | `sync_all`, `start_netbox_scheduler` | v0.5.1 |
+| `sync_all` | `(settings, *, nxapi_transport=None, netbox_transport=None) -> list[SyncResult] \| None` | Syncs every switch; `[]` with none set up, `None` when another sync is running | `routes/settings_page.settings_netbox_sync` | v0.5.1 |
+| `due_switches` | `(conn, now) -> list[int]` | The switches whose automatic sync is due (a failed one is retried after 15 minutes) | `start_netbox_scheduler` | v0.5.1 |
+| `start_netbox_scheduler` | `(settings, nxapi_transport=..., netbox_transport=...) -> threading.Event` | Runs the due syncs on a thread of its own until the event is set | `main.lifespan` | v0.5.1 |
 
 ## `app/messages_setup.py` — pointing the switch at NXray's listeners
 

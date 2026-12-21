@@ -37,6 +37,11 @@ NXRAY_SETTINGS = (
         "/settings#messages",
         "syslog snmp trap listener port community",
     ),
+    (
+        "NetBox: copy the switch's interfaces, VLANs and addresses into NetBox",
+        "/settings#netbox",
+        "netbox sync inventory dcim ipam api token",
+    ),
     ("HTTPS and the certificate", "/settings#https", "tls ssl certificate upload"),
     (
         "Updates: check for a newer NXray, include beta versions",

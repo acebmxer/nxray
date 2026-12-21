@@ -76,6 +76,72 @@
   </form>
 </section>
 
+<section class="card" id="netbox">
+  <h2 class="card-title">NetBox</h2>
+  <p>NXray can copy what it reads from each switch into your <strong>NetBox</strong>, so NetBox
+  shows the switch as it really is: the device and its serial number, its VLANs, its interfaces
+  (description, on or off, MTU, speed, access or trunk mode and VLANs, VRF, port channel), the IP
+  addresses on them, and the modules, power supplies and fans from the switch's inventory.
+  NXray only <strong>adds and changes</strong> things in NetBox; it never deletes anything
+  there. The switch's value wins for the fields above, so a description edited in NetBox is put
+  back at the next sync. <a href="https://github.com/acebmxer/nxray/blob/main/docs/netbox.md">What is
+  copied, and what is not</a>.</p>
+  <form method="post" action="/settings/netbox" class="stack form-narrow">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="netbox_url">NetBox address</label>
+    <input id="netbox_url" name="url" type="text" maxlength="2000" spellcheck="false" placeholder="https://netbox.example.com" value="{{ netbox.url }}">
+    <p class="hint">Where NetBox itself is served, without <code>/api</code>. Leave it empty to turn the NetBox sync off and forget the token.</p>
+    <label for="netbox_token">API token</label>
+    <input id="netbox_token" name="token" type="password" autocomplete="new-password" maxlength="255" spellcheck="false" placeholder="{{ 'Set; leave empty to keep it' if netbox.has_token else 'Made in NetBox under your user menu, API Tokens' }}">
+    <p class="hint">Never shown again. The token needs permission to read and write devices, interfaces, VLANs, IP addresses, VRFs and inventory items.</p>
+    <label class="check"><input type="checkbox" name="verify_tls"{% if netbox.verify_tls %} checked{% endif %}> Check NetBox's certificate</label>
+    <p class="hint">Untick it only when NetBox uses a certificate of your own that NXray does not know.</p>
+    <label class="check"><input type="checkbox" name="create_devices"{% if netbox.create_devices %} checked{% endif %}> Make the device when NetBox has none</label>
+    <label for="netbox_site">Site for a device NXray makes</label>
+    <input id="netbox_site" name="site" type="text" maxlength="100" value="{{ netbox.site }}">
+    <label for="netbox_role">Device role for a device NXray makes</label>
+    <input id="netbox_role" name="role" type="text" maxlength="100" value="{{ netbox.role }}">
+    <p class="hint">Used only when NXray makes the device (with its device type, from the switch's model, under the manufacturer Cisco). A site or role with that name is made too if NetBox has none. A device NetBox already has keeps its own site, role and status. The device is found by the switch's host name, or by its serial number.</p>
+    <label for="netbox_frequency">Sync</label>
+    <select id="netbox_frequency" name="frequency">
+      {% for key, words in netbox_frequencies.items() %}
+      <option value="{{ key }}"{% if key == netbox.frequency %} selected{% endif %}>{{ words }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+  {% if netbox.configured %}
+  <div class="button-row">
+    <form method="post" action="/settings/netbox/test" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-quiet">Test the connection</button>
+    </form>
+    <form method="post" action="/settings/netbox/sync" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-primary">Sync now</button>
+    </form>
+  </div>
+  {% if netbox_results %}
+  <table class="table table-devices">
+    <thead><tr><th>Switch</th><th>Last sync</th><th>Result</th></tr></thead>
+    <tbody>
+      {% for label, result in netbox_results %}
+      <tr>
+        <td>{{ label }}</td>
+        <td class="mono">{{ result.finished_at|local_time }}</td>
+        <td class="wrap">
+          {% if result.ok %}<span class="badge badge-ok">done</span>{% else %}<span class="badge badge-warn">problems</span>{% endif %}
+          {% for line in result.summary.splitlines() %}<div>{{ line }}</div>{% endfor %}
+          {% for problem in result.problems %}<div class="note">{{ problem }}</div>{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% endif %}
+</section>
+
 <section class="card" id="https">
   <h2 class="card-title">HTTPS</h2>
   {% if enable_https %}
