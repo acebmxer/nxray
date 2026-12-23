@@ -27,6 +27,14 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
   [NetBox](docs/netbox.md). Tried against NXray's pretend switch and a pretend NetBox, not a
   real NetBox.
 
+### Changed
+
+- **The switch package carries a newer Python build and newer libraries (#199, #200):** Python
+  3.15.3 from python-build-standalone build 20261215 (was build 20261211), fastapi 0.168.4 (was
+  0.168.1), starlette 1.11.2 (was 1.10.0), uvicorn 0.58.0 (was 0.57.0), python-multipart 0.0.37
+  (was 0.0.34) and opentelemetry-api 1.46.2 (was 1.46.1). The package build checks the new Python
+  against the checksum published with the release.
+
 ### Fixed
 
 - **The Dashboard's traffic cards no longer show blank gaps and cut-off lines (#196).** A card

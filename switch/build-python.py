@@ -35,7 +35,7 @@ import tomllib
 import urllib.request
 
 PYTHON_VERSION = "3.15.3"
-PYTHON_BUILD = "20261211"
+PYTHON_BUILD = "20261215"
 PYTHON_URL = (
     "https://github.com/astral-sh/python-build-standalone/releases/download/"
     f"{PYTHON_BUILD}/cpython-{PYTHON_VERSION}%2B{PYTHON_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
@@ -43,7 +43,7 @@ PYTHON_URL = (
 # SHA-256 of that archive, from the release's own SHA256SUMS file. Change it together with the
 # two values above; a download that does not match is refused, so a swapped or damaged archive
 # never reaches the package.
-PYTHON_SHA256 = "9df18f1211e53504f276e17c4f5a4d833ab1a7d18dc33ca61d26cdfeb8d1ded1"
+PYTHON_SHA256 = "8b24d2ebd7326059c68fabc9101526523421fc54b3a56e89e77b113111677da5"
 PLATFORMS = (
     "manylinux_2_22_x86_64",
     "manylinux_2_17_x86_64",
