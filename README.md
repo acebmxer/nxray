@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml.example)
-[![Tests](https://img.shields.io/badge/tests-10685%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-10789%20unit-informational)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 
@@ -98,6 +98,8 @@ Built and tested against a Nexus 9000 (N9K-C92160YC-X) on NX-OS 9.3.
   or Pushover) when the switch cannot be reached, runs hot, loses a fan or power supply, runs
   out of CPU or memory, or a port goes down or collects errors.
 - Prometheus metrics, API tokens, a JSON API and CSV downloads.
+- A sync into NetBox: the device, VLANs, interfaces, IP addresses and inventory, added and
+  changed in NetBox on a schedule or on request, never deleted.
 - Several switches in one NXray, picked from the top bar, each with its own history, labels,
   backups and alerts. A search box in the top bar, and a *Read 7 seconds ago* label.
 - Accounts for other people as admin, operator or viewer, each with optional two-factor
@@ -127,6 +129,7 @@ Taken against the test suite's pretend switch, with made-up devices.
 | [Traffic per VLAN and per device](docs/traffic.md) | What the estimates mean and what they leave out, and measuring them with sFlow on the Traffic page |
 | [Health check](docs/health-check.md) | The ten checks, what pass, warning and fail mean, and the Dashboard line |
 | [Messages from the switch](docs/messages.md) | Receiving the switch's syslog lines and SNMP traps: turning it on, pointing the switch at NXray, what is believed and what raises an alert |
+| [NetBox](docs/netbox.md) | Copying a switch into NetBox: the token it needs, what is copied, and what a sync never does |
 | [Metrics and the API](docs/metrics-and-api.md) | API tokens, `/metrics` for Prometheus, the JSON API, and the CSV downloads |
 | [Function index](docs/functions.md) | Every function in the codebase, in one place |
 | [Contributing](CONTRIBUTING.md) | Development setup and conventions |

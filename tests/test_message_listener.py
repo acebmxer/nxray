@@ -323,7 +323,7 @@ def test_a_port_that_is_taken_is_reported_and_nothing_crashes(
     settings: Settings, listeners: MessageListeners
 ) -> None:
     taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    taken.bind(("0.0.0.0", 0))  # noqa: S104
+    taken.bind(("127.0.0.1", 0))
     port = taken.getsockname()[1]
     try:
         _choose(settings, syslog_on="on", syslog_port=str(port))

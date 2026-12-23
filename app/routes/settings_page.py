@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
+from app.alerts import switch_label
 from app.db import open_db
 from app.dependencies import admin_required, note_activity, require_csrf, templates
 from app.display_time import (
@@ -20,8 +21,20 @@ from app.display_time import (
     zone_choices,
     zone_name,
 )
+from app.netbox import (
+    FREQUENCIES,
+    NetBoxClient,
+    NetBoxError,
+    NetBoxSettingsError,
+    check_connection,
+    load_netbox_settings,
+    netbox_token,
+    save_netbox_settings,
+)
+from app.netbox_sync import load_results, sync_all
 from app.routes.protocols import form_fields
 from app.security import csrf_token
+from app.switch_connection import list_connections
 from app.switch_messages import (
     CATEGORIES,
     DEFAULT_SYSLOG_PORT,
@@ -71,6 +84,9 @@ def _render(
     listeners = request.app.state.messages
     with open_db(settings.db_path) as conn:
         messages = load_message_settings(conn)
+        netbox = load_netbox_settings(conn)
+        results = load_results(conn)
+        switches = list_connections(conn)
     if settings.update_enabled:
         with open_db(settings.db_path) as conn:
             reap_stalled_update(conn, on_switch=settings.on_switch)
@@ -91,6 +107,11 @@ def _render(
             "time_zone": zone_name(),
             "time_zone_choices": zone_choices(),
             "clock_choice": clock_format(),
+            "netbox": netbox,
+            "netbox_frequencies": FREQUENCIES,
+            "netbox_results": [
+                (switch_label(c), results[c.id]) for c in switches if c.id in results
+            ],
             "messages": messages,
             "message_categories": CATEGORIES,
             "syslog_listener": listeners.status(SYSLOG),
@@ -196,6 +217,106 @@ def settings_messages(
             f"Saved. NXray is listening for {words}." if words else "Saved. NXray is not listening."
         ),
     )
+
+
+@router.post("/settings/netbox", response_class=HTMLResponse)
+def settings_netbox(
+    request: Request,
+    username: str = Depends(admin_required),
+    form: Mapping[str, str] = Depends(form_fields),
+) -> Response:
+    """Keep NetBox's address, the API token and how the sync runs (#198). An empty address
+    turns the sync off and forgets the token."""
+    require_csrf(request, form.get("csrf", ""))
+    settings = request.app.state.settings
+    try:
+        with open_db(settings.db_path) as conn:
+            saved = save_netbox_settings(conn, settings.secret_key, dict(form))
+    except NetBoxSettingsError as exc:
+        return _render(request, username, error=str(exc), status_code=400)
+    what = f"synced {FREQUENCIES[saved.frequency].lower()}" if saved.configured else "off"
+    log.info("%s set the NetBox sync: %s", username, what)
+    note_activity(request, username, "Settings", f"Set the NetBox sync: {what}")
+    if not saved.configured:
+        return _render(request, username, notice="Saved. NXray does not use NetBox.")
+    return _render(request, username, notice=f"Saved. NetBox is {saved.url}, {what}.")
+
+
+@router.post("/settings/netbox/test", response_class=HTMLResponse)
+def settings_netbox_test(
+    request: Request, username: str = Depends(admin_required), csrf: str = Form("")
+) -> Response:
+    """Try the saved NetBox address and token: NetBox's version and one read."""
+    require_csrf(request, csrf)
+    settings = request.app.state.settings
+    with open_db(settings.db_path) as conn:
+        netbox = load_netbox_settings(conn)
+        token = netbox_token(conn, settings.secret_key)
+    if not netbox.configured or not token:
+        return _render(
+            request,
+            username,
+            error="Save NetBox's address and an API token first.",
+            status_code=400,
+        )
+    try:
+        with NetBoxClient(
+            netbox.url,
+            token,
+            verify=netbox.verify_tls,
+            transport=request.app.state.netbox_transport,
+        ) as nb:
+            notice = check_connection(nb)
+    except NetBoxError as exc:
+        return _render(request, username, error=str(exc), status_code=502)
+    return _render(request, username, notice=notice)
+
+
+@router.post("/settings/netbox/sync", response_class=HTMLResponse)
+def settings_netbox_sync(
+    request: Request, username: str = Depends(admin_required), csrf: str = Form("")
+) -> Response:
+    """Copy every switch into NetBox now."""
+    require_csrf(request, csrf)
+    settings = request.app.state.settings
+    with open_db(settings.db_path) as conn:
+        netbox = load_netbox_settings(conn)
+    if not netbox.configured:
+        return _render(
+            request,
+            username,
+            error="Save NetBox's address and an API token first.",
+            status_code=400,
+        )
+    results = sync_all(
+        settings,
+        nxapi_transport=request.app.state.nxapi_transport,
+        netbox_transport=request.app.state.netbox_transport,
+    )
+    if results is None:
+        return _render(
+            request,
+            username,
+            error="A sync is already running. Try again in a minute.",
+            status_code=409,
+        )
+    if not results:
+        return _render(request, username, error="No switch is set up to sync.", status_code=400)
+    failed = sum(1 for r in results if not r.ok)
+    note_activity(
+        request,
+        username,
+        "Settings",
+        f"Synced {len(results)} switch(es) into NetBox"
+        + (f", {failed} with problems" if failed else ""),
+    )
+    if failed:
+        return _render(
+            request,
+            username,
+            error=f"{failed} of {len(results)} switch(es) did not sync cleanly; see below.",
+        )
+    return _render(request, username, notice=f"Synced {len(results)} switch(es) into NetBox.")
 
 
 @router.post("/settings/certificate", response_class=HTMLResponse)

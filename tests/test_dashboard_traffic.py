@@ -259,6 +259,32 @@ def test_a_card_has_no_jump_where_the_stored_minutes_end(db: sqlite3.Connection)
     assert max(heights) == pytest.approx(min(heights), rel=0.1)
 
 
+def test_a_card_has_no_hole_where_no_page_was_refreshing(db: sqlite3.Connection) -> None:
+    # #196: live readings stop while the Dashboard tab is hidden. The stored
+    # minutes of that time, and of the time since the last reading, are drawn.
+    now = time.time()
+    for minutes in range(30, 0, -1):
+        record(
+            db,
+            1,
+            now - minutes * 60,
+            [(PORT_IN, "Ethernet1/5", 1e6), (PORT_OUT, "Ethernet1/5", 1e6)],
+        )
+    # Readings from 20 to 14 minutes ago, then 5 to 3 minutes ago; none since.
+    trail = [
+        (now - seconds, {"Ethernet1/5": _measured(1_000_000, 1_000_000)})
+        for seconds in [*range(1200, 840, -4), *range(300, 180, -4)]
+    ]
+    (card,) = traffic_cards(db, 1, trail, channels=[], notes={}, now=now)
+    svg = str(card.svg)
+    assert svg.count('class="chart-area s0"') == 1 and svg.count('class="chart-area s1"') == 1
+    # The area runs on to within a minute of the present.
+    area = re.search(r'class="chart-area s0" d="([^"]+)"', svg)
+    assert area
+    xs = [float(x) for x in re.findall(r"[ML]([\d.]+),", area.group(1))]
+    assert max(xs) >= 1000 * (1 - 70 / LIVE_SPAN)
+
+
 # ---- the scale and the grid (#150) -----------------------------------------------------
 
 
