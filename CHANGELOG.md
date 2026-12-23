@@ -9,6 +9,8 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
 - **NXray can copy a switch into NetBox (#198).** **Settings, NetBox** (admins) takes NetBox's
