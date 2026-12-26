@@ -8,6 +8,8 @@
 [![Ruff](https://img.shields.io/badge/ruff-clean-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 [![Trivy](https://img.shields.io/badge/trivy-scanned-brightgreen)](https://github.com/acebmxer/nxray/actions/workflows/ci.yml)
 
+**Website:** [nxray.pozzatech.com](https://nxray.pozzatech.com/)
+
 A web interface for monitoring and managing Cisco Nexus switches through
 NX-API, so everyday checks and changes don't need an SSH session.
 
