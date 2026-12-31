@@ -38,6 +38,6 @@ trap 'stop; exit 0' TERM INT
 set +e
 wait -n "$app_pid" "$nginx_pid"
 status=$?
-echo "nxray: $( kill -0 "$app_pid" 2>/dev/null && echo nginx || echo the app ) stopped (status $status); stopping the container" >&2
+echo "nxray: $(kill -0 "$app_pid" 2>/dev/null && echo nginx || echo the app) stopped (status $status); stopping the container" >&2
 stop
 exit "$status"

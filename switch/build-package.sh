@@ -14,12 +14,14 @@ cd "$(dirname "$0")/.."
 out=${1:-switch/out}
 engine=${CONTAINER_ENGINE:-docker}
 version=${NXRAY_VERSION:-$(sed -n 's/^__version__ = "\(.*\)"/\1/p' app/__init__.py)}
-echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' || { echo "not a version: $version" >&2; exit 1; }
+echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' || {
+    echo "not a version: $version" >&2; exit 1
+}
 
 rm -rf "$out/tree"
 mkdir -p "$out/tree"
 "$engine" build -f switch/Dockerfile.package --output "type=local,dest=$out/tree" .
-echo "$version" > "$out/tree/VERSION"
+echo "$version" >"$out/tree/VERSION"
 # A beta's own name, as the container image does (Dockerfile NXRAY_VERSION).
 sed -i "s/^__version__ = .*/__version__ = \"$version\"/" "$out/tree/app/__init__.py"
 find "$out/tree" -name __pycache__ -type d -prune -exec rm -rf {} +
@@ -28,7 +30,7 @@ find "$out/tree" -name __pycache__ -type d -prune -exec rm -rf {} +
 # VERSION and tool/nxray-switch.sh by those names.
 tar -czf "$out/nxray-switch.tgz" -C "$out/tree" python lib app nginx tool VERSION
 cp switch/nxray-switch.sh "$out/nxray-switch.sh"
-(cd "$out" && sha256sum nxray-switch.tgz > nxray-switch.tgz.sha256)
+(cd "$out" && sha256sum nxray-switch.tgz >nxray-switch.tgz.sha256)
 if [ -n "${NXRAY_SIGNING_KEY:-}" ]; then sh switch/sign-package.sh "$out"; else echo "not signed: no NXRAY_SIGNING_KEY"; fi
 rm -rf "$out/tree"
 ls -l "$out"

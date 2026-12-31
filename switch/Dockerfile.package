@@ -27,3 +27,5 @@ COPY --from=nginx /out /nginx
 COPY docker/nginx.conf.template /nginx/etc/nginx.conf.template
 COPY app/ /app/
 COPY switch/nxray-switch.sh /tool/nxray-switch.sh
+# Only files for the package, never run; a user is named so that nothing here is root.
+USER 65534

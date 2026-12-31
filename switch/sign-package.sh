@@ -12,16 +12,23 @@ cd "$(dirname "$0")/.."
 out=${1:?output folder}
 key=${NXRAY_SIGNING_KEY:?NXRAY_SIGNING_KEY must name the private key file}
 tool=${NXRAY_TOOL:-switch/nxray-switch.sh}
-[ -f "$key" ] || { echo "no private key at $key" >&2; exit 1; }
+[ -f "$key" ] || {
+    echo "no private key at $key" >&2; exit 1
+}
 
 pub=$(mktemp)
 trap 'rm -f "$pub"' EXIT
-sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p' "$tool" > "$pub"
-grep -q 'END PUBLIC KEY' "$pub" || { echo "no public key found in $tool" >&2; exit 1; }
+sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p' "$tool" >"$pub"
+grep -q 'END PUBLIC KEY' "$pub" || {
+    echo "no public key found in $tool" >&2; exit 1
+}
 
 for name in nxray-switch.tgz nxray-switch.sh; do
     openssl dgst -sha256 -sign "$key" -out "$out/$name.sig" "$out/$name"
-    openssl dgst -sha256 -verify "$pub" -signature "$out/$name.sig" "$out/$name" > /dev/null ||
-        { rm -f "$out/$name.sig"; echo "the signature of $name does not match the public key in $tool" >&2; exit 1; }
+    openssl dgst -sha256 -verify "$pub" -signature "$out/$name.sig" "$out/$name" >/dev/null \
+        || {
+            rm -f "$out/$name.sig"
+            echo "the signature of $name does not match the public key in $tool" >&2; exit 1
+        }
 done
 echo "signed nxray-switch.tgz and nxray-switch.sh"

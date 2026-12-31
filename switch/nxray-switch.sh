@@ -88,7 +88,7 @@ ADDR=
 GW=
 PKG_FILE=
 VER=
-NX_USER=admin
+NX_USER="admin"
 HASH=${NXRAY_ADMIN_PASSWORD_HASH:-}
 HTTPS=yes
 SFLOW=no
@@ -98,26 +98,39 @@ DELDATA=no
 UNSIGNED=no
 while [ $# -gt 0 ]; do
     case "$1" in
-    --http) HTTPS=no; shift; continue ;;
-    --sflow) SFLOW=yes; shift; continue ;;
-    --yes) YES=yes; shift; continue ;;
-    --save) SAVE=yes; shift; continue ;;
-    --delete-data) DELDATA=yes; shift; continue ;;
-    --allow-unsigned) UNSIGNED=yes; shift; continue ;;
-    --interface | --address | --gateway | --package | --version | --user | --password-hash)
-        [ $# -ge 2 ] || die "$1 needs a value"
-        case "$1" in
-        --interface) IFACE=$2 ;;
-        --address) ADDR=$2 ;;
-        --gateway) GW=$2 ;;
-        --package) PKG_FILE=$2 ;;
-        --version) VER=$2 ;;
-        --user) NX_USER=$2 ;;
-        --password-hash) HASH=$2 ;;
-        esac
-        shift 2
-        continue ;;
-    *) die "unknown option $1 (see: sh nxray-switch.sh help)" ;;
+        --http)
+            HTTPS=no; shift; continue
+            ;;
+        --sflow)
+            SFLOW=yes; shift; continue
+            ;;
+        --yes)
+            YES=yes; shift; continue
+            ;;
+        --save)
+            SAVE=yes; shift; continue
+            ;;
+        --delete-data)
+            DELDATA=yes; shift; continue
+            ;;
+        --allow-unsigned)
+            UNSIGNED=yes; shift; continue
+            ;;
+        --interface | --address | --gateway | --package | --version | --user | --password-hash)
+            [ $# -ge 2 ] || die "$1 needs a value"
+            case "$1" in
+                --interface) IFACE=$2 ;;
+                --address) ADDR=$2 ;;
+                --gateway) GW=$2 ;;
+                --package) PKG_FILE=$2 ;;
+                --version) VER=$2 ;;
+                --user) NX_USER=$2 ;;
+                --password-hash) HASH=$2 ;;
+            esac
+            shift 2
+            continue
+            ;;
+        *) die "unknown option $1 (see: sh nxray-switch.sh help)" ;;
     esac
 done
 
@@ -126,10 +139,13 @@ done
 get() { [ -f "$STATE" ] && sed -n "s/^$1=//p" "$STATE" | head -n 1; }
 put() {
     mkdir -p "$HOME_DIR"
-    { [ -f "$STATE" ] && grep -v "^$1=" "$STATE"; printf '%s=%s\n' "$1" "$2"; } > "$STATE.new" 2>/dev/null
+    {
+        [ -f "$STATE" ] && grep -v "^$1=" "$STATE"
+        printf '%s=%s\n' "$1" "$2"
+    } >"$STATE.new" 2>/dev/null
     mv "$STATE.new" "$STATE"
 }
-installed() { [ -f "$STATE" ] && [ "$(get done)" = yes ]; }
+installed() { [ -f "$STATE" ] && [ "$(get "done")" = yes ]; }
 
 # ---- Talking to NX-OS -------------------------------------------------------------------------
 
@@ -196,13 +212,13 @@ ask() {
 do_check() {
     load_config
     say "Looking at the switch (nothing is changed):"
-    [ "$(id -u)" = 0 ] && ok "running as root" || fail "not root: run it as: run bash sudo sh $0 $cmd"
+    if [ "$(id -u)" = 0 ]; then ok "running as root"; else fail "not root: run it as: run bash sudo sh $0 $cmd"; fi
 
     if installed; then
         info "NXray is already installed here ($(get way) way, version $(get version)); use update, or undo first"
     fi
 
-    cfg_has '^feature bash-shell$' && ok "feature bash-shell is on" || fail "feature bash-shell is off"
+    if cfg_has '^feature bash-shell$'; then ok "feature bash-shell is on"; else fail "feature bash-shell is off"; fi
     if cfg_has '^feature nxapi$'; then ok "feature nxapi is on"; else info "feature nxapi is off: install turns it on"; fi
 
     case "$IFACE" in Vlan[0-9]*) ;; *) fail "--interface must be a VLAN interface such as Vlan1" ;; esac
@@ -230,7 +246,7 @@ do_check() {
         ok "$IFACE does not exist yet: install creates it"
     fi
     if [ -n "$ADDR" ] && valid_address "$ADDR" && ! iface_block | grep -q "ip address ${ADDR%/*}/"; then
-        if ping -c 1 -W 2 "${ADDR%/*}" > /dev/null 2>&1; then
+        if ping -c 1 -W 2 "${ADDR%/*}" >/dev/null 2>&1; then
             fail "${ADDR%/*} answers a ping: another device already uses it"
         else
             ok "${ADDR%/*} does not answer a ping, so it looks free"
@@ -254,12 +270,15 @@ do_check() {
         warn "NX-API answers in the $current VRF now. NXray on the switch can only reach it in the default VRF, and only one VRF is possible: install moves it, so anything else that uses NX-API on the management address stops working"
     fi
 
-    cfg_has "^event manager applet $APPLET\$" && ! installed &&
-        fail "an EEM rule $APPLET already exists; remove it first (no event manager applet $APPLET)"
+    cfg_has "^event manager applet $APPLET\$" && ! installed \
+        && fail "an EEM rule $APPLET already exists; remove it first (no event manager applet $APPLET)"
 
     if cfg_has '^sflow collector-ip'; then
-        [ "$SFLOW" = yes ] && warn "the switch already has an sFlow collector, and it takes one: pointing it at NXray replaces it" ||
+        if [ "$SFLOW" = yes ]; then
+            warn "the switch already has an sFlow collector, and it takes one: pointing it at NXray replaces it"
+        else
             info "the switch has an sFlow collector; --sflow was not given, so it is left alone"
+        fi
     fi
 
     free_boot=$(df -Pk "$BOOT" | awk 'NR == 2 { print int($4 / 1024) }')
@@ -269,16 +288,16 @@ do_check() {
     if [ "${free_vol:-0}" -ge 400 ]; then ok "the memory disk has ${free_vol} MB free"; else fail "the memory disk (/volatile) has ${free_vol} MB free; 400 MB are needed"; fi
 
     for p in 8080 8443; do
-        if ss -ltn 2> /dev/null | grep -qE "[:.]$p "; then
+        if ss -ltn 2>/dev/null | grep -qE "[:.]$p "; then
             installed || fail "port $p is already in use on the switch"
         fi
     done
-    if [ "$SFLOW" = yes ] && ss -lun 2> /dev/null | grep -qE '[:.]6343 '; then
+    if [ "$SFLOW" = yes ] && ss -lun 2>/dev/null | grep -qE '[:.]6343 '; then
         installed || fail "UDP port 6343 is already in use on the switch"
     fi
-    command -v curl > /dev/null 2>&1 || info "curl is missing: the package cannot be downloaded here; copy it to the switch"
+    command -v curl >/dev/null 2>&1 || info "curl is missing: the package cannot be downloaded here; copy it to the switch"
     if [ -n "$PKG_FILE" ]; then
-        [ -f "$PKG_FILE" ] && ok "package $PKG_FILE found" || fail "package $PKG_FILE not found"
+        if [ -f "$PKG_FILE" ]; then ok "package $PKG_FILE found"; else fail "package $PKG_FILE not found"; fi
         if [ "$UNSIGNED" = yes ]; then
             warn "--allow-unsigned: the package's signature is not checked"
         elif [ -f "$PKG_FILE" ] && [ ! -f "$PKG_FILE.sig" ]; then
@@ -330,7 +349,10 @@ config_lines() {
     # The NX-OS lines the plan needs, one per line (applet lines are added by the caller).
     [ "$P_FEATURE_NXAPI" = yes ] && say "feature nxapi"
     [ "$P_FEATURE_VLAN" = yes ] && say "feature interface-vlan"
-    [ "$P_VLAN" = yes ] && { say "vlan $(vlan_number)"; say "exit"; }
+    [ "$P_VLAN" = yes ] && {
+        say "vlan $(vlan_number)"
+        say "exit"
+    }
     if [ "$P_IFACE" = yes ] || [ "$P_ADDR" = yes ] || [ "$P_NOSHUT" = yes ]; then
         say "interface $IFACE"
         [ "$P_ADDR" = yes ] && say "ip address $ADDR"
@@ -368,7 +390,9 @@ print_plan() {
 
 fetch() {
     # fetch URL FILE: download, following redirects, replacing FILE only when whole.
-    curl -fsSL -m 900 -o "$2.part" "$1" || { rm -f "$2.part"; return 1; }
+    curl -fsSL -m 900 -o "$2.part" "$1" || {
+        rm -f "$2.part"; return 1
+    }
     mv "$2.part" "$2"
 }
 
@@ -376,7 +400,7 @@ fetch() {
 # (switch/sign-package.sh). Anything not signed by its private half is refused. The same key is in
 # switch/nxray-release.pub, and docs/install-on-switch.md gives its fingerprint.
 release_key() {
-    cat << 'KEY'
+    cat <<'KEY'
 -----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErOpSxVGGBJN7mI8M4tIR99BEuIbj
 ua5aT0h8B93rlpVBRZ4lVkpdYzkdRqjH7PXBaWRbBmfA0epi2Zyoa/yR1Q==
@@ -386,11 +410,13 @@ KEY
 
 verify_signature() {
     # verify_signature FILE SIGNATURE: succeeds when the release key signed FILE.
-    command -v openssl > /dev/null 2>&1 || { say "openssl is missing, so the signature cannot be checked"; return 1; }
+    command -v openssl >/dev/null 2>&1 || {
+        say "openssl is missing, so the signature cannot be checked"; return 1
+    }
     mkdir -p "$VOL"
     keyfile=$(mktemp "$VOL/nxray-key.XXXXXX") || return 1
-    release_key > "$keyfile"
-    openssl dgst -sha256 -verify "$keyfile" -signature "$2" "$1" > /dev/null 2>&1
+    release_key >"$keyfile"
+    openssl dgst -sha256 -verify "$keyfile" -signature "$2" "$1" >/dev/null 2>&1
     status=$?
     rm -f "$keyfile"
     return $status
@@ -414,19 +440,28 @@ get_package() {
         say "$PKG_FILE is not signed by the NXray release key (its signature is $PKG_FILE.sig); nothing was installed"
         return 1
     fi
-    command -v curl > /dev/null 2>&1 || { say "curl is missing; copy the package to the switch and use --package"; return 1; }
+    command -v curl >/dev/null 2>&1 || {
+        say "curl is missing; copy the package to the switch and use --package"; return 1
+    }
     v=$VER
     if [ -z "$v" ]; then
-        v=$(latest_version) || { say "could not find the newest release on GitHub; use --version or --package"; return 1; }
+        v=$(latest_version) || {
+            say "could not find the newest release on GitHub; use --version or --package"; return 1
+        }
     fi
     say "Downloading NXray $v (about 65 MB)..."
     url=$RELEASE_BASE/download/v$v
-    fetch "$url/nxray-switch.tgz" "$dest" || { say "could not download $url/nxray-switch.tgz"; return 1; }
+    fetch "$url/nxray-switch.tgz" "$dest" || {
+        say "could not download $url/nxray-switch.tgz"; return 1
+    }
     if fetch "$url/nxray-switch.tgz.sha256" "$dest.sha256"; then
         want=$(awk '{ print $1 }' "$dest.sha256")
         got=$(sha256sum "$dest" | awk '{ print $1 }')
         rm -f "$dest.sha256"
-        [ "$want" = "$got" ] || { rm -f "$dest"; say "the download does not match its checksum; try again"; return 1; }
+        [ "$want" = "$got" ] || {
+            rm -f "$dest"
+            say "the download does not match its checksum; try again"; return 1
+        }
         ok "checksum matches"
     else
         rm -f "$dest" "$dest.sha256"
@@ -445,11 +480,15 @@ get_package() {
 }
 
 check_package() {
-    tar -tzf "$1" 2> /dev/null | grep -qE '^(\./)?python/bin/python3$' || { say "$1 is not an NXray package"; return 1; }
-    tar -tzf "$1" 2> /dev/null | grep -qE '^(\./)?app/__init__\.py$' || { say "$1 is not an NXray package"; return 1; }
+    tar -tzf "$1" 2>/dev/null | grep -qE '^(\./)?python/bin/python3$' || {
+        say "$1 is not an NXray package"; return 1
+    }
+    tar -tzf "$1" 2>/dev/null | grep -qE '^(\./)?app/__init__\.py$' || {
+        say "$1 is not an NXray package"; return 1
+    }
 }
 
-package_version() { tar -xzOf "$1" VERSION 2> /dev/null | head -n 1; }
+package_version() { tar -xzOf "$1" VERSION 2>/dev/null | head -n 1; }
 
 # ---- Settings and processes -------------------------------------------------------------------
 
@@ -466,23 +505,26 @@ write_settings() {
         # The web page and the sFlow listener answer on this address only, not on every
         # address the switch has in the default VRF.
         say "NXRAY_LISTEN_ADDRESS=${ADDR%/*}"
-    } > "$SETTINGS"
+    } >"$SETTINGS"
     chmod 600 "$SETTINGS"
-    chown "$RUN_USER" "$SETTINGS" 2> /dev/null
+    chown "$RUN_USER" "$SETTINGS" 2>/dev/null
     return 0
 }
 
-web_up() { ss -ltn 2> /dev/null | grep -qE '[:.](8080|8443) '; }
-app_running() { ps -eo args 2> /dev/null | grep -qE '[u]vicorn app\.main'; }
+web_up() { ss -ltn 2>/dev/null | grep -qE '[:.](8080|8443) '; }
+# shellcheck disable=SC2009 # pgrep is not known to be on every switch; ps is used throughout
+app_running() { ps -eo args 2>/dev/null | grep -qE '[u]vicorn app\.main'; }
 
 # NXray answers: its own health page says 200. nginx listens a moment before the app does (the
 # page shows 502 until then), so listening alone is not enough.
 web_ready() {
-    command -v curl > /dev/null 2>&1 || { web_up; return; }
-    host=$(sed -n 's/^NXRAY_LISTEN_ADDRESS=//p' "$SETTINGS" 2> /dev/null | head -n 1)
+    command -v curl >/dev/null 2>&1 || {
+        web_up; return
+    }
+    host=$(sed -n 's/^NXRAY_LISTEN_ADDRESS=//p' "$SETTINGS" 2>/dev/null | head -n 1)
     [ -n "$host" ] || host=127.0.0.1
-    if grep -qx 'NXRAY_ENABLE_HTTPS=true' "$SETTINGS" 2> /dev/null; then url=https://$host:8443/healthz; else url=http://$host:8080/healthz; fi
-    [ "$(curl -sk -m 5 -o /dev/null -w '%{http_code}' "$url" 2> /dev/null)" = 200 ]
+    if grep -qx 'NXRAY_ENABLE_HTTPS=true' "$SETTINGS" 2>/dev/null; then url=https://$host:8443/healthz; else url=http://$host:8080/healthz; fi
+    [ "$(curl -sk -m 5 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" = 200 ]
 }
 
 wait_for_ready() {
@@ -499,7 +541,7 @@ wait_for_ready() {
 
 # The switch answers on this IPv4 address (a "/32 host LOCAL" line under it in the kernel's list).
 address_is_up() {
-    awk -v a="$1" '$1 == "|--" { cur = $2 } $1 == "/32" && $2 == "host" && $3 == "LOCAL" && cur == a { found = 1 } END { exit !found }' "$FIB_TRIE" 2> /dev/null
+    awk -v a="$1" '$1 == "|--" { cur = $2 } $1 == "/32" && $2 == "host" && $3 == "LOCAL" && cur == a { found = 1 } END { exit !found }' "$FIB_TRIE" 2>/dev/null
 }
 
 # Wait until the address NXray listens on exists. Started by the rule after a reload, NXray comes
@@ -522,36 +564,44 @@ wait_for_address() {
 
 unpack() {
     [ -x "$R/python/bin/python3" ] && return 0
-    [ -f "$PKG" ] || { say "the package $PKG is missing"; return 1; }
-    mkdir -p "$R" && tar -xzf "$PKG" -C "$R" || { say "could not unpack $PKG into $R"; return 1; }
+    [ -f "$PKG" ] || {
+        say "the package $PKG is missing"; return 1
+    }
+    if ! { mkdir -p "$R" && tar -xzf "$PKG" -C "$R"; }; then
+        say "could not unpack $PKG into $R"
+        return 1
+    fi
 }
 
 start_python() {
-    if app_running; then say "NXray is already running"; return 0; fi
+    if app_running; then
+        say "NXray is already running"; return 0
+    fi
     unpack || return 1
     # An install made before NXray knew it runs on a switch: tell it, so its Settings page
     # checks for new versions and updates through this tool.
-    if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_ON_SWITCH=' "$SETTINGS"; then say "NXRAY_ON_SWITCH=true" >> "$SETTINGS"; fi
+    if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_ON_SWITCH=' "$SETTINGS"; then say "NXRAY_ON_SWITCH=true" >>"$SETTINGS"; fi
     # Likewise an install made before NXray answered on its own address only: it listened on every
     # address. The address it was installed on is in the state file. A line that is there, even
     # an empty one, is left alone.
     if [ -f "$SETTINGS" ] && ! grep -q '^NXRAY_LISTEN_ADDRESS=' "$SETTINGS"; then
         listen=$(get address)
-        [ -n "$listen" ] && say "NXRAY_LISTEN_ADDRESS=${listen%/*}" >> "$SETTINGS"
+        [ -n "$listen" ] && say "NXRAY_LISTEN_ADDRESS=${listen%/*}" >>"$SETTINGS"
     fi
     mkdir -p "$DATA" "$ETC/nxray" "$ETC/nginx" /tmp/nginx
     cp "$R/nginx/etc/nginx.conf.template" "$ETC/nxray/nginx.conf.template"
     [ -f "$ETC/nginx/mime.types" ] || cp "$R/nginx/etc/mime.types" "$ETC/nginx/mime.types"
-    chown -R "$RUN_USER" "$DATA" /tmp/nginx 2> /dev/null
-    nohup setsid su -s /bin/sh "$RUN_USER" -c "sh $TOOL run >> $LOG 2>&1 < /dev/null" > /dev/null 2>&1 &
+    chown -R "$RUN_USER" "$DATA" /tmp/nginx 2>/dev/null
+    nohup setsid su -s /bin/sh "$RUN_USER" -c "sh $TOOL run >> $LOG 2>&1 < /dev/null" >/dev/null 2>&1 &
     if wait_for_ready "$START_WAIT"; then say "NXray is running"; else say "NXray is starting; see $LOG"; fi
 }
 
 stop_python() {
+    # shellcheck disable=SC2009 # as in app_running
     pids() { ps -eo pid,args | grep -E '[u]vicorn app\.main|[n]ginx -p /tmp/nginx|[n]xray-switch\.sh run' | awk '{ print $1 }'; }
-    for p in $(pids); do kill "$p" 2> /dev/null; done
+    for p in $(pids); do kill "$p" 2>/dev/null; done
     sleep 3
-    for p in $(pids); do kill -9 "$p" 2> /dev/null; done
+    for p in $(pids); do kill -9 "$p" 2>/dev/null; done
     say "NXray stopped"
 }
 
@@ -562,7 +612,7 @@ run_foreground() {
     while IFS='=' read -r k v; do
         case "$k" in '' | '#'*) continue ;; esac
         export "$k=$v"
-    done < "$SETTINGS"
+    done <"$SETTINGS"
     export PYTHONPATH="$R/lib:$R" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
     PY=$R/python/bin/python3
     wait_for_address "${NXRAY_LISTEN_ADDRESS:-}"
@@ -573,13 +623,13 @@ run_foreground() {
     $PY -m uvicorn app.main:app --host 127.0.0.1 --port 8081 --proxy-headers --forwarded-allow-ips 127.0.0.1 &
     app_pid=$!
     N=$R/nginx
-    $N/lib/ld-linux-x86-64.so.2 --library-path $N/lib $N/sbin/nginx -p /tmp/nginx/ -c /tmp/nginx/nginx.conf -g "daemon off;" &
+    "$N/lib/ld-linux-x86-64.so.2" --library-path "$N/lib" "$N/sbin/nginx" -p /tmp/nginx/ -c /tmp/nginx/nginx.conf -g "daemon off;" &
     nginx_pid=$!
     trap 'kill -TERM $app_pid $nginx_pid 2>/dev/null; wait; exit 0' TERM INT
     # Both must stay up: when one stops, stop the other, so "running" is never half true.
-    while kill -0 $app_pid 2> /dev/null && kill -0 $nginx_pid 2> /dev/null; do sleep 1; done
+    while kill -0 $app_pid 2>/dev/null && kill -0 $nginx_pid 2>/dev/null; do sleep 1; done
     echo "nxray: the app or nginx stopped; stopping the other" >&2
-    kill -TERM $app_pid $nginx_pid 2> /dev/null
+    kill -TERM $app_pid $nginx_pid 2>/dev/null
     wait
     exit 1
 }
@@ -637,12 +687,16 @@ do_install() {
     compute_plan
     print_plan
     say
-    ask "Make these changes?" || { say "Nothing was changed."; exit 0; }
+    ask "Make these changes?" || {
+        say "Nothing was changed."; exit 0
+    }
 
     # 1. The package: everything that can fail without touching the switch comes first.
     if [ ! -f "$PKG" ] || [ -n "$PKG_FILE" ]; then
         get_package "$PKG.new" || exit 1
-        check_package "$PKG.new" || { rm -f "$PKG.new"; exit 1; }
+        check_package "$PKG.new" || {
+            rm -f "$PKG.new"; exit 1
+        }
         mv "$PKG.new" "$PKG"
     fi
     version=$(package_version "$PKG")
@@ -693,20 +747,26 @@ do_install() {
     set -- $(config_lines)
     IFS=$oldifs
     if [ $# -gt 0 ]; then
-        nxos_config "$@" || { say "the switch refused a line; nothing more is changed. Undo with: sh $TOOL undo"; put done yes; exit 1; }
+        nxos_config "$@" || {
+            say "the switch refused a line; nothing more is changed. Undo with: sh $TOOL undo"
+            put "done" yes; exit 1
+        }
     fi
     if [ "$P_APPLET" = yes ]; then
-        nxos_config "event manager applet $APPLET" "event syslog pattern \"System ready\"" "$(applet_start_line)" ||
-            { say "the switch refused the start rule. Undo with: sh $TOOL undo"; put done yes; exit 1; }
+        nxos_config "event manager applet $APPLET" "event syslog pattern \"System ready\"" "$(applet_start_line)" \
+            || {
+                say "the switch refused the start rule. Undo with: sh $TOOL undo"
+                put "done" yes; exit 1
+            }
     fi
-    put done yes
+    put "done" yes
     sleep 3
     ok "the switch's configuration is changed"
 
     do_start
     echo
     if [ "$SAVE" = yes ] || { [ "$YES" != yes ] && ask "Save the switch configuration so this survives a reload? (copy running-config startup-config; it also saves any other unsaved change)"; }; then
-        nxos "copy running-config startup-config" > /dev/null && ok "configuration saved"
+        nxos "copy running-config startup-config" >/dev/null && ok "configuration saved"
     else
         info "not saved: a reload forgets the address and the start rule. Save with: copy running-config startup-config"
     fi
@@ -736,10 +796,12 @@ do_undo() {
     [ "$(get feature_nxapi_added)" = yes ] && say "    turn off feature nxapi"
     say "    delete NXray's files$([ "$DELDATA" = yes ] && echo ', including its data' || echo " (its data in $DATA stays)")"
     say
-    ask "Undo these changes?" || { say "Nothing was changed."; exit 0; }
+    ask "Undo these changes?" || {
+        say "Nothing was changed."; exit 0
+    }
     do_stop
     stamp=$(date +%Y%m%d-%H%M%S)
-    nxos "copy running-config bootflash:nxray-switch/backups/before-undo-$stamp.cfg" > /dev/null
+    nxos "copy running-config bootflash:nxray-switch/backups/before-undo-$stamp.cfg" >/dev/null
     ok "saved a copy of the running configuration to bootflash:nxray-switch/backups/before-undo-$stamp.cfg"
     set --
     [ "$(get applet_added)" = yes ] && set -- "$@" "no event manager applet $APPLET"
@@ -762,14 +824,14 @@ do_undo() {
     [ "$(get feature_nxapi_added)" = yes ] && set -- "$@" "no feature nxapi"
     if [ $# -gt 0 ]; then nxos_config "$@" || say "the switch refused a line; the rest of the undo went on"; fi
     # Files last: the state file is how the next undo finds out what is left.
-    rm -rf "$R" 2> /dev/null
+    rm -rf "$R" 2>/dev/null
     rm -f "$PKG" "$PKG.new" "$SETTINGS"
     [ "$DELDATA" = yes ] && rm -rf "$DATA"
     rm -f "$STATE"
     ok "NXray is removed"
     info "NXray's own account on the switch is not removed: delete it on the Switch page in NXray first, or with: no username <name>"
     info "the saved copies in $HOME_DIR/backups stay"
-    if [ "$SAVE" = yes ]; then nxos "copy running-config startup-config" > /dev/null && ok "configuration saved"; else info "not saved: save with: copy running-config startup-config"; fi
+    if [ "$SAVE" = yes ]; then nxos "copy running-config startup-config" >/dev/null && ok "configuration saved"; else info "not saved: save with: copy running-config startup-config"; fi
 }
 
 vlan_number_of() { printf '%s\n' "$1" | sed -n 's/^Vlan\([0-9][0-9]*\)$/\1/p'; }
@@ -779,7 +841,9 @@ vlan_number_of() { printf '%s\n' "$1" | sed -n 's/^Vlan\([0-9][0-9]*\)$/\1/p'; }
 do_update() {
     installed || die "NXray is not installed here"
     get_package "$PKG.new" || exit 1
-    check_package "$PKG.new" || { rm -f "$PKG.new"; exit 1; }
+    check_package "$PKG.new" || {
+        rm -f "$PKG.new"; exit 1
+    }
     new=$(package_version "$PKG.new")
     do_stop
     [ -f "$PKG" ] && mv "$PKG" "$HOME_DIR/package-previous.tgz"
@@ -787,7 +851,7 @@ do_update() {
     rm -rf "$R"
     # The tool itself comes with the package, which get_package found signed by the release build,
     # so it stays in step with it.
-    if tar -xzOf "$PKG" tool/nxray-switch.sh > "$TOOL.new" 2> /dev/null && [ -s "$TOOL.new" ]; then mv "$TOOL.new" "$TOOL"; else rm -f "$TOOL.new"; fi
+    if tar -xzOf "$PKG" tool/nxray-switch.sh >"$TOOL.new" 2>/dev/null && [ -s "$TOOL.new" ]; then mv "$TOOL.new" "$TOOL"; else rm -f "$TOOL.new"; fi
     start_python
     if web_ready; then
         put version "$new"
@@ -806,20 +870,23 @@ do_update() {
 # ---- Main -------------------------------------------------------------------------------------
 
 case "$cmd" in
-help | -h | --help) usage ;;
-check) do_check ;;
-plan)
-    do_check || exit 1
-    compute_plan
-    print_plan
-    ;;
-install) do_install ;;
-undo) do_undo ;;
-start) do_start ;;
-stop) do_stop ;;
-restart) do_stop; do_start ;;
-status) do_status ;;
-update) do_update ;;
-run) run_foreground ;;
-*) die "unknown command $cmd (see: sh nxray-switch.sh help)" ;;
+    help | -h | --help) usage ;;
+    check) do_check ;;
+    plan)
+        do_check || exit 1
+        compute_plan
+        print_plan
+        ;;
+    install) do_install ;;
+    undo) do_undo ;;
+    start) do_start ;;
+    stop) do_stop ;;
+    restart)
+        do_stop
+        do_start
+        ;;
+    status) do_status ;;
+    update) do_update ;;
+    run) run_foreground ;;
+    *) die "unknown command $cmd (see: sh nxray-switch.sh help)" ;;
 esac
