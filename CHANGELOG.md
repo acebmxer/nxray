@@ -9,6 +9,13 @@ NXray is a web interface for Cisco Nexus switches, built on NX-API.
 
 ## [Unreleased]
 
+### Added
+
+- **Published images are signed.** From 0.6.1 on, `gh attestation verify` shows whether an
+  image, or the package for the switch, was built by this repository. An image is published
+  only after the tests and a scan for known holes passed. See
+  [Updating](docs/installation.md#updating).
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

@@ -461,6 +461,11 @@ To stay on one version until you choose to move, put that version in the
 compose file's `image:` line (for example `ghcr.io/acebmxer/nxray:0.2.0`) and
 change it when you want to upgrade; then run the same two commands.
 
+Published images are signed from 0.6.1 on. To check that one was built by this
+repository, with the [GitHub CLI](https://cli.github.com/):
+
+    gh attestation verify oci://ghcr.io/acebmxer/nxray:latest --repo acebmxer/nxray
+
 To try betas, use the `:beta` tag. It is the beta channel: it moves with every
 beta published from the `dev` branch, so it can change and break between
 runs, and `:latest` never receives it. Each beta is also listed as a
