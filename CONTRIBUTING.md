@@ -81,15 +81,25 @@ hostnames, addresses, usernames and port descriptions before adding a fixture.
 [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`,
 `docs:`, `test:`, `refactor:`, `chore:`.
 
-## Branches and releases
+## Branches
 
 Work happens on `dev` and reaches `main` through a pull request. The changelog
-version section is part of the branch the pull request carries. The tag is
-created on `main` after the merge.
+version section is part of the branch the pull request carries.
 
-To publish a beta, open **Actions > Publish beta (dev channel) > Run
-workflow** with the `dev` branch selected. It pushes `:beta`, `:X.Y.Z-beta.N`
-and `:dev-<short sha>` to GHCR, then creates a GitHub pre-release
-`vX.Y.Z-beta.N` whose notes are the `[Unreleased]` section of the changelog.
-N counts up per version, and the run stops once `vX.Y.Z` has been released
-until the version in `pyproject.toml` is bumped.
+## Releases
+
+Nobody makes a release or a tag by hand.
+
+- **Beta.** On GitHub: Actions, **Publish beta (dev channel)**, **Run workflow**, branch `dev`.
+  The title is required and must be the exact tag, `v<version>-beta.<n>` (n is one
+  above the last beta of that version); with any other title the run stops before it
+  builds and says which one it wants. It pushes `:beta`, `:X.Y.Z-beta.N` and
+  `:dev-<short sha>` to GHCR, then creates a GitHub pre-release whose notes are the
+  `[Unreleased]` section of the changelog. Once a version is released, the run stops
+  until the version in `pyproject.toml` is bumped.
+- **Stable.** Set the version in `pyproject.toml` and `app/__init__.py`, and move `[Unreleased]` into a
+  dated section on `dev`, then merge `dev` into `main`. GitHub makes a **draft**
+  release `v<version>` with that section as its notes. Read it and publish it;
+  publishing creates the tag, which builds, signs and publishes the image and the switch
+  package. Without a dated section for the version, or when it is already tagged, no
+  draft is made.

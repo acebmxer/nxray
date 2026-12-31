@@ -1,22 +1,25 @@
 name: Publish image
 
-# Builds the image and pushes it to GHCR so a user can deploy with only
-# docker-compose.yml and nxray.env: no clone, no local build.
+# Tests the tagged commit, builds its image, and publishes and signs that on GHCR
+# (image.yml), so a user can deploy with only docker-compose.yml and nxray.env:
+# no clone, no local build. Then it builds and signs the switch package and
+# attaches it to the release.
 #
-# Fires on a version tag (v0.2.0 -> :0.2.0, :0.2 and :latest). Betas from the
+# Fires on a version tag (v0.2.0 -> :0.2.0, :0.2 and :latest). The tag is made
+# on main by publishing the draft that draft-release.yml makes. Betas from the
 # dev branch are published by hand with beta.yml instead.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-beta.*"]
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
-    name: Build and push to GHCR
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       # The switch package is signed at the end; stop now rather than after the image is pushed.
       - name: The release signing key is set
@@ -25,66 +28,55 @@ jobs:
         run: |
           [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set (see docs/install-on-switch.md, Build the package)"; exit 1; }
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take the version from the tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # ghcr.io requires a lowercase path; the repository name is not
-      # guaranteed to be one.
-      - name: Work out the image name
-        id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
-        with:
-          images: ${{ steps.name.outputs.image }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-          labels: |
-            org.opencontainers.image.title=NXray
-            org.opencontainers.image.description=Web interface for Cisco Nexus switches, built on NX-API
-
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # New on every run, so the MAC maker list is downloaded again
-          # instead of coming from the build cache (see the Dockerfile).
-          build-args: |
-            OUI_REFRESH=${{ github.run_id }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+  image:
+    needs: prepare
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
 
   # The package for running NXray on a Nexus switch itself (docs/install-on-switch.md),
   # attached to the release the tag was made from. Its version is the tag's.
   package:
     name: Build the switch package and attach it to the release
+    needs: [prepare, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Both for the signature.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Signed with the release key, which the install tool checks before it installs or updates.
       - name: Build and sign the package
         env:
+          VERSION: ${{ needs.prepare.outputs.version }}
           SIGNING_KEY: ${{ secrets.NXRAY_RELEASE_SIGNING_KEY }}
         run: |
-          [ -n "$SIGNING_KEY" ] || { echo "::error::the secret NXRAY_RELEASE_SIGNING_KEY is not set"; exit 1; }
           keyfile="$RUNNER_TEMP/release.key"
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$keyfile")
-          NXRAY_SIGNING_KEY="$keyfile" NXRAY_VERSION="${GITHUB_REF_NAME#v}" sh switch/build-package.sh switch/out
+          NXRAY_SIGNING_KEY="$keyfile" NXRAY_VERSION="$VERSION" sh switch/build-package.sh switch/out
           rm -f "$keyfile"
+
+      - name: Sign it on GitHub too
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: switch/out/nxray-switch.tgz.sha256
 
       - name: Attach it to the release
         env:
